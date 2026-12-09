@@ -1,0 +1,453 @@
+// Package raft implements the Raft consensus algorithm as a state machine with
+// no goroutines, clocks or network of its own. The caller feeds it ticks and
+// messages, sends what Messages returns and applies what Committed returns.
+// This keeps it testable under simulated failures. It is not safe for
+// concurrent use. Membership changes are not implemented.
+package raft
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"slices"
+)
+
+// Entry is one command in the replicated log. An entry with no command is the
+// no-op a new leader appends.
+type Entry struct {
+	Index, Term uint64
+	Command     []byte
+}
+
+// HardState must be durable before a node answers anyone.
+type HardState struct {
+	Term uint64
+	Vote string
+}
+
+// Snapshot is the state machine after applying everything up to Index.
+type Snapshot struct {
+	Index, Term uint64
+	Data        []byte
+}
+
+// MessageType says which of the Raft RPCs a message is.
+type MessageType uint8
+
+const (
+	VoteRequest MessageType = iota + 1
+	VoteResponse
+	AppendRequest
+	AppendResponse
+	SnapshotRequest // answered with AppendResponse
+)
+
+// Message is every Raft request and response.
+type Message struct {
+	Type     MessageType
+	From, To string
+	Term     uint64
+	// Index is the candidate's last index (VoteRequest), the index preceding
+	// Entries (AppendRequest), the index now matched (AppendResponse), or the
+	// preceding index that was refused (rejected AppendResponse).
+	Index    uint64
+	LogTerm  uint64 // term of the entry at Index, in requests
+	Entries  []Entry
+	Commit   uint64
+	Reject   bool
+	Hint     uint64 // after a rejection, where the leader should try next
+	Snapshot *Snapshot
+}
+
+// Role is what a node currently is.
+type Role int
+
+const (
+	Follower Role = iota
+	Candidate
+	Leader
+)
+
+// Config describes one member. Zero tick counts select the defaults.
+type Config struct {
+	ID             string
+	Peers          []string // the other members
+	ElectionTicks  int      // timeouts are drawn from [ElectionTicks, 2×)
+	HeartbeatTicks int
+	Rand           *rand.Rand
+	Storage        Storage
+}
+
+const maxBatch = 256 // entries per AppendRequest
+
+// Node is one member of a Raft group.
+type Node struct {
+	config Config
+
+	role     Role
+	state    HardState
+	leader   string
+	snapshot Snapshot
+	entries  []Entry // those after the snapshot
+	commit   uint64
+	applied  uint64
+
+	votes       map[string]bool
+	next, match map[string]uint64
+	elapsed     int
+	timeout     int
+
+	outbox   []Message
+	incoming *Snapshot // a snapshot the state machine has yet to restore
+}
+
+// New creates a node, resuming from whatever its storage holds.
+func New(config Config) (*Node, error) {
+	if config.ElectionTicks == 0 {
+		config.ElectionTicks = 10
+	}
+	if config.HeartbeatTicks == 0 {
+		config.HeartbeatTicks = 2
+	}
+	if config.Rand == nil {
+		config.Rand = rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
+	}
+	state, snapshot, entries, err := config.Storage.Load()
+	if err != nil {
+		return nil, err
+	}
+	n := &Node{config: config, state: state, snapshot: snapshot, entries: entries,
+		commit: snapshot.Index, applied: snapshot.Index}
+	if snapshot.Index > 0 {
+		n.incoming = &snapshot
+	}
+	n.resetTimer()
+	return n, nil
+}
+
+// Role returns the node's current role.
+func (n *Node) Role() Role { return n.role }
+
+// Term returns the current term.
+func (n *Node) Term() uint64 { return n.state.Term }
+
+// Leader returns the leader this node knows of, or "".
+func (n *Node) Leader() string { return n.leader }
+
+// LastIndex returns the index of the newest log entry.
+func (n *Node) LastIndex() uint64 { return n.snapshot.Index + uint64(len(n.entries)) }
+
+// SnapshotIndex returns the index up to which the log has been compacted.
+func (n *Node) SnapshotIndex() uint64 { return n.snapshot.Index }
+
+// Messages returns and clears the messages waiting to be sent. Losing,
+// repeating or reordering them is safe.
+func (n *Node) Messages() []Message {
+	out := n.outbox
+	n.outbox = nil
+	return out
+}
+
+// Committed returns what the state machine must do next: restore the snapshot,
+// if there is one, then apply the entries in order.
+func (n *Node) Committed() (*Snapshot, []Entry) {
+	snapshot := n.incoming
+	n.incoming = nil
+	var entries []Entry
+	if n.commit > n.applied {
+		entries = slices.Clone(n.entries[n.applied-n.snapshot.Index : n.commit-n.snapshot.Index])
+		n.applied = n.commit
+	}
+	return snapshot, entries
+}
+
+// Tick advances the node's clock by one step.
+func (n *Node) Tick() {
+	n.elapsed++
+	if n.role == Leader {
+		if n.elapsed >= n.config.HeartbeatTicks {
+			n.broadcast()
+		}
+	} else if n.elapsed >= n.timeout {
+		n.campaign()
+	}
+}
+
+// Propose appends a command if this node is leader. The command takes effect
+// only if an entry with this index and term is later committed.
+func (n *Node) Propose(command []byte) (index, term uint64, ok bool) {
+	if n.role != Leader {
+		return 0, 0, false
+	}
+	n.appendOwn(command)
+	return n.LastIndex(), n.state.Term, true
+}
+
+// Compact replaces the log up to index with a snapshot of the state machine,
+// which must already have applied that far.
+func (n *Node) Compact(index uint64, data []byte) error {
+	if index <= n.snapshot.Index {
+		return nil
+	}
+	if index > n.applied {
+		return fmt.Errorf("cannot compact to %d, only %d applied", index, n.applied)
+	}
+	term, _ := n.termAt(index)
+	n.entries = slices.Clone(n.entries[index-n.snapshot.Index:])
+	n.snapshot = Snapshot{Index: index, Term: term, Data: data}
+	return n.config.Storage.SaveSnapshot(n.snapshot, n.state, n.entries)
+}
+
+// Step processes a message from another member.
+func (n *Node) Step(m Message) {
+	if m.Term > n.state.Term {
+		n.follow(m.Term, "")
+	}
+	if m.Term < n.state.Term {
+		switch m.Type { // tell a stale sender about the newer term
+		case VoteRequest:
+			n.send(Message{Type: VoteResponse, To: m.From, Reject: true})
+		case AppendRequest, SnapshotRequest:
+			n.send(Message{Type: AppendResponse, To: m.From, Reject: true})
+		}
+		return
+	}
+	switch m.Type {
+	case VoteRequest:
+		n.onVoteRequest(m)
+	case VoteResponse:
+		n.onVoteResponse(m)
+	case AppendRequest:
+		n.onAppend(m)
+	case AppendResponse:
+		n.onAppendResponse(m)
+	case SnapshotRequest:
+		n.onSnapshot(m)
+	}
+}
+
+func (n *Node) onVoteRequest(m Message) {
+	lastTerm, _ := n.termAt(n.LastIndex())
+	// Never elect a candidate whose log is behind ours.
+	upToDate := m.LogTerm > lastTerm || (m.LogTerm == lastTerm && m.Index >= n.LastIndex())
+	granted := upToDate && (n.state.Vote == "" || n.state.Vote == m.From)
+	if granted {
+		n.state.Vote = m.From
+		n.saveState()
+		n.resetTimer()
+	}
+	n.send(Message{Type: VoteResponse, To: m.From, Reject: !granted})
+}
+
+func (n *Node) onVoteResponse(m Message) {
+	if n.role != Candidate || m.Reject {
+		return
+	}
+	n.votes[m.From] = true
+	if n.isQuorum(len(n.votes)) {
+		n.lead()
+	}
+}
+
+func (n *Node) onAppend(m Message) {
+	n.follow(m.Term, m.From)
+	n.resetTimer()
+	prev, prevTerm, entries := m.Index, m.LogTerm, m.Entries
+	if prev < n.snapshot.Index {
+		// What the snapshot covers is committed, so it already matches.
+		covered := n.snapshot.Index - prev
+		if covered >= uint64(len(entries)) {
+			n.send(Message{Type: AppendResponse, To: m.From, Index: n.snapshot.Index})
+			return
+		}
+		entries = entries[covered:]
+		prev, prevTerm = n.snapshot.Index, n.snapshot.Term
+	}
+	if term, ok := n.termAt(prev); !ok || term != prevTerm {
+		hint := n.LastIndex()
+		if ok { // skip the whole conflicting term at once
+			for hint = prev - 1; hint > n.snapshot.Index; hint-- {
+				if t, _ := n.termAt(hint); t != term {
+					break
+				}
+			}
+		}
+		n.send(Message{Type: AppendResponse, To: m.From, Reject: true, Index: m.Index, Hint: hint})
+		return
+	}
+	for i, entry := range entries {
+		if term, ok := n.termAt(entry.Index); ok && term == entry.Term {
+			continue
+		}
+		fresh := entries[i:]
+		keep := entry.Index - n.snapshot.Index - 1
+		n.entries = append(n.entries[:keep:keep], fresh...)
+		n.must(n.config.Storage.Append(fresh))
+		break
+	}
+	match := prev + uint64(len(entries))
+	// Entries past match are unverified, so they must not be committed yet.
+	n.commit = max(n.commit, min(m.Commit, match))
+	n.send(Message{Type: AppendResponse, To: m.From, Index: match})
+}
+
+func (n *Node) onAppendResponse(m Message) {
+	if n.role != Leader {
+		return
+	}
+	if m.Reject {
+		if m.Index <= n.match[m.From] {
+			return // an old reply
+		}
+		n.next[m.From] = max(n.match[m.From]+1, min(m.Index, m.Hint+1))
+		n.replicate(m.From)
+		return
+	}
+	if m.Index <= n.match[m.From] {
+		return
+	}
+	n.match[m.From] = m.Index
+	n.next[m.From] = max(n.next[m.From], m.Index+1)
+	if n.advanceCommit() {
+		n.broadcast() // let followers apply without waiting for a heartbeat
+	} else if n.next[m.From] <= n.LastIndex() {
+		n.replicate(m.From)
+	}
+}
+
+func (n *Node) onSnapshot(m Message) {
+	n.follow(m.Term, m.From)
+	n.resetTimer()
+	s := *m.Snapshot
+	if s.Index <= n.commit {
+		n.send(Message{Type: AppendResponse, To: m.From, Index: n.commit})
+		return
+	}
+	var suffix []Entry
+	if term, ok := n.termAt(s.Index); ok && term == s.Term {
+		suffix = slices.Clone(n.entries[s.Index-n.snapshot.Index:])
+	}
+	n.snapshot, n.entries = s, suffix
+	n.commit, n.applied = s.Index, s.Index
+	n.incoming = &s
+	n.must(n.config.Storage.SaveSnapshot(s, n.state, suffix))
+	n.send(Message{Type: AppendResponse, To: m.From, Index: s.Index})
+}
+
+// follow makes the node a follower in the given term.
+func (n *Node) follow(term uint64, leader string) {
+	if n.role == Leader {
+		n.resetTimer() // elapsed was counting heartbeats
+	}
+	n.role, n.leader = Follower, leader
+	if term > n.state.Term {
+		n.state = HardState{Term: term} // one vote per term
+		n.saveState()
+	}
+}
+
+func (n *Node) campaign() {
+	n.role, n.leader = Candidate, ""
+	n.state = HardState{Term: n.state.Term + 1, Vote: n.config.ID}
+	n.saveState()
+	n.resetTimer()
+	n.votes = map[string]bool{n.config.ID: true}
+	if n.isQuorum(1) {
+		n.lead()
+		return
+	}
+	lastTerm, _ := n.termAt(n.LastIndex())
+	for _, peer := range n.config.Peers {
+		n.send(Message{Type: VoteRequest, To: peer, Index: n.LastIndex(), LogTerm: lastTerm})
+	}
+}
+
+func (n *Node) lead() {
+	n.role, n.leader = Leader, n.config.ID
+	n.next, n.match = map[string]uint64{}, map[string]uint64{}
+	for _, peer := range n.config.Peers {
+		n.next[peer] = n.LastIndex() + 1
+	}
+	// Committing an entry of this term also commits everything before it.
+	n.appendOwn(nil)
+}
+
+func (n *Node) appendOwn(command []byte) {
+	entry := Entry{Index: n.LastIndex() + 1, Term: n.state.Term, Command: command}
+	n.entries = append(n.entries, entry)
+	n.must(n.config.Storage.Append([]Entry{entry}))
+	n.advanceCommit()
+	n.broadcast()
+}
+
+func (n *Node) broadcast() {
+	n.elapsed = 0
+	for _, peer := range n.config.Peers {
+		n.replicate(peer)
+	}
+}
+
+// replicate sends peer what it is missing, or a bare heartbeat.
+func (n *Node) replicate(peer string) {
+	if n.next[peer] <= n.snapshot.Index { // those entries are gone
+		s := n.snapshot
+		n.send(Message{Type: SnapshotRequest, To: peer, Snapshot: &s})
+		return
+	}
+	prev := n.next[peer] - 1
+	prevTerm, _ := n.termAt(prev)
+	rest := n.entries[prev-n.snapshot.Index:]
+	n.send(Message{Type: AppendRequest, To: peer, Index: prev, LogTerm: prevTerm,
+		Entries: slices.Clone(rest[:min(len(rest), maxBatch)]), Commit: n.commit})
+}
+
+func (n *Node) advanceCommit() bool {
+	for index := n.LastIndex(); index > n.commit; index-- {
+		if term, _ := n.termAt(index); term != n.state.Term {
+			break // older terms are never committed by counting replicas
+		}
+		replicas := 1
+		for _, match := range n.match {
+			if match >= index {
+				replicas++
+			}
+		}
+		if n.isQuorum(replicas) {
+			n.commit = index
+			return true
+		}
+	}
+	return false
+}
+
+func (n *Node) termAt(index uint64) (uint64, bool) {
+	switch {
+	case index == n.snapshot.Index:
+		return n.snapshot.Term, true
+	case index > n.snapshot.Index && index <= n.LastIndex():
+		return n.entries[index-n.snapshot.Index-1].Term, true
+	}
+	return 0, false
+}
+
+func (n *Node) isQuorum(count int) bool { return count > (len(n.config.Peers)+1)/2 }
+
+func (n *Node) resetTimer() {
+	n.elapsed = 0
+	// Randomised so that nodes rarely campaign at the same time.
+	n.timeout = n.config.ElectionTicks + n.config.Rand.IntN(n.config.ElectionTicks)
+}
+
+func (n *Node) send(m Message) {
+	m.From, m.Term = n.config.ID, n.state.Term
+	n.outbox = append(n.outbox, m)
+}
+
+func (n *Node) saveState() { n.must(n.config.Storage.SetHardState(n.state)) }
+
+// must stops the process if storage fails: carrying on could break promises
+// that were never written down.
+func (n *Node) must(err error) {
+	if err != nil {
+		panic(fmt.Sprintf("raft %s: storage failed: %v", n.config.ID, err))
+	}
+}

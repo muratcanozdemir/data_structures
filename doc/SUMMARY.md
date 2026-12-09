@@ -46,6 +46,10 @@
 - [Paxos](paxos.md)
 - [Raft](raft.md)
 
-# Putting it together
+# Capstones
 
-- [Capstone: key-value store](capstone.md)
+- [Raft key-value store](capstone.md)
+- [Leaderless store](dynamo.md)
+  - [Experiment: one partition, two stores](compare.md)
+- [API gateway](gateway.md)
+- [Proximity and routing](proximity.md)

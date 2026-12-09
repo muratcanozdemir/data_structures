@@ -2,8 +2,13 @@
 
 Implementations of data structures and distributed-systems algorithms, written
 to be read and experimented with. The individual topics are in Python with only
-the standard library. The [capstone](capstone.md) combines several of them into
-a distributed key-value store written in Go.
+the standard library. Four capstones, written in Go, put them to work:
+
+- a [Raft key-value store](capstone.md) that stays consistent,
+- a [leaderless store](dynamo.md) that stays writable, and an
+  [experiment comparing the two](compare.md),
+- an [API gateway](gateway.md) with distributed rate limiting,
+- a [proximity and routing service](proximity.md) with a map in the browser.
 
 | Topic | Answers the question |
 |---|---|

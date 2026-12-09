@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proximity and routing</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 1rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+  canvas { border: 1px solid #ccc; max-width: 100%; cursor: crosshair; touch-action: manipulation; }
+  aside { width: 18rem; }
+  input { width: 100%; box-sizing: border-box; padding: .4rem; }
+  ul { padding-left: 1.2rem; }
+  li { cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="map" width="800" height="800"></canvas>
+<aside>
+  <p>Click the map to set a start, then again for a destination.</p>
+  <label for="search">Find a place</label>
+  <input id="search" autocomplete="off" placeholder="try: ha">
+  <ul id="matches"></ul>
+  <p id="status" role="status"></p>
+  <ul id="nearby"></ul>
+</aside>
+<script>
+const canvas = document.getElementById("map");
+const draw = canvas.getContext("2d");
+const status = document.getElementById("status");
+let city, scale, size, start, end, routes = [], marked;
+
+const getJSON = async url => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+};
+const px = p => [p.X * scale, canvas.height - p.Y * scale];
+
+function line(points, colour, width) {
+  draw.beginPath();
+  points.forEach((p, i) => i ? draw.lineTo(...px(p)) : draw.moveTo(...px(p)));
+  draw.strokeStyle = colour;
+  draw.lineWidth = width;
+  draw.stroke();
+}
+
+function dot(p, colour) {
+  draw.beginPath();
+  draw.arc(...px(p), 6, 0, 2 * Math.PI);
+  draw.fillStyle = colour;
+  draw.fill();
+}
+
+function render() {
+  draw.clearRect(0, 0, canvas.width, canvas.height);
+  for (const [a, b] of city.streets) line([city.vertices[a], city.vertices[b]], "#bbb", 1);
+  for (const path of routes) line(path, "#d33", 3);
+  if (start) dot(start, "#162");
+  if (end) dot(end, "#d33");
+  if (marked) dot(marked, "#25c");
+}
+
+// Lists are built with textContent, so names are never treated as HTML.
+function list(id, places, label) {
+  document.getElementById(id).replaceChildren(...places.map(place => {
+    const item = document.createElement("li");
+    item.textContent = label(place);
+    item.onclick = () => { marked = { X: place.x, Y: place.y }; render(); };
+    return item;
+  }));
+}
+
+async function route() {
+  const query = `fromx=${start.X}&fromy=${start.Y}&tox=${end.X}&toy=${end.Y}`;
+  try {
+    const [star, plain] = await Promise.all(["astar", "dijkstra"].map(
+      a => getJSON(`/api/route?${query}&algorithm=${a}`)));
+    routes = [star.path];
+    status.textContent = `${Math.round(star.metres)} m. Corners searched: ` +
+      `A* ${star.expanded}, Dijkstra ${plain.expanded}.`;
+  } catch (error) {
+    routes = [];
+    status.textContent = error.message;
+  }
+  render();
+}
+
+canvas.onclick = async event => {
+  const box = canvas.getBoundingClientRect();
+  const point = {
+    X: (event.clientX - box.left) / box.width * size,
+    Y: (1 - (event.clientY - box.top) / box.height) * size,
+  };
+  if (!start || end) {
+    start = point; end = null; routes = []; status.textContent = "";
+    render();
+    const near = await getJSON(`/api/nearby?x=${point.X}&y=${point.Y}&radius=300`);
+    list("nearby", near.slice(0, 8), p => `${p.name}, ${Math.round(p.metres)} m`);
+  } else {
+    end = point;
+    route();
+  }
+};
+
+document.getElementById("search").oninput = async event => {
+  const typed = event.target.value;
+  const found = await getJSON(`/api/complete?q=${encodeURIComponent(typed)}`);
+  if (typed === event.target.value) list("matches", found, p => p.name);
+};
+
+getJSON("/api/map").then(data => {
+  city = data;
+  size = 100 + Math.max(...city.vertices.map(v => Math.max(v.X, v.Y)));
+  scale = canvas.width / size;
+  render();
+});
+</script>
+</body>
+</html>

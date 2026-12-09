@@ -1,7 +1,7 @@
-# Capstone: a distributed key-value store
+# Capstone: a Raft key-value store
 
-A sharded, replicated, persistent store that puts the pieces of this book
-together. It is written in Go, using only the standard library: goroutines and
+A sharded, replicated, persistent store that chooses consistency: see
+[how it compares](compare.md) with the [leaderless one](dynamo.md). It is written in Go, using only the standard library: goroutines and
 `net/http` suit a networked server, and the language's explicit error handling
 suits code that must be careful about disks.
 

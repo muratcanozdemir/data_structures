@@ -41,6 +41,8 @@ type Config struct {
 type Options struct {
 	Tick          time.Duration
 	SnapshotEvery uint64 // entries between snapshots
+	// Blocked simulates a partition: no Raft message passes between the two.
+	Blocked func(from, to string) bool
 }
 
 type envelope struct {
@@ -55,6 +57,7 @@ type Server struct {
 	ring     ring.Ring
 	replicas map[string]*replica
 	queues   map[string]chan envelope
+	blocked  func(from, to string) bool
 	client   *http.Client
 	stop     context.CancelFunc
 	done     context.Context
@@ -85,6 +88,7 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		replicas: map[string]*replica{},
 		queues:   map[string]chan envelope{},
 		client:   &http.Client{Timeout: 10 * time.Second},
+		blocked:  options.Blocked,
 	}
 	s.done, s.stop = context.WithCancel(context.Background())
 	for peer := range config.Nodes {
@@ -138,6 +142,9 @@ func (s *Server) Close() error {
 // sender never blocks: Raft copes with lost messages by sending again.
 func (s *Server) sender(shard string) func(raft.Message) {
 	return func(m raft.Message) {
+		if s.blocked != nil && (s.blocked(s.id, m.To) || s.blocked(m.To, s.id)) {
+			return
+		}
 		select {
 		case s.queues[m.To] <- envelope{shard, m}:
 		default:

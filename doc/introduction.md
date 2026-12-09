@@ -2,13 +2,17 @@
 
 Implementations of data structures and distributed-systems algorithms, written
 to be read and experimented with. The individual topics are in Python with only
-the standard library. Four capstones, written in Go, put them to work:
+the standard library. Eight capstones, written in Go, put them to work:
 
 - a [Raft key-value store](capstone.md) that stays consistent,
 - a [leaderless store](dynamo.md) that stays writable, and an
   [experiment comparing the two](compare.md),
 - an [API gateway](gateway.md) with distributed rate limiting,
-- a [proximity and routing service](proximity.md) with a map in the browser.
+- a [proximity and routing service](proximity.md) with a map in the browser,
+- a [SQL database](sql_database.md) with multi-version concurrency control,
+- a [message broker](broker.md) with replicated partitions and consumer groups,
+- a [build and workflow engine](workflow.md) that skips unchanged work,
+- a [lock service](lock_service.md) with leases and fencing tokens.
 
 | Topic | Answers the question |
 |---|---|
@@ -38,7 +42,7 @@ the standard library. Four capstones, written in Go, put them to work:
 
 ## Running the code
 
-You need Python 3.10 or newer, and Go 1.26 or newer for the capstone. From the
+You need Python 3.10 or newer, and Go 1.26 or newer for the capstones. From the
 repository root:
 
 ```sh

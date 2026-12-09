@@ -1,0 +1,86 @@
+# Capstone: a lock service
+
+Leases that other systems can use to elect a leader or guard a resource, in the
+style of Chubby.
+
+## Architecture
+
+| Piece | What it does here | Background |
+|---|---|---|
+| `paxos` | agrees on the order of every acquire, renew and release | [Paxos](paxos.md) |
+| `gossip` | chooses which node should try to lead | [Gossip](gossip.md) |
+| `record` | keeps each node's promises and accepted values on disk | [Write-ahead log](wal.md) |
+
+The [Paxos page](paxos.md) agrees on one value. This is **Multi-Paxos**: one
+instance per slot of a log, where a leader runs the first phase once for all
+future slots and then needs one round trip for each command.
+
+## Run it
+
+From `capstone/`, in three terminals:
+
+```sh
+go run ./cmd/lockd -id l1
+go run ./cmd/lockd -id l2
+go run ./cmd/lockd -id l3
+```
+
+```sh
+curl -L -d '{"op":"acquire","owner":"alice","ttl_ms":30000}' localhost:8301/locks/db
+curl -L -d '{"op":"acquire","owner":"bob","ttl_ms":30000}' localhost:8302/locks/db
+```
+
+The first answers with a `token`; the second with `409` and the holder's name.
+
+## Why timeouts alone are not safe
+
+A lock must expire, or a crashed holder keeps it forever. But a holder that is
+merely *paused*, by garbage collection or a slow network, cannot tell that its
+lease ran out. It wakes up and writes, while someone else holds the lock.
+
+No timeout value fixes this. The resource has to take part. Every grant carries a
+**fencing token** that only grows (here, the Paxos slot of the grant), and the
+resource refuses any token older than one it has seen:
+
+```go
+{{#include ../capstone/lockd/fence.go:fence}}
+```
+
+## Expiry in a replicated machine
+
+Replicas must agree on whether a lease had expired, so they never read their own
+clocks. The leader writes the time into each command, and the table only lets
+time move forward:
+
+```go
+{{#include ../capstone/lockd/locks.go:apply}}
+```
+
+A leader with a fast clock can still end a lease early. That is the same hazard
+as a paused holder, and fencing covers it.
+
+## What a new leader must do
+
+Before proposing anything, a would-be leader asks a majority what they have
+already accepted, and proposes those values again. Any value that might have been
+chosen is therefore kept:
+
+```go
+{{#include ../capstone/paxos/paxos.go:promises}}
+```
+
+Gossip only decides who *tries* to lead. If it is wrong and two nodes try, they
+delay each other, but they cannot cause two different values to be chosen.
+
+## Limitations
+
+- The log is **never compacted**: it grows with every request and is replayed on
+  restart. The [Raft store](capstone.md) shows how snapshots solve this.
+- Membership is fixed.
+- There is no client library to renew leases, and no authentication: anyone can
+  claim to be any owner.
+
+The source is in
+[`capstone/lockd`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/lockd)
+and
+[`capstone/paxos`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/paxos).

@@ -36,3 +36,5 @@ worst case. Each node has two pointers on average.
 ```python
 {{#include ../src/skip_list.py}}
 ```
+
+The [SQL database](sql_database.md) uses a Go version for recent writes.

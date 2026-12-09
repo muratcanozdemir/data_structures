@@ -1,0 +1,7 @@
+{
+  "tasks": [
+    {"name": "fmt", "run": "test -z \"$(gofmt -l .)\"", "inputs": ["go.mod", "*/*.go", "cmd/*/*.go"]},
+    {"name": "vet", "run": "go vet ./...", "inputs": ["go.mod", "*/*.go", "cmd/*/*.go", "proximity/*.html"]},
+    {"name": "build", "run": "go build -o bin/ ./cmd/...", "deps": ["fmt", "vet"], "inputs": ["go.mod", "*/*.go", "cmd/*/*.go", "proximity/*.html"], "outputs": ["bin/broker", "bin/compare", "bin/dynamonode", "bin/gateway", "bin/kvnode", "bin/proximity", "bin/sqldb", "bin/workflow"]}
+  ]
+}

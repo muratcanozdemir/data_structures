@@ -42,3 +42,5 @@ Negative weights are rejected; they need Bellman-Ford.
 ```python
 {{#include ../src/graph.py}}
 ```
+
+The [build engine](workflow.md) orders its tasks topologically, in Go.

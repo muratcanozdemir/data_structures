@@ -39,3 +39,5 @@ the [LSM tree](lsm_tree.md).
 ```python
 {{#include ../src/bplus_tree.py}}
 ```
+
+The [SQL database](sql_database.md) keeps its data in a Go version, on disk.

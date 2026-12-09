@@ -1,0 +1,244 @@
+// Package bptree is a read-only B+ tree in a file, built in one pass from sorted
+// data. Pages are read on demand and kept in an LRU cache, and a Bloom filter
+// answers most lookups of missing keys without reading any.
+package bptree
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/gob"
+	"errors"
+	"hash/crc32"
+	"hash/fnv"
+	"os"
+	"sort"
+
+	"github.com/muratcanozdemir/data_structures/capstone/lru"
+	"github.com/muratcanozdemir/data_structures/capstone/record"
+)
+
+const (
+	fanout      = 64 // entries per page
+	cachedPages = 256
+	bloomHashes = 7
+)
+
+// Pair is a key and its value.
+type Pair struct {
+	Key   string
+	Value []byte
+}
+
+type span struct{ Offset, Length int }
+
+// page is a leaf (Values set) or an internal node (Children set). Keys of an
+// internal node are the first key under each child.
+type page struct {
+	Keys     []string
+	Values   [][]byte
+	Children []span
+}
+
+type footer struct {
+	Root   span
+	Leaves []span // in key order, for scans
+	Bloom  []byte
+	Meta   uint64
+}
+
+// Tree is safe for use by one goroutine at a time.
+type Tree struct {
+	file   *os.File
+	footer footer
+	cache  *lru.Cache[int, *page]
+	// PagesRead counts pages fetched from disk.
+	PagesRead int
+}
+
+// Write builds a tree from pairs, which must be sorted by key and distinct, and
+// atomically replaces path. meta is returned by Meta.
+func Write(path string, pairs []Pair, meta uint64) error {
+	var data bytes.Buffer
+	var failed error
+	emit := func(value any) span {
+		var encoded bytes.Buffer
+		failed = errors.Join(failed, gob.NewEncoder(&encoded).Encode(value))
+		framed := record.Encode(encoded.Bytes())
+		at := span{data.Len(), len(framed)}
+		data.Write(framed)
+		return at
+	}
+	f := footer{Bloom: make([]byte, max(8, len(pairs)*10/8)), Meta: meta}
+	var level []span
+	var firsts []string
+	for start := 0; start == 0 || start < len(pairs); start += fanout {
+		var leaf page
+		for _, p := range pairs[start:min(start+fanout, len(pairs))] {
+			leaf.Keys, leaf.Values = append(leaf.Keys, p.Key), append(leaf.Values, p.Value)
+			bloom(p.Key, len(f.Bloom)*8, func(bit int) bool { f.Bloom[bit/8] |= 1 << (bit % 8); return true })
+		}
+		level = append(level, emit(leaf))
+		if len(leaf.Keys) > 0 {
+			firsts = append(firsts, leaf.Keys[0])
+		} else {
+			firsts = append(firsts, "")
+		}
+	}
+	f.Leaves = level
+	for len(level) > 1 {
+		var up []span
+		var upFirsts []string
+		for start := 0; start < len(level); start += fanout {
+			end := min(start+fanout, len(level))
+			up = append(up, emit(page{Keys: firsts[start:end], Children: level[start:end]}))
+			upFirsts = append(upFirsts, firsts[start])
+		}
+		level, firsts = up, upFirsts
+	}
+	f.Root = level[0]
+	at := emit(f)
+	if failed != nil {
+		return failed
+	}
+	out := binary.BigEndian.AppendUint64(data.Bytes(), uint64(at.Offset))
+	return record.WriteFile(path, out)
+}
+
+// Open reads the footer of a tree written by Write.
+func Open(path string) (*Tree, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	t := &Tree{file: file, cache: lru.New[int, *page](cachedPages)}
+	var tail [8]byte
+	info, err := file.Stat()
+	if err == nil && info.Size() >= 8 {
+		_, err = file.ReadAt(tail[:], info.Size()-8)
+	}
+	if err == nil {
+		offset := int(binary.BigEndian.Uint64(tail[:]))
+		err = t.read(span{offset, int(info.Size()) - 8 - offset}, &t.footer)
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return t, nil
+}
+
+// Meta returns the number given to Write.
+func (t *Tree) Meta() uint64 { return t.footer.Meta }
+
+// Close closes the file.
+func (t *Tree) Close() error { return t.file.Close() }
+
+func (t *Tree) read(at span, into any) error {
+	if at.Length < 8 || at.Offset < 0 {
+		return errors.New("bptree: corrupt file")
+	}
+	framed := make([]byte, at.Length)
+	if _, err := t.file.ReadAt(framed, int64(at.Offset)); err != nil {
+		return err
+	}
+	if crc32.ChecksumIEEE(framed[8:]) != binary.BigEndian.Uint32(framed[4:]) {
+		return errors.New("bptree: checksum mismatch")
+	}
+	return gob.NewDecoder(bytes.NewReader(framed[8:])).Decode(into)
+}
+
+func (t *Tree) page(at span) (*page, error) {
+	if p, ok := t.cache.Get(at.Offset); ok {
+		return p, nil
+	}
+	p := &page{}
+	if err := t.read(at, p); err != nil {
+		return nil, err
+	}
+	t.PagesRead++
+	t.cache.Put(at.Offset, p)
+	return p, nil
+}
+
+// child returns the index of the entry whose range holds key.
+func child(keys []string, key string) int {
+	return max(0, sort.Search(len(keys), func(i int) bool { return keys[i] > key })-1)
+}
+
+// Get returns the value of key.
+func (t *Tree) Get(key string) ([]byte, bool, error) {
+	if !bloom(key, len(t.footer.Bloom)*8, func(bit int) bool { return t.footer.Bloom[bit/8]&(1<<(bit%8)) != 0 }) {
+		return nil, false, nil
+	}
+	p, err := t.page(t.footer.Root)
+	for err == nil && p.Children != nil {
+		p, err = t.page(p.Children[child(p.Keys, key)])
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	i := sort.SearchStrings(p.Keys, key)
+	if i < len(p.Keys) && p.Keys[i] == key {
+		return p.Values[i], true, nil
+	}
+	return nil, false, nil
+}
+
+// Scan calls visit for each pair with from <= key < to, in order.
+func (t *Tree) Scan(from, to string, visit func(Pair)) error {
+	// Find the leaf that could hold from, then walk the leaves to the right.
+	var failed error
+	start := max(0, sort.Search(len(t.footer.Leaves), func(i int) bool {
+		p, err := t.page(t.footer.Leaves[i])
+		if err != nil {
+			failed = err
+			return true
+		}
+		return len(p.Keys) > 0 && p.Keys[0] > from
+	})-1)
+	if failed != nil {
+		return failed
+	}
+	for _, at := range t.footer.Leaves[start:] {
+		p, err := t.page(at)
+		if err != nil {
+			return err
+		}
+		for i, key := range p.Keys {
+			if key >= to {
+				return nil
+			}
+			if key >= from {
+				visit(Pair{key, p.Values[i]})
+			}
+		}
+	}
+	return nil
+}
+
+// All calls visit for every pair, in order.
+func (t *Tree) All(visit func(Pair)) error {
+	for _, at := range t.footer.Leaves {
+		p, err := t.page(at)
+		if err != nil {
+			return err
+		}
+		for i, key := range p.Keys {
+			visit(Pair{key, p.Values[i]})
+		}
+	}
+	return nil
+}
+
+func bloom(key string, bits int, visit func(int) bool) bool {
+	hash := fnv.New64a()
+	hash.Write([]byte(key))
+	sum := hash.Sum64()
+	first, step := sum&0xffffffff, sum>>32|1
+	for i := range uint64(bloomHashes) {
+		if !visit(int((first + i*step) % uint64(bits))) {
+			return false
+		}
+	}
+	return true
+}

@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with four systems built from them.
+with eight systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -23,6 +23,10 @@ with four systems built from them.
 | Leaderless store | Dynamo-style; stays writable during partitions |
 | API gateway | rate limits that hold across instances |
 | Proximity and routing | nearby search, autocomplete, shortest paths on a map |
+| SQL database | parser, planner, MVCC with snapshot and serializable isolation |
+| Message broker | Kafka-style replicated partitions and consumer groups |
+| Build and workflow engine | parallel task graph that skips unchanged work |
+| Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
 clients experienced.

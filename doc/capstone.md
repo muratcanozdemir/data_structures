@@ -21,6 +21,7 @@ suits code that must be careful about disks.
 |---|---|---|
 | `ring` | maps keys to shards | [Consistent hashing](consistent_hashing.md) |
 | `raft` | replicates each shard's log | [Raft](raft.md) |
+| `group` | runs the Raft groups over HTTP, as the [broker](broker.md) does too | |
 | `lsm` | stores each replica's data | [LSM tree](lsm_tree.md), [Bloom filter](bloom_filter.md) |
 | `record` | checksummed logs, atomic file replacement | [Write-ahead log](wal.md) |
 | `kv` | state machine, routing, HTTP | |

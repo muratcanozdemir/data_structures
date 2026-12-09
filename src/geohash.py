@@ -1,43 +1,39 @@
+"""Geohash encoding."""
+
+BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz"
+
+
 def geohash(latitude, longitude, precision=5):
-    lat_interval = [-90.0, 90.0]
-    lon_interval = [-180.0, 180.0]
-    geohash = []
-    even_bit = True
-    bit = 0
-    ch = 0
-    base32 = '0123456789bcdefghjkmnpqrstuvwxyz'
+    """Encode a coordinate as a geohash string of `precision` characters."""
+    if not -90 <= latitude <= 90:
+        raise ValueError("latitude must be between -90 and 90")
+    if not -180 <= longitude <= 180:
+        raise ValueError("longitude must be between -180 and 180")
+    if precision < 1:
+        raise ValueError("precision must be at least 1")
 
-    while len(geohash) < precision:
-        if even_bit:
-            mid = (lon_interval[0] + lon_interval[1]) / 2
-            if longitude > mid:
-                ch |= 1 << (4 - bit)
-                lon_interval = (mid, lon_interval[1])
-            else:
-                lon_interval = (lon_interval[0], mid)
+    lat_range = [-90.0, 90.0]
+    lon_range = [-180.0, 180.0]
+    result = []
+    use_longitude = True  # bits alternate, starting with longitude
+    char, bits = 0, 0
+
+    while len(result) < precision:
+        value, interval = (
+            (longitude, lon_range) if use_longitude else (latitude, lat_range)
+        )
+        mid = (interval[0] + interval[1]) / 2
+        char <<= 1
+        if value >= mid:  # a point on the boundary belongs to the upper cell
+            char |= 1
+            interval[0] = mid
         else:
-            mid = (lat_interval[0] + lat_interval[1]) / 2
-            if latitude > mid:
-                ch |= 1 << (4 - bit)
-                lat_interval = (mid, lat_interval[1])
-            else:
-                lat_interval = (lat_interval[0], mid)
-        
-        even_bit = not even_bit
-        
-        if bit < 4:
-            bit += 1
-        else:
-            geohash.append(base32[ch])
-            bit = 0
-            ch = 0
-    
-    return ''.join(geohash)
+            interval[1] = mid
 
-# Usage:
-# latitude = 37.4219999
-# longitude = -122.0840575
-# precision = 5
+        use_longitude = not use_longitude
+        bits += 1
+        if bits == 5:  # 5 bits make one base32 character
+            result.append(BASE32[char])
+            char, bits = 0, 0
 
-# geohash_code = geohash(latitude, longitude, precision)
-# print(geohash_code)  # Output: '9q9hv'
+    return "".join(result)

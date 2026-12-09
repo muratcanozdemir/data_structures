@@ -1,0 +1,11 @@
+[book]
+title = "Data Structures"
+description = "Small, tested implementations of data structures and distributed-systems algorithms in Python"
+authors = ["Murat Can Ozdemir"]
+language = "en"
+src = "doc"
+
+[output.html]
+site-url = "/data_structures/"
+git-repository-url = "https://github.com/muratcanozdemir/data_structures"
+edit-url-template = "https://github.com/muratcanozdemir/data_structures/edit/main/{path}"

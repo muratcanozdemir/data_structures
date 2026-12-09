@@ -1,32 +1,36 @@
+"""Token bucket rate limiter."""
+
+import threading
 import time
 
+
 class TokenBucket:
-    def __init__(self, capacity, fill_rate):
-        self.capacity = capacity  # Maximum number of tokens in the bucket
-        self.fill_rate = fill_rate  # Rate at which tokens are added per second
-        self.tokens = capacity  # Initially, bucket is full
-        self.last_fill_time = time.time()
+    """Allow bursts of up to `capacity`, then `fill_rate` units per second."""
 
-    def try_consume(self, tokens):
-        current_time = time.time()
-        self.refill_tokens(current_time)
-        if self.tokens >= tokens:
+    def __init__(self, capacity, fill_rate, clock=time.monotonic):
+        if capacity <= 0 or fill_rate <= 0:
+            raise ValueError("capacity and fill_rate must be positive")
+        self.capacity = capacity
+        self.fill_rate = fill_rate
+        self.tokens = capacity  # the bucket starts full
+        self._clock = clock
+        self._last_refill = clock()
+        self._lock = threading.Lock()
+
+    def try_consume(self, tokens=1):
+        """Take `tokens` if they are all available; never takes a partial amount."""
+        if tokens < 0:
+            raise ValueError("tokens must not be negative")
+        with self._lock:
+            self._refill()
+            if tokens > self.tokens:
+                return False
             self.tokens -= tokens
-            return True  # Tokens were consumed
-        else:
-            return False  # Not enough tokens
+            return True
 
-    def refill_tokens(self, current_time):
-        if self.tokens < self.capacity:
-            delta_time = current_time - self.last_fill_time
-            refill_amount = self.fill_rate * delta_time
-            self.tokens = min(self.tokens + refill_amount, self.capacity)
-            self.last_fill_time = current_time
-
-# Usage:
-# bucket = TokenBucket(10, 1)  # Capacity of 10 tokens, fill rate of 1 token per second
-
-# if bucket.try_consume(5):
-#     print("Consumed 5 tokens")
-# else:
-#     print("Failed to consume 5 tokens")
+    def _refill(self):
+        now = self._clock()
+        elapsed = now - self._last_refill
+        self.tokens = min(self.capacity, self.tokens + elapsed * self.fill_rate)
+        # Always advance, even when full, so idle time is never counted twice.
+        self._last_refill = now

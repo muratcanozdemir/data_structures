@@ -1,31 +1,35 @@
+"""Leaky bucket rate limiter (the "as a meter" variant)."""
+
+import threading
 import time
 
+
 class LeakyBucket:
-    def __init__(self, capacity, leak_rate):
-        self.capacity = capacity  # Maximum burst rate
-        self.leak_rate = leak_rate  # Leak rate per second
-        self.water = 0  # Current water in the bucket
-        self.last_leak_time = time.time()
+    """Water pours in per request and drains at `leak_rate` units per second."""
 
-    def try_pour(self, quantity):
-        current_time = time.time()
-        self.leak_water(current_time)
-        if self.water + quantity <= self.capacity:
+    def __init__(self, capacity, leak_rate, clock=time.monotonic):
+        if capacity <= 0 or leak_rate <= 0:
+            raise ValueError("capacity and leak_rate must be positive")
+        self.capacity = capacity
+        self.leak_rate = leak_rate
+        self.water = 0
+        self._clock = clock
+        self._last_leak = clock()
+        self._lock = threading.Lock()
+
+    def try_pour(self, quantity=1):
+        """Add `quantity` if it fits; return False (and add nothing) otherwise."""
+        if quantity < 0:
+            raise ValueError("quantity must not be negative")
+        with self._lock:
+            self._leak()
+            if self.water + quantity > self.capacity:
+                return False
             self.water += quantity
-            return True  # The water was poured into the bucket
-        else:
-            return False  # The bucket is full, water (request) is discarded
+            return True
 
-    def leak_water(self, current_time):
-        # Determine the amount of time since the last leak
-        delta_time = current_time - self.last_leak_time
-        # Leak the appropriate amount of water from the bucket
-        self.water = max(self.water - self.leak_rate * delta_time, 0)
-        self.last_leak_time = current_time
-
-# Usage:
-# bucket = LeakyBucket(10, 1)  # Capacity of 10 units, leak rate of 1 unit per second
-# if bucket.try_pour(5):
-#     print("Poured 5 units into the bucket")
-# else:
-#     print("Failed to pour 5 units into the bucket")
+    def _leak(self):
+        now = self._clock()
+        elapsed = now - self._last_leak
+        self.water = max(0, self.water - elapsed * self.leak_rate)
+        self._last_leak = now

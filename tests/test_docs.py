@@ -18,7 +18,7 @@ class DocExamplesTest(unittest.TestCase):
                 with self.subTest(page=page.name):
                     exec(compile(block, page.name, "exec"), {})
                     count += 1
-        self.assertEqual(count, 9)
+        self.assertEqual(count, 23)
 
     def test_included_sources_exist(self):
         for page in DOCS.glob("*.md"):

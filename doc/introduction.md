@@ -1,27 +1,44 @@
 # Introduction
 
-Small implementations of data structures and distributed-systems algorithms,
-written in Python with only the standard library. They are meant for reading and
-experimenting, not for production use.
+Implementations of data structures and distributed-systems algorithms, written
+to be read and experimented with. The individual topics are in Python with only
+the standard library. The [capstone](capstone.md) combines several of them into
+a distributed key-value store written in Go.
 
 | Topic | Answers the question |
 |---|---|
+| [LRU cache](lru_cache.md) | What should a full cache throw away? |
+| [Binary heap](heap.md) | What is the smallest item right now? |
+| [Skip list](skip_list.md) | How do I keep keys sorted without rebalancing? |
+| [Union-find](union_find.md) | Are these two things connected? |
+| [Graph algorithms](graph.md) | What order, and what shortest route? |
 | [Trie](trie.md) | Which words start with this prefix? |
 | [Quadtree](quadtree.md) | Which points are inside this rectangle? |
-| [Bloom filter](bloom_filter.md) | Have I possibly seen this item? |
-| [Consistent hashing](consistent_hashing.md) | Which server owns this key? |
 | [Geohash](geohash.md) | How do I turn a location into a sortable string? |
+| [Bloom filter](bloom_filter.md) | Have I possibly seen this item? |
+| [Count-min sketch](count_min_sketch.md) | Roughly how often have I seen it? |
+| [HyperLogLog](hyperloglog.md) | Roughly how many different items were there? |
+| [Write-ahead log](wal.md) | How do I not lose data in a crash? |
+| [LSM tree](lsm_tree.md) | How do I make writes cheap? |
+| [B+ tree](bplus_tree.md) | How do I find ranges of keys on disk? |
+| [Consistent hashing](consistent_hashing.md) | Which server owns this key? |
 | [Token bucket](token_bucket.md) | May this request go through, allowing bursts? |
 | [Leaky bucket](leaky_bucket.md) | Is this client sending faster than I can drain? |
+| [Vector clocks](vector_clock.md) | Did one event cause the other? |
+| [CRDTs](crdt.md) | How can replicas write independently and still agree? |
+| [Gossip](gossip.md) | How does news reach every node? |
+| [Merkle tree](merkle_tree.md) | Which parts of two copies differ? |
 | [Paxos](paxos.md) | How do unreliable nodes agree on one value? |
 | [Raft](raft.md) | How do they agree on a whole log of commands? |
 
 ## Running the code
 
-You need Python 3.10 or newer. From the repository root:
+You need Python 3.10 or newer, and Go 1.26 or newer for the capstone. From the
+repository root:
 
 ```sh
 python3 -m unittest discover -t . -s tests
+(cd capstone && go test ./...)
 ```
 
 To try an example from these pages, start Python inside `src/`:

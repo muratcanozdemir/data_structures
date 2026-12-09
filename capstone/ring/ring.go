@@ -43,6 +43,25 @@ func (r Ring) Shard(key string) string {
 	return r.points[i%len(r.points)].shard
 }
 
+// Successors returns every shard in the order met walking clockwise from key,
+// each once. The first n are the usual replicas; the rest are stand-ins.
+func (r Ring) Successors(key string) []string {
+	h := hash(key)
+	start, _ := slices.BinarySearchFunc(r.points, h, func(p point, h uint64) int {
+		return cmp.Compare(p.hash, h)
+	})
+	var out []string
+	seen := map[string]bool{}
+	for i := range r.points {
+		shard := r.points[(start+i)%len(r.points)].shard
+		if !seen[shard] {
+			seen[shard] = true
+			out = append(out, shard)
+		}
+	}
+	return out
+}
+
 func hash(s string) uint64 {
 	sum := sha256.Sum256([]byte(s))
 	return binary.BigEndian.Uint64(sum[:])

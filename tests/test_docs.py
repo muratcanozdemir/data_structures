@@ -22,5 +22,8 @@ class DocExamplesTest(unittest.TestCase):
 
     def test_included_sources_exist(self):
         for page in DOCS.glob("*.md"):
-            for path in re.findall(r"\{\{#include (.+?)\}\}", page.read_text()):
+            for target in re.findall(r"\{\{#include (.+?)\}\}", page.read_text()):
+                path, _, anchor = target.partition(":")
                 self.assertTrue((DOCS / path).is_file(), f"{page.name}: {path}")
+                if anchor:
+                    self.assertIn(f"ANCHOR: {anchor}\n", (DOCS / path).read_text())

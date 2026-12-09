@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with a distributed key-value store that puts them together.
+with four systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -14,7 +14,18 @@ with a distributed key-value store that puts them together.
 | Partitioning and rate limiting | consistent hashing, token bucket, leaky bucket |
 | Replication | vector clocks, CRDTs, gossip, Merkle tree |
 | Consensus | Paxos, Raft |
-| **Capstone** (Go) | sharded, replicated, persistent key-value store |
+
+## Capstones (Go, standard library only)
+
+| Capstone | What it is |
+|---|---|
+| Raft key-value store | sharded, replicated, persistent; consistency first |
+| Leaderless store | Dynamo-style; stays writable during partitions |
+| API gateway | rate limits that hold across instances |
+| Proximity and routing | nearby search, autocomplete, shortest paths on a map |
+
+`cd capstone && go run ./cmd/compare` partitions both stores and prints what
+clients experienced.
 
 ## Development
 

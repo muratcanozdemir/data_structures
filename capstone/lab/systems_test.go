@@ -27,7 +27,7 @@ var (
 
 func raftOptions(s *sim, id string) group.Options {
 	// A small SnapshotEvery makes recovery go through snapshots too.
-	return group.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: transport{s, id}}
+	return group.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id)}
 }
 
 // kvSystem: reads, writes and deletes of three keys in one Raft group.
@@ -90,7 +90,7 @@ var lockSystem = system{
 	start: func(s *sim, id string) node {
 		path := filepath.Join(s.dir, id)
 		server, err := lockd.Open(id, path, lockd.Config{Nodes: s.addresses()},
-			lockd.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: transport{s, id}})
+			lockd.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id)})
 		if err != nil {
 			s.t.Fatal(err)
 		}
@@ -250,7 +250,7 @@ func TestLockService(t *testing.T)   { run(t, lockSystem) }
 func TestBroker(t *testing.T)        { run(t, brokerSystem) }
 
 func TestSameSeedSameRun(t *testing.T) {
-	for _, sys := range []system{kvSystem, lockSystem, brokerSystem} {
+	for _, sys := range []system{kvSystem, lockSystem, brokerSystem, sqlSystem} {
 		a, b := simulate(t, sys, 7), simulate(t, sys, 7)
 		for i := range max(len(a.trace), len(b.trace)) {
 			if i >= len(a.trace) || i >= len(b.trace) || a.trace[i] != b.trace[i] {

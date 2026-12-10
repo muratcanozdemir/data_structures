@@ -1,7 +1,7 @@
 # Capstone: a correctness lab
 
-Runs the [Raft store](capstone.md), the [lock service](lock_service.md) and the
-[message broker](broker.md) on a network that loses and delays messages, cuts
+Runs the [Raft store](capstone.md), the [lock service](lock_service.md), the
+[message broker](broker.md) and [distributed SQL](distributed_sql.md) on a network that loses and delays messages, cuts
 nodes off and crashes them, then checks whether what the clients saw could have
 come from a single correct server.
 
@@ -34,6 +34,20 @@ Each system needs only a *model*, a few lines describing one correct copy: a
 register for a key, an append-only list for a partition, and for a lock, a
 holder and a fencing token that must keep growing.
 
+Transactions need a model that spans keys. Distributed SQL is given a bank:
+clients move money between accounts on different shards, while others read every
+balance. All of it is one object, so each transfer and each audit must take
+effect at a single instant.
+
+```go
+{{#include ../capstone/lab/models.go:bank}}
+```
+
+To check the checker, three bugs were planted in the commit protocol: dropping
+the first-committer rule, letting readers pass locks, and taking the commit
+timestamp before the locks are in place. Each was caught within the first three
+seeds.
+
 ## Making failures repeatable
 
 A distributed bug that appears once in a thousand runs is not much use. Three
@@ -43,7 +57,8 @@ things here remove the chance:
   where the clock advances only when every goroutine is waiting.
 - **The network is a list.** Servers take their transport as a parameter. The
   simulator holds every message and decides when, or whether, to deliver it,
-  waiting after each until the servers go quiet.
+  waiting after each until the servers go quiet. Calls between shards, and
+  their replies, cross it too, so only one transaction moves at a time.
 - **Randomness is seeded:** the faults, the clients and the election timeouts.
 
 So one seed is one run, and a test checks that two runs of a seed take the same

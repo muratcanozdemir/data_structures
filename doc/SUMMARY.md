@@ -57,4 +57,5 @@
 - [Message broker](broker.md)
 - [Build and workflow engine](workflow.md)
 - [Lock service](lock_service.md)
+- [Distributed SQL](distributed_sql.md)
 - [Correctness lab](correctness_lab.md)

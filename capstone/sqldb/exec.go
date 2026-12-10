@@ -81,15 +81,35 @@ type row []Value
 
 // Result is what a statement produced.
 type Result struct {
-	Columns  []string
-	Rows     [][]Value
-	Affected int
-	Plan     []string // how rows were found
+	Columns  []string  `json:"columns,omitempty"`
+	Rows     [][]Value `json:"rows,omitempty"`
+	Affected int       `json:"affected"`
+	Plan     []string  `json:"plan,omitempty"` // how rows were found
 }
+
+// Store is a transaction's view of an ordered key space. The SQL layer needs
+// nothing else, so it runs on one node's Txn or across a cluster.
+type Store interface {
+	Get(key string) ([]byte, error) // nil if there is no value
+	Scan(from, to string) ([]bptree.Pair, error)
+	Set(key string, value []byte)
+	Delete(key string)
+	// Watch makes the commit fail if key has changed since the transaction
+	// began, even without serializable isolation.
+	Watch(key string)
+	// Serialize does the same for everything read from now on.
+	Serialize()
+}
+
+type executor struct{ Store }
 
 // Exec runs one statement inside the transaction. After an error the
 // transaction may hold part of the statement's writes, so roll it back.
-func (t *Txn) Exec(sql string) (Result, error) {
+func (t *Txn) Exec(sql string) (Result, error) { return Execute(t, sql) }
+
+// Execute runs one statement against a store.
+func Execute(store Store, sql string) (Result, error) {
+	t := executor{store}
 	s, err := parse(sql)
 	if err != nil {
 		return Result{}, err
@@ -117,12 +137,10 @@ func (t *Txn) Exec(sql string) (Result, error) {
 	}
 }
 
-func (t *Txn) table(name string) (*table, error) {
+func (t executor) table(name string) (*table, error) {
 	// A transaction that wrote under an old definition must not commit, even
 	// without serializable isolation: its writes could miss a new index.
-	if !t.serializable && !t.done {
-		t.reads = append(t.reads, [2]string{"c/" + name, "c/" + name + "\x00"})
-	}
+	t.Watch("c/" + name)
 	data, err := t.Get("c/" + name)
 	if err != nil {
 		return nil, err
@@ -134,7 +152,7 @@ func (t *Txn) table(name string) (*table, error) {
 	return tbl, decode(data, tbl)
 }
 
-func (t *Txn) create(s statement) error {
+func (t executor) create(s statement) error {
 	if data, err := t.Get("c/" + s.table); err != nil || data != nil {
 		return cmp.Or(err, fmt.Errorf("table %q already exists", s.table))
 	}
@@ -155,9 +173,9 @@ func (t *Txn) create(s statement) error {
 	return nil
 }
 
-func (t *Txn) createIndex(s statement) error {
+func (t executor) createIndex(s statement) error {
 	// Nor may an index commit if rows changed while it was being built.
-	t.serializable = true
+	t.Serialize()
 	tbl, err := t.table(s.table)
 	if err != nil {
 		return err
@@ -183,15 +201,15 @@ func (t *Txn) createIndex(s statement) error {
 	return nil
 }
 
-func (t *Txn) indexKey(tbl *table, column string, r row) string {
+func (t executor) indexKey(tbl *table, column string, r row) string {
 	return tbl.indexPrefix(column) + encodeKey(r[tbl.position(column)]) + encodeKey(r[tbl.position(tbl.Primary)])
 }
 
-func (t *Txn) addIndex(tbl *table, column string, r row) {
+func (t executor) addIndex(tbl *table, column string, r row) {
 	t.Set(t.indexKey(tbl, column, r), []byte(encodeKey(r[tbl.position(tbl.Primary)])))
 }
 
-func (t *Txn) insert(tbl *table, s statement) (Result, error) {
+func (t executor) insert(tbl *table, s statement) (Result, error) {
 	if len(s.values) != len(tbl.Columns) {
 		return Result{}, fmt.Errorf("table %s has %d columns", tbl.Name, len(tbl.Columns))
 	}
@@ -239,7 +257,7 @@ func bounds(prefix, column string, where []condition) (from, to string, used boo
 
 // find returns the rows matching every condition. It prefers the primary key,
 // then an index, and otherwise reads the whole table.
-func (t *Txn) find(tbl *table, where []condition) (rows []row, plan string, err error) {
+func (t executor) find(tbl *table, where []condition) (rows []row, plan string, err error) {
 	for _, c := range where {
 		if err := tbl.check(c.column, c.value); err != nil {
 			return nil, "", err
@@ -334,7 +352,7 @@ func resolve(tables []*table, name string) (int, string, error) {
 	return found, column, nil
 }
 
-func (t *Txn) selectRows(first *table, s statement) (Result, error) {
+func (t executor) selectRows(first *table, s statement) (Result, error) {
 	tables := []*table{first}
 	if s.join != "" {
 		second, err := t.table(s.join)
@@ -453,7 +471,7 @@ func (t *Txn) selectRows(first *table, s statement) (Result, error) {
 }
 
 // explained replaces the rows with the plan for EXPLAIN.
-func (t *Txn) explained(s statement, r Result) Result {
+func (t executor) explained(s statement, r Result) Result {
 	if !s.explain {
 		return r
 	}
@@ -465,7 +483,7 @@ func (t *Txn) explained(s statement, r Result) Result {
 }
 
 // change runs UPDATE and DELETE.
-func (t *Txn) change(tbl *table, s statement) (Result, error) {
+func (t executor) change(tbl *table, s statement) (Result, error) {
 	for name, v := range s.set {
 		if err := tbl.check(name, v); err != nil {
 			return Result{}, err

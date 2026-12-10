@@ -17,6 +17,12 @@ func TestChecker(t *testing.T) {
 	release := func(owner string, token uint64, call int64) Op {
 		return Op{Input: Release{owner, token}, Output: Grant{OK: true}, Call: call, Return: call + 1}
 	}
+	transfer := func(from, to, sawFrom, sawTo int, call int64) Op {
+		return Op{Input: Transfer{from, to, sawFrom, sawTo}, Call: call, Return: call + 1}
+	}
+	audit := func(balances string, call int64) Op {
+		return Op{Input: Audit{}, Output: balances, Call: call, Return: call + 1}
+	}
 	for _, test := range []struct {
 		name  string
 		model Model
@@ -35,6 +41,9 @@ func TestChecker(t *testing.T) {
 		{"two holders", Lock, false, []Op{grant("x", 1, 1), grant("y", 2, 3)}},
 		{"handover", Lock, true, []Op{grant("x", 1, 1), release("x", 1, 3), grant("y", 2, 5)}},
 		{"token goes backwards", Lock, false, []Op{grant("x", 5, 1), release("x", 5, 3), grant("y", 4, 5)}},
+		{"transfer then audit", Bank, true, []Op{transfer(0, 1, 100, 100, 1), audit("99 101 100 100", 3)}},
+		{"half a transfer", Bank, false, []Op{transfer(0, 1, 100, 100, 1), audit("99 100 100 100", 3)}},
+		{"lost update", Bank, false, []Op{transfer(0, 1, 100, 100, 1), transfer(0, 2, 100, 100, 3)}},
 	} {
 		if _, ok := Check(test.model, test.ops); ok != test.ok {
 			t.Errorf("%s: linearizable = %v", test.name, ok)

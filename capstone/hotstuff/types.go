@@ -1,0 +1,74 @@
+package hotstuff
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+)
+
+// Hash names a block.
+type Hash [sha256.Size]byte
+
+// QC, a quorum certificate, is the votes of a quorum for one block.
+type QC struct {
+	View       uint64
+	Block      Hash
+	Signatures map[string][]byte
+}
+
+// TC, a timeout certificate, is a quorum saying a view has gone on too long.
+type TC struct {
+	View       uint64
+	Signatures map[string][]byte
+}
+
+// Block is what a leader proposes. Its parent is the block Justify certifies.
+type Block struct {
+	View     uint64
+	Justify  QC
+	Commands [][]byte
+}
+
+// Hash covers everything but the signatures in Justify, which are checked on
+// their own and differ with whoever collected them.
+func (b *Block) Hash() Hash {
+	data := binary.BigEndian.AppendUint64(nil, b.View)
+	data = binary.BigEndian.AppendUint64(data, b.Justify.View)
+	data = append(data, b.Justify.Block[:]...)
+	for _, c := range b.Commands {
+		data = binary.BigEndian.AppendUint64(data, uint64(len(c)))
+		data = append(data, c...)
+	}
+	return sha256.Sum256(data)
+}
+
+// MessageType says what a message is.
+type MessageType uint8
+
+const (
+	Proposal MessageType = iota + 1 // a leader's block
+	Vote                            // sent to the next leader
+	Timeout                         // sent to everyone
+	Fetch                           // asks for a block and its ancestors
+	Chain                           // answers Fetch
+)
+
+// Message is everything one replica says to another.
+type Message struct {
+	Type     MessageType
+	From, To string
+	View     uint64 // of the vote or timeout, or the asker's last commit in Fetch
+	Block    *Block // Proposal
+	Hash     Hash   // the block voted for, asked for or led up to
+	HighQC   *QC    // Timeout: the newest certificate the sender knows
+	TC       *TC    // why the sender is in its view, if the last one timed out
+	Blocks   []Block
+	// Signature is the sender's, on a proposal, vote or timeout.
+	Signature []byte
+}
+
+// Statement is what a replica signs: kind is "propose", "vote" or "timeout".
+// The kind keeps one statement from being passed off as another.
+func Statement(kind string, view uint64, block Hash) []byte {
+	return fmt.Appendf(nil, "hotstuff/%s\n%d\n%x\n", kind, view, block)
+}

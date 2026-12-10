@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -238,7 +239,7 @@ func run(t *testing.T, sys system) {
 		s := simulate(t, sys, seed)
 		known, lost := s.operations()
 		t.Logf("seed %d: %d answered, %d with unknown outcome", seed, known, lost)
-		if known < 20 {
+		if known < cmp.Or(sys.least, 20) {
 			t.Errorf("seed %d answered only %d operations: too few to mean much", seed, known)
 		}
 		s.verify(t)
@@ -250,7 +251,8 @@ func TestLockService(t *testing.T)   { run(t, lockSystem) }
 func TestBroker(t *testing.T)        { run(t, brokerSystem) }
 
 func TestSameSeedSameRun(t *testing.T) {
-	for _, sys := range []system{kvSystem, lockSystem, brokerSystem, sqlSystem} {
+	for _, sys := range []system{kvSystem, lockSystem, brokerSystem, sqlSystem,
+		bftSystem, withLiar(bftSystem), withYesMan(kvSystem)} {
 		a, b := simulate(t, sys, 7), simulate(t, sys, 7)
 		for i := range max(len(a.trace), len(b.trace)) {
 			if i >= len(a.trace) || i >= len(b.trace) || a.trace[i] != b.trace[i] {

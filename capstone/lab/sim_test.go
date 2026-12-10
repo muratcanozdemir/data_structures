@@ -30,6 +30,13 @@ const (
 	patience    = 100 // ticks a client waits before giving up
 )
 
+// answered is one node's reply to a request sent to every node.
+type answered struct {
+	node string
+	life int
+	w    *httptest.ResponseRecorder
+}
+
 // node is one running server.
 type node struct {
 	handler http.Handler
@@ -80,6 +87,8 @@ type client struct {
 	node    string // where the request went
 	life    int    // which incarnation of it
 	reply   chan *httptest.ResponseRecorder
+	replies chan answered  // instead, for a request sent to every node
+	tally   map[string]int // how many nodes gave each reply
 	// what a system's request generator wants remembered
 	token    uint64
 	sequence int
@@ -89,6 +98,17 @@ type system struct {
 	name  string
 	start func(s *sim, id string) node
 	next  func(s *sim, c int) request
+	// nodes is how many servers to run, if not three.
+	nodes int
+	// matching, if set, makes clients send each request to every node and
+	// believe a reply only once this many have given it.
+	matching int
+	// fault, if set, breaks or mends something in place of the usual faults.
+	fault func(s *sim)
+	// least is how many operations a run must see answered, if not 20.
+	least int
+	// unmended ends the run with the network still broken.
+	unmended bool
 	// ticks of chaos, if the default is too few for slow requests.
 	ticks int
 	// setup, if set, runs before any fault.
@@ -362,9 +382,53 @@ func (s *sim) send(c int, to string) {
 func (s *sim) issue(c int, p request) {
 	s.events++
 	s.clients[c].pending, s.clients[c].call, s.clients[c].since, s.clients[c].hops = &p, s.events, s.now, 0
+	if s.system.matching > 0 {
+		s.note("client %d -> all  %s %v", c, p.key, describe(p.input))
+		s.sendAll(c)
+		return
+	}
 	to := s.ids[s.rng.IntN(len(s.ids))]
 	s.note("client %d -> %s  %s %v", c, to, p.key, describe(p.input))
 	s.send(c, to)
+}
+
+// sendAll puts the client's pending request to every node that is up.
+func (s *sim) sendAll(c int) {
+	p := s.clients[c].pending
+	replies := make(chan answered, len(s.ids))
+	s.clients[c].replies, s.clients[c].tally = replies, map[string]int{}
+	for _, to := range s.ids {
+		if s.nodes[to] == nil {
+			continue
+		}
+		handler, life := s.nodes[to].handler, s.lives[to]
+		r := httptest.NewRequest(p.method, "http://"+s.address(to)+p.path, strings.NewReader(p.body))
+		go func() {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			replies <- answered{to, life, w}
+		}()
+		s.nudge()
+	}
+}
+
+// agreed counts the replies that have come in and returns one that enough
+// nodes have given, if there is one.
+func (s *sim) agreed(c int) *httptest.ResponseRecorder {
+	for {
+		select {
+		case a := <-s.clients[c].replies:
+			if s.lives[a.node] != a.life || a.w.Code != http.StatusOK {
+				continue
+			}
+			key := a.w.Body.String()
+			if s.clients[c].tally[key]++; s.clients[c].tally[key] >= s.system.matching {
+				return a.w
+			}
+		default:
+			return nil
+		}
+	}
 }
 
 // collect handles the replies that have arrived, following redirects.
@@ -373,12 +437,16 @@ func (s *sim) collect() {
 		for s.clients[c].pending != nil {
 			p := s.clients[c].pending
 			var w *httptest.ResponseRecorder
-			select {
-			case w = <-s.clients[c].reply:
-			default:
-			}
-			if w != nil && s.lives[s.clients[c].node] != s.clients[c].life {
-				w = &httptest.ResponseRecorder{} // the connection died with the node
+			if s.system.matching > 0 {
+				w = s.agreed(c)
+			} else {
+				select {
+				case w = <-s.clients[c].reply:
+				default:
+				}
+				if w != nil && s.lives[s.clients[c].node] != s.clients[c].life {
+					w = &httptest.ResponseRecorder{} // the connection died with the node
+				}
 			}
 			if w == nil {
 				if s.now-s.clients[c].since >= patience {
@@ -450,9 +518,12 @@ func describe(input any) string {
 func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 	synctest.Test(t, func(t *testing.T) {
 		s = &sim{t: t, system: sys, seed: seed, rng: rand.New(rand.NewPCG(seed, 17)), dir: t.TempDir(),
-			ids: []string{"n1", "n2", "n3"}, nodes: map[string]*node{}, cut: map[[2]string]bool{},
+			nodes: map[string]*node{}, cut: map[[2]string]bool{},
 			lives: map[string]int{}, began: time.Now(),
 			clients: make([]client, clientCount), history: map[string][]Op{}, models: map[string]Model{}}
+		for i := range cmp.Or(sys.nodes, 3) {
+			s.ids = append(s.ids, fmt.Sprint("n", i+1))
+		}
 		for _, id := range s.ids {
 			s.start(id)
 		}
@@ -472,7 +543,11 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		}
 		for step := range cmp.Or(sys.ticks, chaosTicks) {
 			if step%40 == 39 {
-				s.fault()
+				if sys.fault != nil {
+					sys.fault(s)
+				} else {
+					s.fault()
+				}
 			}
 			for c := range s.clients {
 				if s.clients[c].pending == nil && s.rng.IntN(8) == 0 {
@@ -484,6 +559,27 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 			s.pass()
 		}
 
+		drain := func(ticks int) {
+			for range ticks {
+				s.deliver()
+				s.collect()
+				s.pass()
+			}
+		}
+		stop := func() {
+			for _, id := range s.ids {
+				if s.nodes[id] != nil {
+					s.stop(id)
+				}
+			}
+			time.Sleep(time.Minute) // let abandoned requests time out
+		}
+		if sys.unmended {
+			drain(400)
+			stop()
+			return
+		}
+
 		// Mend everything, let requests finish or time out, and read the result.
 		clear(s.cut)
 		s.loss = 0
@@ -491,13 +587,6 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		for _, id := range s.ids {
 			if s.nodes[id] == nil {
 				s.start(id)
-			}
-		}
-		drain := func(ticks int) {
-			for range ticks {
-				s.deliver()
-				s.collect()
-				s.pass()
 			}
 		}
 		drain(400) // longer than any request waits
@@ -522,17 +611,22 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 			}
 		}
 		drain(400)
-		for _, id := range s.ids {
-			s.stop(id)
-		}
-		time.Sleep(time.Minute) // let abandoned requests time out
+		stop()
 	})
 	return s
 }
 
-// verify fails the test with the shortest useful account of a violation.
+// verify fails the test if the history has a violation.
 func (s *sim) verify(t *testing.T) {
 	t.Helper()
+	if report := s.violation(t.Name()); report != "" {
+		t.Error(report)
+	}
+}
+
+// violation is the shortest useful account of what no correct server could
+// have done, or "" if there is nothing of the kind.
+func (s *sim) violation(test string) string {
 	var names []string
 	for name := range s.history {
 		names = append(names, name)
@@ -563,13 +657,13 @@ func (s *sim) verify(t *testing.T) {
 			}
 			fmt.Fprintf(&report, "  client %d  %4d..%s  <- %s\n", op.Client, op.Call, answer, describe(op.Input))
 		}
-		fmt.Fprintf(&report, "replay with: go test ./lab -run %s -args -seed=%d -trace", t.Name(), s.seed)
+		fmt.Fprintf(&report, "replay with: go test ./lab -run %s -args -seed=%d -trace", test, s.seed)
 		if *printTrace {
 			report.WriteString("\n" + strings.Join(s.trace, "\n"))
 		}
-		t.Error(report.String())
-		return
+		return report.String()
 	}
+	return ""
 }
 
 func (s *sim) operations() (known, lost int) {

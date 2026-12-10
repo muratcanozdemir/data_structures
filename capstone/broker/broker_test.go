@@ -205,3 +205,21 @@ func TestClusterKeepsOrderThroughLossAndRestart(t *testing.T) {
 		t.Fatal(offsets)
 	}
 }
+
+// A producer that restarts and counts from 1 again must hear about it, not be
+// told that its new message is already stored.
+func TestReusedSequenceIsRefused(t *testing.T) {
+	p := newPartition(10)
+	var got Receipt
+	for index, value := range []string{"before restart", "after restart"} {
+		data, _ := encode(produce{Producer: "x", Seq: 1, Value: value})
+		result, err := p.Apply(uint64(index+1), data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = result.(Receipt)
+	}
+	if got.Duplicate && !got.stale {
+		t.Fatal("a different message was silently dropped as a duplicate")
+	}
+}

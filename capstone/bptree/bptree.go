@@ -155,6 +155,11 @@ func (t *Tree) page(at span) (*page, error) {
 	if err := t.read(at, p); err != nil {
 		return nil, err
 	}
+	for i, v := range p.Values {
+		if v == nil { // gob reads an empty value back as nil, which means absent
+			p.Values[i] = []byte{}
+		}
+	}
 	t.PagesRead++
 	t.cache.Put(at.Offset, p)
 	return p, nil

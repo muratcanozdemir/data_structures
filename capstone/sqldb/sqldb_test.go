@@ -257,3 +257,55 @@ func TestCheckpointKeepsAnyKey(t *testing.T) {
 		tx.Rollback()
 	}
 }
+
+// An index built while another transaction writes must not miss its row.
+func TestIndexCreatedDuringInsert(t *testing.T) {
+	for _, insertFirst := range []bool{true, false} {
+		db := open(t, t.TempDir())
+		run(t, db, "CREATE TABLE t (id INT PRIMARY KEY, n INT)")
+		ddl, dml := db.Begin(false), db.Begin(false)
+		ddl.Exec("CREATE INDEX ON t (n)")
+		dml.Exec("INSERT INTO t VALUES (1, 7)")
+		first, second := ddl, dml
+		if insertFirst {
+			first, second = dml, ddl
+		}
+		e1, e2 := first.Commit(), second.Commit()
+		all := run(t, db, "SELECT COUNT(*) FROM t").Rows
+		indexed := run(t, db, "SELECT COUNT(*) FROM t WHERE n = 7").Rows
+		if fmt.Sprint(all) != fmt.Sprint(indexed) {
+			t.Errorf("insertFirst=%v: %v rows, index finds %v (commit errors %v, %v)", insertFirst, all, indexed, e1, e2)
+		}
+		db.Close()
+	}
+}
+
+func TestExtremeIndexedValues(t *testing.T) {
+	db := open(t, t.TempDir())
+	defer db.Close()
+	run(t, db, "CREATE TABLE t (id INT PRIMARY KEY, n INT)", "CREATE INDEX ON t (n)",
+		"INSERT INTO t VALUES (9223372036854775807, 9223372036854775807)")
+	want(t, db, "SELECT COUNT(*) FROM t WHERE n > 5", "[[1]]")
+}
+
+func TestEmptyValueSurvivesCheckpoints(t *testing.T) {
+	db := open(t, t.TempDir())
+	defer db.Close()
+	tx := db.Begin(false)
+	tx.Set("k", []byte{})
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		if i > 0 {
+			if err := db.Checkpoint(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tx := db.Begin(false)
+		if v, err := tx.Get("k"); err != nil || v == nil {
+			t.Errorf("gone after %d checkpoints: %v", i, err)
+		}
+		tx.Rollback()
+	}
+}

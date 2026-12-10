@@ -35,7 +35,8 @@ curl -L -d '{"member":"w1"}' localhost:8201/groups/workers/topics/jobs/join
 
 **Appending is idempotent.** If a reply is lost, the producer cannot know whether
 its message was stored. It sends the same `seq` again, and the partition returns
-the original offset instead of appending twice. The check runs inside the
+the original offset instead of appending twice. Reusing a number for a different
+message, as a producer does if it restarts its count, is refused. The check runs inside the
 replicated state machine, so it survives a change of leader:
 
 ```go

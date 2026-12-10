@@ -203,7 +203,7 @@ func (s *Server) produce(w http.ResponseWriter, r *http.Request) {
 	receipt := result.(Receipt)
 	receipt.Partition = p
 	if receipt.stale {
-		http.Error(w, "sequence number is older than the last one", http.StatusConflict)
+		http.Error(w, "sequence number already used", http.StatusConflict)
 		return
 	}
 	json.NewEncoder(w).Encode(receipt)

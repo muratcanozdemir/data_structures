@@ -71,6 +71,10 @@ anyone else has since changed something inside them:
 {{#include ../capstone/sqldb/store.go:commit}}
 ```
 
+Changing a table's definition is stricter at either level. Creating an index
+conflicts with any concurrent write to that table, so no row can be left out of
+it.
+
 ## Limitations
 
 - The SQL is a small subset: two column types, no `NULL`, `OR`, `GROUP BY` or

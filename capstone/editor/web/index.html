@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+  textarea { width: 100%; box-sizing: border-box; height: 60vh; padding: .75rem; font: 14px/1.5 ui-monospace, monospace; }
+  .meta { color: #666; font-size: .85rem; }
+</style>
+</head>
+<body>
+<h1 id="heading">Editor</h1>
+<label><input type="checkbox" id="offline"> Work offline</label>
+<p id="status" role="status" class="meta">Loading…</p>
+<textarea id="text" aria-label="Document" spellcheck="false" disabled></textarea>
+<p class="meta">Open this page in another window, or on another server, and type in both.
+Add <code>?doc=name</code> to the address for a different document.</p>
+<script type="module">
+import { Replica, difference } from "/crdt.mjs";
+import { sync } from "/sync.mjs";
+
+const doc = new URLSearchParams(location.search).get("doc") || "demo";
+const area = document.getElementById("text");
+const status = document.getElementById("status");
+const offline = document.getElementById("offline");
+
+// A fresh identity for every page load, so that two windows, or a window and
+// its reload, can never give two different edits the same name.
+const id = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, "0")).join("");
+const replica = new Replica(id);
+// What the server was last known to have, remembered so that the count of
+// unsent edits is right after a reload with no server. A hint, nothing more.
+const hint = "editor-server-clock:" + doc;
+const known = { clock: JSON.parse(localStorage.getItem(hint) || "{}") };
+let behind = [];   // the replica's characters shown in the text area
+let saved = 0;     // how much of replica.log is on this device
+let composing = false;
+
+// Operations are stored one row each, so windows sharing the database only
+// ever add to it.
+const done = request => new Promise((resolve, reject) => {
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+async function openDatabase() {
+  const request = indexedDB.open("editor", 1);
+  request.onupgradeneeded = () => request.result.createObjectStore("ops", { keyPath: ["doc", "r", "n"] });
+  return done(request);
+}
+
+let database;
+function save() {
+  if (!database || saved === replica.log.length) return;
+  const transaction = database.transaction("ops", "readwrite");
+  const from = saved;
+  for (const op of replica.log.slice(from)) transaction.objectStore("ops").put({ doc, ...op });
+  saved = replica.log.length;
+  transaction.onabort = () => {
+    saved = Math.min(saved, from); // try these again with the next change
+    status.textContent = "Could not save on this device";
+  };
+}
+
+// The text area counts UTF-16 units; the replica counts code points.
+const points = units => [...area.value.slice(0, units)].length;
+
+function render() {
+  if (composing) return; // redrawing would break an input method
+  const chars = replica.visible();
+  const text = chars.map(char => char.c).join("");
+  if (text !== area.value) {
+    const anchors = [area.selectionStart, area.selectionEnd].map(units => {
+      const char = behind[points(units) - 1];
+      return char ? { Node: char.r, Counter: char.n } : null;
+    });
+    area.value = text;
+    const [start, end] = anchors.map(anchor =>
+      chars.slice(0, replica.position(anchor)).map(char => char.c).join("").length);
+    area.setSelectionRange(start, end);
+  }
+  behind = chars;
+}
+
+function typed() {
+  const { at, remove, insert } =
+    difference(behind.map(char => char.c), [...area.value], points(area.selectionEnd));
+  replica.edit(at, remove, insert, behind);
+  behind = replica.visible();
+  render(); // shows whatever arrived while an input method was composing
+  save();
+  report();
+}
+
+let reachable = true;
+function report() {
+  const unsent = replica.since(known.clock).length;
+  const where = offline.checked ? "Offline" : reachable ? "Connected" : "Server unreachable";
+  status.textContent = `${where} · ${unsent ? `${unsent} edit(s) only on this device` : "all edits are on the server"}`;
+}
+
+async function tick() {
+  if (!offline.checked) {
+    try {
+      if (await sync(replica, known, "/docs/" + encodeURIComponent(doc))) {
+        save();
+        render();
+      }
+      localStorage.setItem(hint, JSON.stringify(known.clock));
+      reachable = true;
+    } catch {
+      reachable = false;
+    }
+  }
+  report();
+  setTimeout(tick, 300);
+}
+
+area.addEventListener("input", () => { if (!composing) typed(); });
+area.addEventListener("compositionstart", () => { composing = true; });
+area.addEventListener("compositionend", () => { composing = false; typed(); });
+offline.addEventListener("change", report);
+
+async function start() {
+  document.getElementById("heading").textContent = doc;
+  try {
+    database = await openDatabase();
+    const range = IDBKeyRange.bound([doc], [doc, []]);
+    const rows = await done(database.transaction("ops").objectStore("ops").getAll(range));
+    replica.receive(rows.map(({ doc, ...op }) => op));
+    saved = replica.log.length;
+  } catch {
+    database = undefined; // private windows may refuse; edits then live in memory
+  }
+  render();
+  area.disabled = false;
+  area.focus();
+  navigator.serviceWorker?.register("/sw.js");
+  tick();
+}
+start();
+</script>
+</body>
+</html>

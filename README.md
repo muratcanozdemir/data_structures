@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with eleven systems built from them.
+with twelve systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -29,6 +29,7 @@ with eleven systems built from them.
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
 | Distributed SQL | the SQL database on Raft shards, with two-phase commit |
 | Search engine | polite crawler, inverted index, PageRank and a search page |
+| Collaborative editor | a sequence CRDT in browsers, offline editing, gossiping servers |
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
@@ -41,6 +42,8 @@ python3 -m unittest discover -t . -s tests   # Python, including doc examples
 (cd capstone && go test -race -p 1 ./...)    # Go, one package at a time
 mdbook serve --open                          # preview the book
 ```
+
+The editor's tests also need Node.js 22 or newer.
 
 Python source is in `src/` and its tests in `tests/`, the capstone is in
 `capstone/`, and the book is in `doc/`.

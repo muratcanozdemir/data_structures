@@ -42,6 +42,41 @@ func TestFieldAgainstBigIntegers(t *testing.T) {
 	}
 }
 
+// The large field's multiplication, against polynomials in u with big integer
+// coefficients, reduced by u^2 = 7.
+func TestExtensionAgainstBigIntegers(t *testing.T) {
+	modulus := new(big.Int).SetUint64(P)
+	whole := func(x Elem) *big.Int { return new(big.Int).SetUint64(uint64(x)) }
+	reduce := func(x *big.Int) Elem { return Elem(x.Mod(x, modulus).Uint64()) }
+	product := func(x, y Elem) *big.Int { return new(big.Int).Mul(whole(x), whole(y)) }
+
+	// u^2 - 7 has no root, which is what makes this a field.
+	if big.Jacobi(whole(nonSquare), modulus) != -1 {
+		t.Fatal("7 has a square root")
+	}
+	values := []Ext{{}, {1, 0}, {0, 1}, {P - 1, P - 1}}
+	for range 100 {
+		r := randomElems(2)
+		values = append(values, Ext{r[0], r[1]})
+	}
+	for _, x := range values {
+		for _, y := range values {
+			a := product(x.B, y.B)
+			a.Mul(a, whole(nonSquare)).Add(a, product(x.A, y.A))
+			b := new(big.Int).Add(product(x.A, y.B), product(x.B, y.A))
+			if got, want := x.Mul(y), (Ext{reduce(a), reduce(b)}); got != want {
+				t.Fatalf("%v * %v = %v, want %v", x, y, got, want)
+			}
+			if x.Add(y).Sub(y) != x {
+				t.Fatalf("%v + %v - %v is not %v", x, y, y, x)
+			}
+			if x.Scale(y.A) != x.Mul(Ext{y.A, 0}) {
+				t.Fatalf("scaling %v by %d is wrong", x, y.A)
+			}
+		}
+	}
+}
+
 func TestExtendEvaluatesThePolynomial(t *testing.T) {
 	values := randomElems(16)
 	coefficients := interpolate(values)
@@ -183,16 +218,20 @@ func TestEveryPartOfAProofMatters(t *testing.T) {
 		"trace root":    func(p *Proof) { p.Trace[0]++ },
 		"layer root":    func(p *Proof) { p.Layers[2][0]++ },
 		"a layer less":  func(p *Proof) { p.Layers = p.Layers[1:] },
-		"final":         func(p *Proof) { p.Final = p.Final.Add(1) },
+		"final":         func(p *Proof) { p.Final.B = p.Final.B.Add(1) },
 		"a query less":  func(p *Proof) { p.Queries = p.Queries[1:] },
 		"row value":     func(p *Proof) { p.Queries[3].Rows[0].Values[0]++ },
 		"next value":    func(p *Proof) { p.Queries[3].Rows[2].Values[0]++ },
-		"mask":          func(p *Proof) { p.Queries[3].Rows[1].Values[1]++ },
+		"mask root":     func(p *Proof) { p.Mask[0]++ },
+		"mask value":    func(p *Proof) { p.Queries[3].Masks[1].Values[1]++ },
+		"mask salt":     func(p *Proof) { p.Queries[3].Masks[0].Salt[0]++ },
+		"mask path":     func(p *Proof) { p.Queries[3].Masks[0].Path[0][0]++ },
+		"nonce":         func(p *Proof) { p.Nonce++ },
 		"short row":     func(p *Proof) { p.Queries[3].Rows[1].Values = nil },
 		"unreduced":     func(p *Proof) { p.Queries[3].Rows[1].Values[0] = P },
 		"salt":          func(p *Proof) { p.Queries[3].Rows[0].Salt[0]++ },
 		"row path":      func(p *Proof) { p.Queries[3].Rows[0].Path[0][0]++ },
-		"pair value":    func(p *Proof) { p.Queries[5].Pairs[1].Values[0]++ },
+		"pair value":    func(p *Proof) { p.Queries[5].Pairs[1].Values[0].A++ },
 		"pair path":     func(p *Proof) { p.Queries[5].Pairs[1].Path[0][0]++ },
 		"pairs missing": func(p *Proof) { p.Queries[5].Pairs = nil },
 	} {
@@ -245,15 +284,39 @@ func TestColumnDegreeIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	for degreeBound, want := range map[int]bool{s.trace: true, s.trace + 1: false, s.composition: false} {
-		columns := [][]Elem{
-			extend(randomElems(degreeBound), s.domain, generator),
-			extend(randomElems(s.composition), s.domain, generator),
-		}
+		columns := [][]Elem{extend(randomElems(degreeBound), s.domain, generator)}
 		err := Verify(air, 16, proveColumns(air, s, columns))
 		if (err == nil) != want {
 			t.Errorf("degree below %d: %v", degreeBound, err)
 		}
 	}
+}
+
+// The soundness argument needs every column's next value to be weighted too,
+// so that FRI agrees with the trace on both rows of each constraint.
+func TestNextRowIsWeighted(t *testing.T) {
+	air := AIR{Name: "anything", Width: 2, Degree: 1,
+		Transition: func(_, _ []Elem) []Elem { return nil }}
+	s, err := sizesFor(air, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newComposition(begin(air, 16), air, s)
+	at := func(next ...Elem) Ext { return c.at(c.pointAt(generator), []Elem{1, 2}, next, Ext{}) }
+	if at(3, 4) == at(5, 4) || at(3, 4) == at(3, 5) {
+		t.Fatal("a next value does not count")
+	}
+}
+
+// halfDone is a prover that has committed everything but its answers.
+func halfDone(t *testing.T, air AIR, trace [][]Elem, values func(*prover) []Ext) *prover {
+	s, err := sizesFor(air, len(trace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newProver(air, s, extendTrace(s, air.Width, trace))
+	p.commit(values(p))
+	return p
 }
 
 // The cheat: commit to a trace, then run FRI on something else that really is
@@ -262,15 +325,52 @@ func TestColumnDegreeIsBounded(t *testing.T) {
 func TestLayersMustComeFromTheTrace(t *testing.T) {
 	trace, result := PreimageTrace(7, 16)
 	air := Preimage(16, result.Add(1)) // false
-	s, err := sizesFor(air, len(trace))
+	p := halfDone(t, air, trace, func(p *prover) []Ext { return make([]Ext, p.s.domain) })
+	if Verify(air, 16, p.open(p.grind())) == nil {
+		t.Fatal("a false claim is accepted")
+	}
+}
+
+// Everything is right but the proof of work.
+func TestWorkIsRequired(t *testing.T) {
+	trace, result := PreimageTrace(7, 16)
+	air := Preimage(16, result)
+	p := halfDone(t, air, trace, func(p *prover) []Ext {
+		return evaluate(p.composition, p.s, p.trace, p.mask)
+	})
+	nonce := uint64(0)
+	for worked(p.seed, nonce) {
+		nonce++
+	}
+	if Verify(air, 16, p.open(nonce)) == nil {
+		t.Fatal("accepted without the work")
+	}
+}
+
+// The parameters are only as good as the sum in Soundness. Fewer queries or
+// less work would show here.
+func TestSoundnessTarget(t *testing.T) {
+	const target = 80
+	for degree := 1; degree <= maxDegree; degree++ {
+		air := Preimage(4, 0)
+		air.Degree = degree
+		for length := 4; length <= maxLength; length *= 2 {
+			bits, err := Soundness(air, length)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bits < target {
+				t.Errorf("degree %d, %d rows: %.1f bits", degree, length, bits)
+			}
+		}
+	}
+	trace, result := PreimageTrace(7, 16)
+	proof, err := Prove(Preimage(16, result), trace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	transcript := begin(air, s.length)
-	table := commitColumns(s, extendTrace(s, 1, trace))
-	transcript.Append("trace", table.root[:])
-	newComposition(transcript, air, s) // draws the weights, which are ignored
-	if Verify(air, 16, proveLowDegree(transcript, s, table, make([]Elem, s.domain))) == nil {
-		t.Fatal("a false claim is accepted")
+	proof.Queries = proof.Queries[:queries-1]
+	if Verify(Preimage(16, result), 16, proof) == nil {
+		t.Error("accepted with a query fewer than the target needs")
 	}
 }

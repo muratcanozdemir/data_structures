@@ -8,6 +8,7 @@ import "github.com/muratcanozdemir/data_structures/capstone/transcript"
 // exactly when all of them hold (except with negligible probability, over the
 // random weights):
 //
+//   - the next row's values are the same column one step on, t(g*x);
 //   - each column t has a degree below the trace bound, so t and
 //     x^(composition-trace) * t are both below the composition bound;
 //   - each transition constraint is zero on all rows but the last, so it is
@@ -16,7 +17,7 @@ import "github.com/muratcanozdemir/data_structures/capstone/transcript"
 type composition struct {
 	air     AIR
 	sizes   sizes
-	weights []Elem
+	weights []Ext
 	rows    []Elem // the point of each boundary's row
 	last    Elem   // the point of the last row
 }
@@ -24,8 +25,8 @@ type composition struct {
 func newComposition(t *transcript.Transcript, air AIR, s sizes) *composition {
 	c := &composition{air: air, sizes: s}
 	zeros := make([]Elem, air.Width)
-	for range 2*air.Width + len(air.Transition(zeros, zeros)) + len(air.Boundary) {
-		c.weights = append(c.weights, challengeElem(t))
+	for range 3*air.Width + len(air.Transition(zeros, zeros)) + len(air.Boundary) {
+		c.weights = append(c.weights, challengeExt(t))
 	}
 	w := rootOfUnity(s.length)
 	c.last = w.Exp(uint64(s.length - 1))
@@ -46,15 +47,16 @@ type point struct {
 // at evaluates the composition at one point, from the trace's row there and the
 // row one step further on. mask is the value of a random polynomial, committed
 // with the trace, that keeps the result from showing anything about it.
-func (c *composition) at(p point, row, next []Elem, mask Elem) Elem {
+func (c *composition) at(p point, row, next []Elem, mask Ext) Ext {
 	sum, i := mask, 0
 	add := func(term Elem) {
-		sum = sum.Add(c.weights[i].Mul(term))
+		sum = sum.Add(c.weights[i].Scale(term))
 		i++
 	}
-	for _, value := range row {
+	for j, value := range row {
 		add(value)
 		add(value.Mul(p.shift))
+		add(next[j])
 	}
 	for _, constraint := range c.air.Transition(row, next) {
 		add(constraint.Mul(p.zeros))

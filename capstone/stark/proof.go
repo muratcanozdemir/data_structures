@@ -1,7 +1,9 @@
 package stark
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"math/bits"
 
 	"github.com/muratcanozdemir/data_structures/capstone/mlog"
 	"github.com/muratcanozdemir/data_structures/capstone/transcript"
@@ -10,19 +12,22 @@ import (
 // Proof is what the prover sends.
 type Proof struct {
 	Trace   mlog.Hash   `json:"trace"`  // commitment to the extended trace
+	Mask    mlog.Hash   `json:"mask"`   // commitment to the mask
 	Layers  []mlog.Hash `json:"layers"` // commitments to FRI's layers
-	Final   Elem        `json:"final"`  // the constant that FRI ends with
+	Final   Ext         `json:"final"`  // the constant that FRI ends with
+	Nonce   uint64      `json:"nonce"`  // the proof of work
 	Queries []Query     `json:"queries"`
 }
 
 // Query is what the prover opens at one place.
 type Query struct {
-	Rows  [4]Row `json:"rows"` // at x, -x, and one step on from each
+	Rows  [4]Row `json:"rows"`  // the trace at x, -x, and one step on from each
+	Masks [2]Row `json:"masks"` // the mask at x and -x only
 	Pairs []Pair `json:"pairs"`
 }
 
-// Row opens one point of the trace: the columns, then the mask. The salt keeps
-// the unopened rows from being guessed from their hashes.
+// Row opens one point of the trace, or of the mask. The salt keeps the
+// unopened rows from being guessed from their hashes.
 type Row struct {
 	Values []Elem      `json:"values"`
 	Salt   []byte      `json:"salt"`
@@ -31,7 +36,7 @@ type Row struct {
 
 // Pair opens a FRI layer at y and -y, which share a leaf.
 type Pair struct {
-	Values [2]Elem     `json:"values"`
+	Values [2]Ext      `json:"values"`
 	Path   []mlog.Hash `json:"path"`
 }
 
@@ -44,6 +49,23 @@ func leaf(salt []byte, values ...Elem) []byte {
 	}
 	return out
 }
+
+// pairLeaf is the leaf of a FRI layer.
+func pairLeaf(pair [2]Ext) []byte {
+	return leaf(nil, pair[0].A, pair[0].B, pair[1].A, pair[1].B)
+}
+
+// ANCHOR: grinding
+
+// worked says whether the nonce is a proof of work for this transcript. Each
+// attempt a forger makes at luckier query positions costs 2^grindingBits
+// hashes.
+func worked(seed []byte, nonce uint64) bool {
+	sum := sha256.Sum256(binary.BigEndian.AppendUint64(append([]byte(nil), seed...), nonce))
+	return bits.LeadingZeros64(binary.BigEndian.Uint64(sum[:])) >= grindingBits
+}
+
+// ANCHOR_END: grinding
 
 // positions are where the four rows of a query are, for a first-half index.
 func (s sizes) positions(index int) [4]int {

@@ -63,6 +63,39 @@ func rootOfUnity(size int) Elem { return generator.Exp((P - 1) / uint64(size)) }
 
 // ANCHOR_END: field
 
+// ANCHOR: extension
+
+// Ext is a + b*u, where u^2 = 7: a number in the field of size P^2, about
+// 2^128. Seven has no square root modulo P, so these form a field. The trace
+// stays in the small field; the verifier's challenges, and everything they are
+// multiplied into, are in this one.
+type Ext struct {
+	A Elem `json:"a"`
+	B Elem `json:"b"`
+}
+
+// nonSquare is u^2.
+const nonSquare Elem = 7
+
+// Add returns x+y.
+func (x Ext) Add(y Ext) Ext { return Ext{x.A.Add(y.A), x.B.Add(y.B)} }
+
+// Sub returns x-y.
+func (x Ext) Sub(y Ext) Ext { return Ext{x.A.Sub(y.A), x.B.Sub(y.B)} }
+
+// Mul returns x*y.
+func (x Ext) Mul(y Ext) Ext {
+	return Ext{
+		x.A.Mul(y.A).Add(nonSquare.Mul(x.B.Mul(y.B))),
+		x.A.Mul(y.B).Add(x.B.Mul(y.A)),
+	}
+}
+
+// Scale returns x*c, for c in the small field.
+func (x Ext) Scale(c Elem) Ext { return Ext{x.A.Mul(c), x.B.Mul(c)} }
+
+// ANCHOR_END: extension
+
 // invertAll inverts every element, none of them zero, with one inversion and
 // three multiplications each.
 func invertAll(values []Elem) []Elem {

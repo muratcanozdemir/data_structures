@@ -44,7 +44,10 @@ const (
 	maxLength = 1 << 16
 	maxDegree = 8
 	blowup    = 8  // how many times more points are committed than the degree needs
-	queries   = 32 // how many places the verifier looks at
+	queries   = 73 // how many places the verifier looks at
+	// The prover must find a number whose hash starts with this many zeros
+	// before it learns where those places are.
+	grindingBits = 20
 	// Each query opens a column at four points at most. This many random
 	// coefficients keep that many values from saying anything about the trace.
 	hiding = 4 * queries
@@ -100,6 +103,11 @@ func begin(air AIR, length int) *transcript.Transcript {
 }
 
 // ANCHOR_END: statement
+
+// challengeExt draws from the large field.
+func challengeExt(t *transcript.Transcript) Ext {
+	return Ext{challengeElem(t), challengeElem(t)}
+}
 
 // challengeElem is uniform: draws of P or above are thrown away.
 func challengeElem(t *transcript.Transcript) Elem {

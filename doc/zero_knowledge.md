@@ -105,7 +105,8 @@ checks that its sums do balance, and that the transfer is still refused.
 Besides honest proofs, the tests act as the cheater: a replayed proof, a reused
 nonce, a bit that is 2, bits that do not add up to the number, a forged public
 key, and money from nothing. Each check in the verifiers was removed in turn to
-see that some test then fails.
+see that some test then fails. Fuzzers (`go test ./sigma -run '^$' -fuzz
+FuzzDamagedRange`, and `FuzzVerifyKey`) search for numbers that slip through.
 
 ## Limitations
 

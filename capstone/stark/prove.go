@@ -2,6 +2,7 @@ package stark
 
 import (
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 
@@ -61,11 +62,10 @@ func prove(air AIR, trace [][]Elem) (*Proof, error) {
 
 // extendTrace turns each column of the trace into the polynomial through its
 // values, plus a random multiple of x^length - 1. That is zero on the trace's
-// points, so the rows are unchanged, and random everywhere else. The last
-// column returned is random throughout: the mask.
+// points, so the rows are unchanged, and random everywhere else.
 func extendTrace(s sizes, width int, trace [][]Elem) [][]Elem {
-	columns := make([][]Elem, width+1)
-	for c := range width {
+	columns := make([][]Elem, width)
+	for c := range columns {
 		values := make([]Elem, s.length)
 		for i, row := range trace {
 			values[i] = row[c]
@@ -79,22 +79,51 @@ func extendTrace(s sizes, width int, trace [][]Elem) [][]Elem {
 		// divisors are zero and the columns show the trace.
 		columns[c] = extend(coefficients, s.domain, generator)
 	}
-	columns[width] = extend(randomElems(s.composition), s.domain, generator)
 	return columns
+}
+
+// randomMask is a random polynomial with coefficients in the large field: two
+// columns, for its two parts.
+func randomMask(s sizes) [][]Elem {
+	return [][]Elem{
+		extend(randomElems(s.composition), s.domain, generator),
+		extend(randomElems(s.composition), s.domain, generator),
+	}
 }
 
 // ANCHOR_END: extend
 
 // proveColumns commits to the extended columns and runs the rest of the proof.
 func proveColumns(air AIR, s sizes, columns [][]Elem) *Proof {
-	t := begin(air, s.length)
-	table := commitColumns(s, columns)
-	t.Append("trace", table.root[:])
-	values := evaluate(newComposition(t, air, s), s, columns, table.row)
-	return proveLowDegree(t, s, table, values)
+	p := newProver(air, s, columns)
+	p.commit(evaluate(p.composition, s, p.trace, p.mask))
+	return p.open(p.grind())
 }
 
-// table is the committed columns, ready to be opened row by row.
+// prover is the state between the steps of a proof.
+type prover struct {
+	s           sizes
+	t           *transcript.Transcript
+	trace, mask *table
+	composition *composition
+	layers      [][]Ext
+	trees       []*mlog.Tree
+	seed        []byte // of the proof of work
+	proof       Proof
+}
+
+// newProver commits to the trace and the mask, and then learns the weights.
+func newProver(air AIR, s sizes, columns [][]Elem) *prover {
+	p := &prover{s: s, t: begin(air, s.length)}
+	p.trace, p.mask = commitColumns(s, columns), commitColumns(s, randomMask(s))
+	p.proof.Trace, p.proof.Mask = p.trace.root, p.mask.root
+	p.t.Append("trace", p.trace.root[:])
+	p.t.Append("mask", p.mask.root[:])
+	p.composition = newComposition(p.t, air, s)
+	return p
+}
+
+// table is committed columns, ready to be opened row by row.
 type table struct {
 	columns [][]Elem
 	salts   []byte
@@ -126,55 +155,69 @@ func (c *table) open(i int) Row {
 	return Row{c.row(i), c.salt(i), c.tree.Inclusion(uint64(i), c.tree.Size())}
 }
 
-// proveLowDegree is FRI: it shows that values, one for each point of the
-// domain, come from a polynomial below the composition's degree bound. Then it
-// opens what the verifier asks for.
-func proveLowDegree(t *transcript.Transcript, s sizes, table *table, values []Elem) *Proof {
-	proof := &Proof{Trace: table.root}
-
+// commit is the first half of FRI, which shows that values, one for each point
+// of the domain, come from a polynomial below the composition's degree bound.
+func (p *prover) commit(values []Ext) {
 	// ANCHOR: commit
 	// Each challenge is drawn after the layer it folds is committed.
-	var layers [][]Elem
-	var trees []*mlog.Tree
 	offset := generator
-	for fold := range s.folds {
+	for fold := range p.s.folds {
 		if fold > 0 {
 			tree, half := &mlog.Tree{}, len(values)/2
 			for i := range half {
-				tree.Append(leaf(nil, values[i], values[i+half]))
+				tree.Append(pairLeaf([2]Ext{values[i], values[i+half]}))
 			}
 			root := tree.Root(uint64(half))
-			t.Append("layer", root[:])
-			layers, trees = append(layers, values), append(trees, tree)
-			proof.Layers = append(proof.Layers, root)
+			p.t.Append("layer", root[:])
+			p.layers, p.trees = append(p.layers, values), append(p.trees, tree)
+			p.proof.Layers = append(p.proof.Layers, root)
 		}
-		values = foldAll(values, offset, challengeElem(t))
+		values = foldAll(values, offset, challengeExt(p.t))
 		offset = offset.Mul(offset)
 	}
 	// An honest prover is left with the same value everywhere.
-	proof.Final = values[0]
-	t.Append("final", leaf(nil, proof.Final))
+	p.proof.Final = values[0]
+	p.t.Append("final", leaf(nil, p.proof.Final.A, p.proof.Final.B))
+	p.seed = p.t.Challenge("work", 32)
 	// ANCHOR_END: commit
+}
 
-	for _, index := range queryIndexes(t, s) {
+// grind does the proof of work.
+func (p *prover) grind() uint64 {
+	nonce := uint64(0)
+	for !worked(p.seed, nonce) {
+		nonce++
+	}
+	return nonce
+}
+
+// open answers the queries, which follow from the nonce.
+func (p *prover) open(nonce uint64) *Proof {
+	proof := p.proof
+	proof.Nonce = nonce
+	p.t.Append("nonce", binary.BigEndian.AppendUint64(nil, nonce))
+	for _, index := range queryIndexes(p.t, p.s) {
 		var q Query
-		for k, i := range s.positions(index) {
-			q.Rows[k] = table.open(i)
+		for k, i := range p.s.positions(index) {
+			q.Rows[k] = p.trace.open(i)
+			if k < 2 {
+				q.Masks[k] = p.mask.open(i)
+			}
 		}
 		position := index
-		for l, layer := range layers {
+		for l, layer := range p.layers {
 			half := len(layer) / 2
 			position %= half
-			q.Pairs = append(q.Pairs, Pair{[2]Elem{layer[position], layer[position+half]},
-				trees[l].Inclusion(uint64(position), uint64(half))})
+			q.Pairs = append(q.Pairs, Pair{[2]Ext{layer[position], layer[position+half]},
+				p.trees[l].Inclusion(uint64(position), uint64(half))})
 		}
 		proof.Queries = append(proof.Queries, q)
 	}
-	return proof
+	return &proof
 }
 
 // evaluate computes the composition on the whole domain.
-func evaluate(c *composition, s sizes, columns [][]Elem, rowAt func(int) []Elem) []Elem {
+func evaluate(c *composition, s sizes, trace, mask *table) []Ext {
 	xs := make([]Elem, s.domain)
 	x, w := generator, rootOfUnity(s.domain)
 	for i := range xs {
@@ -197,18 +240,17 @@ func evaluate(c *composition, s sizes, columns [][]Elem, rowAt func(int) []Elem)
 		boundaries[j] = invertAll(differences)
 	}
 
-	out := make([]Elem, s.domain)
+	out := make([]Ext, s.domain)
 	shift := generator.Exp(uint64(s.composition - s.trace))
 	shiftStep := w.Exp(uint64(s.composition - s.trace))
 	p := point{boundary: make([]Elem, len(c.rows))}
-	width := c.air.Width
 	for i := range out {
 		p.shift, p.zeros = shift, xs[i].Sub(c.last).Mul(divisors[i%step])
 		for j := range boundaries {
 			p.boundary[j] = boundaries[j][i]
 		}
-		row := rowAt(i)
-		out[i] = c.at(p, row[:width], rowAt((i + step) % s.domain)[:width], columns[width][i])
+		masked := Ext{mask.columns[0][i], mask.columns[1][i]}
+		out[i] = c.at(p, trace.row(i), trace.row((i+step)%s.domain), masked)
 		shift = shift.Mul(shiftStep)
 	}
 	return out

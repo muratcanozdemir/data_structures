@@ -61,3 +61,4 @@
 - [Search engine](search.md)
 - [Collaborative editor](editor.md)
 - [Correctness lab](correctness_lab.md)
+- [Transparency log](transparency_log.md)

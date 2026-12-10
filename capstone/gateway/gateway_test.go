@@ -56,7 +56,9 @@ func start(t *testing.T) *cluster {
 		config.Gateways[fmt.Sprintf("g%d", i)] = l.Addr().String()
 	}
 	for i, l := range listeners {
-		g, err := New(fmt.Sprintf("g%d", i), config, Options{GossipEvery: 20 * time.Millisecond})
+		// A slow test machine must not make a gateway give up on the owner and
+		// grant an extra request.
+		g, err := New(fmt.Sprintf("g%d", i), config, Options{GossipEvery: 20 * time.Millisecond, OwnerTimeout: 10 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}

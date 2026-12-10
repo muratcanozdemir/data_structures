@@ -49,6 +49,9 @@ again. Committing first would give at-most-once instead.
 
 **Order holds within a partition,** not across a topic.
 
+**Reads are current.** A leader confirms that it still leads before answering,
+a fix that came out of the [correctness lab](correctness_lab.md).
+
 ## Consumer groups
 
 Members of a group share the partitions of a topic. Calling `join` is also the
@@ -64,7 +67,7 @@ offset that now belongs to someone else.
 - Only a producer's latest sequence number is kept, so it must have one request
   in flight per partition. It is forgotten once that message has been trimmed,
   after which a very late retry would be appended again.
-- A leader that has just been cut off may answer reads that are behind.
+- Every fetch writes a log entry, to confirm the leader still leads.
 - The set of nodes is fixed and every node holds every partition.
 - The rate limit is per partition leader, not global as in the
   [API gateway](gateway.md).

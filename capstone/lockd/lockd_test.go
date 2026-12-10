@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -144,4 +145,61 @@ func TestFenceStopsAHolderThatSlept(t *testing.T) {
 	if resource.Do(alice.Token, func() { written = "alice" }) || written != "bob" {
 		t.Fatal("a stale holder wrote")
 	}
+}
+
+// A node cut off from the rest campaigns over and over. When it returns, its
+// high ballot unseats the leader. The others must notice that nobody leads any
+// more, although the old leader is still running.
+func TestRecoversWhenAReturningNodeUnseatsTheLeader(t *testing.T) {
+	var cut atomic.Value // the ID of the isolated node
+	cut.Store("")
+	blocked := func(from, to string) bool { id := cut.Load().(string); return from != to && from == id }
+
+	config := Config{Nodes: map[string]string{}}
+	listeners := map[string]net.Listener{}
+	for _, id := range []string{"l1", "l2", "l3"} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listeners[id], config.Nodes[id] = l, l.Addr().String()
+	}
+	dir, servers := t.TempDir(), map[string]*Server{}
+	for id, l := range listeners {
+		s, err := Open(id, filepath.Join(dir, id), config, Options{Tick: 10 * time.Millisecond, Blocked: blocked})
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := &http.Server{Handler: s.Handler()}
+		go server.Serve(l)
+		servers[id] = s
+		t.Cleanup(func() { server.Close(); s.Close() })
+	}
+	leader := func(ids ...string) string {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			for _, id := range ids {
+				s := servers[id]
+				s.mu.Lock()
+				leads := s.node.IsLeader()
+				s.mu.Unlock()
+				if leads {
+					return id
+				}
+			}
+		}
+		t.Fatalf("no leader among %v", ids)
+		return ""
+	}
+
+	leader("l1", "l2", "l3")
+	cut.Store("l1")
+	leader("l2", "l3") // l2 takes over
+	cut.Store("")
+	time.Sleep(500 * time.Millisecond) // l1 now follows l2
+	cut.Store("l3")
+	time.Sleep(time.Second) // l3 raises its ballot far above l2's
+	cut.Store("")
+	time.Sleep(time.Second)
+	leader("l1", "l2", "l3")
 }

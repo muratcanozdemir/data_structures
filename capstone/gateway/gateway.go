@@ -54,6 +54,9 @@ type Config struct {
 type Options struct {
 	GossipEvery time.Duration
 	Now         func() time.Time
+	// OwnerTimeout is how long to wait for the instance that owns a client
+	// before deciding locally.
+	OwnerTimeout time.Duration
 }
 
 type cached struct {
@@ -98,13 +101,16 @@ func New(id string, config Config, options Options) (*Gateway, error) {
 	if options.Now == nil {
 		options.Now = time.Now
 	}
+	if options.OwnerTimeout == 0 {
+		options.OwnerTimeout = 250 * time.Millisecond
+	}
 	names := slices.Sorted(maps.Keys(config.Gateways))
 	peers := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == id })
 	g := &Gateway{
 		id: id, config: config, now: options.Now,
 		ring:     ring.New(names, 100),
 		detector: gossip.New(id, peers, 5*options.GossipEvery),
-		client:   &http.Client{Timeout: 250 * time.Millisecond},
+		client:   &http.Client{Timeout: options.OwnerTimeout},
 		buckets:  lru.New[string, limiter.Limiter](100_000),
 		cache:    lru.New[string, cached](1_000),
 		state:    newState(),

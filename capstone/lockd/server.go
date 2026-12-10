@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
+	mathrand "math/rand/v2"
 	"net/http"
 	"slices"
 	"sync"
@@ -20,9 +22,12 @@ import (
 )
 
 const (
-	maxTTL      = time.Hour
-	maxMessage  = 64 << 20
-	waitTimeout = 3 * time.Second
+	maxTTL = time.Hour
+	// leaderSilence is how many ticks without a word from the leader, which
+	// speaks every other tick, before it no longer counts.
+	leaderSilence = 10
+	maxMessage    = 64 << 20
+	waitTimeout   = 3 * time.Second
 )
 
 var (
@@ -41,6 +46,8 @@ type Options struct {
 	SnapshotEvery uint64 // slots between log compactions
 	Now           func() time.Time
 	Blocked       func(from, to string) bool // simulates a partition
+	Transport     http.RoundTripper          // nil means real HTTP
+	Seed          uint64                     // makes gossip repeatable; zero means random
 }
 
 type outcome struct {
@@ -101,7 +108,12 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 	s := &Server{id: id, config: config, options: options, node: node, table: newTable(),
 		detector: gossip.New(id, peers, 10*options.Tick),
 		queues:   map[string]chan envelope{}, pending: map[uint64]waiter{},
-		client: &http.Client{Timeout: 2 * time.Second}}
+		client: &http.Client{Timeout: 2 * time.Second, Transport: options.Transport}}
+	if options.Seed != 0 {
+		hash := fnv.New64a()
+		hash.Write([]byte(id))
+		s.detector.Rand = mathrand.New(mathrand.NewPCG(options.Seed, hash.Sum64()))
+	}
 	s.done, s.stop = context.WithCancel(context.Background())
 	s.drain() // replay what is already chosen
 	for _, peer := range peers {
@@ -133,6 +145,8 @@ func (s *Server) Close() error {
 	return s.node.Close()
 }
 
+// ANCHOR: tick
+
 // tick drives Paxos, and uses the failure detector to choose who campaigns: the
 // first node, in name order, that looks alive. A wrong guess costs time, never
 // safety.
@@ -144,8 +158,8 @@ func (s *Server) tick() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.node.Tick()
-	leader := s.node.Leader()
-	if leader != "" && s.detector.Alive(leader) {
+	// The detector cannot answer this: a node that stopped leading is still alive.
+	if s.node.IsLeader() || (s.node.Leader() != "" && s.node.Silence() < leaderSilence) {
 		s.idle = 0
 	} else {
 		s.idle++
@@ -156,6 +170,8 @@ func (s *Server) tick() {
 	}
 	s.drain()
 }
+
+// ANCHOR_END: tick
 
 func (s *Server) preferred() bool {
 	for _, id := range slices.Sorted(maps.Keys(s.config.Nodes)) {

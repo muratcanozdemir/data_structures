@@ -1,0 +1,94 @@
+package lab
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Write sets a register; its Output is unused. Read returns it in Output.
+type (
+	Write struct{ Value string }
+	Read  struct{}
+)
+
+// Register is a value that can be written and read: a key in the store, or a
+// consumer group's committed offset. Empty means absent.
+var Register = Model{Step: func(state string, op Op) (string, bool) {
+	if in, ok := op.Input.(Write); ok {
+		return in.Value, true
+	}
+	return state, op.Unknown || op.Output == state
+}}
+
+// Append adds to a log and returns the offset in Output. ReadLog returns the
+// whole log, comma separated.
+type (
+	Append  struct{ Value string }
+	ReadLog struct{}
+)
+
+// Log is one partition of the broker.
+var Log = Model{Step: func(state string, op Op) (string, bool) {
+	in, ok := op.Input.(Append)
+	if !ok {
+		return state, op.Unknown || op.Output == state
+	}
+	length := 0
+	if state != "" {
+		length = strings.Count(state, ",") + 1
+		state += ","
+	}
+	return state + in.Value, op.Unknown || op.Output == length
+}}
+
+// Acquire and Release are the lock operations; both answer with a Grant.
+type (
+	Acquire struct{ Owner string }
+	Release struct {
+		Owner string
+		Token uint64
+	}
+	Grant struct {
+		OK     bool
+		Holder string
+		Token  uint64
+	}
+)
+
+// Lock is a lock that never expires within a test. Beyond mutual exclusion it
+// requires every grant's fencing token to exceed all earlier ones. The state is
+// "holder token highest"; a token of 0 means the holder's is not known, because
+// the reply to its acquire was lost.
+var Lock = Model{Initial: "- 0 0", Step: func(state string, op Op) (string, bool) {
+	var holder string
+	var token, highest uint64
+	fmt.Sscan(state, &holder, &token, &highest)
+	out, _ := op.Output.(Grant)
+	encode := func(holder string, token, highest uint64) string {
+		return holder + " " + strconv.FormatUint(token, 10) + " " + strconv.FormatUint(highest, 10)
+	}
+	refused := func() (string, bool) {
+		want := holder
+		if want == "-" {
+			want = ""
+		}
+		return state, op.Unknown || (!out.OK && out.Holder == want)
+	}
+	switch in := op.Input.(type) {
+	case Acquire:
+		if holder != "-" && holder != in.Owner {
+			return refused()
+		}
+		if op.Unknown {
+			return encode(in.Owner, 0, highest), true
+		}
+		return encode(in.Owner, out.Token, out.Token), out.OK && out.Token > highest
+	case Release:
+		if holder != in.Owner || token != in.Token || token == 0 {
+			return refused()
+		}
+		return encode("-", 0, highest), op.Unknown || out.OK
+	}
+	return state, false
+}}

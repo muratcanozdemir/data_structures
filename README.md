@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with eight systems built from them.
+with nine systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -27,6 +27,7 @@ with eight systems built from them.
 | Message broker | Kafka-style replicated partitions and consumer groups |
 | Build and workflow engine | parallel task graph that skips unchanged work |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
+| Correctness lab | replayable crashes and partitions, with a linearizability checker |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
 clients experienced.
@@ -35,7 +36,7 @@ clients experienced.
 
 ```sh
 python3 -m unittest discover -t . -s tests   # Python, including doc examples
-(cd capstone && go test -race ./...)         # Go
+(cd capstone && go test -race -p 1 ./...)    # Go, one package at a time
 mdbook serve --open                          # preview the book
 ```
 

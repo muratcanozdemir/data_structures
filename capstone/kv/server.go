@@ -37,13 +37,8 @@ type Config struct {
 	Shards map[string][]string `json:"shards"` // shard name -> member node IDs
 }
 
-// Options tune timing and compaction. Zero values select the defaults.
-type Options struct {
-	Tick          time.Duration
-	SnapshotEvery uint64 // entries between snapshots
-	// Blocked simulates a partition: no Raft message passes between the two.
-	Blocked func(from, to string) bool
-}
+// Options tune timing and testing. Zero values select the defaults.
+type Options = group.Options
 
 // Server is one node: it holds a replica of every shard that lists it.
 type Server struct {
@@ -55,7 +50,7 @@ type Server struct {
 
 // Open recovers this node's state from dir and starts it.
 func Open(id, dir string, config Config, options Options) (*Server, error) {
-	host, err := group.New(id, config.Nodes, group.Options(options))
+	host, err := group.New(id, config.Nodes, options)
 	if err != nil {
 		return nil, err
 	}

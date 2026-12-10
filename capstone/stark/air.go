@@ -1,0 +1,111 @@
+// Package stark proves that a computation was run correctly, to someone who
+// does not run it, and without showing its intermediate values. It is a small
+// STARK: the computation is written as constraints on a table of numbers, and
+// the proof rests on nothing but a hash function.
+package stark
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math/bits"
+
+	"github.com/muratcanozdemir/data_structures/capstone/transcript"
+)
+
+// ANCHOR: air
+
+// AIR (algebraic intermediate representation) describes a computation. Its run
+// is a table, the trace, with one row for each step.
+type AIR struct {
+	Name   string // identifies Transition, which cannot be hashed itself
+	Width  int    // the number of columns
+	Degree int    // the highest degree of the constraints in the table's values
+
+	// Transition returns one number for each constraint between a row and the
+	// next. All of them are zero in a correct trace.
+	Transition func(row, next []Elem) []Elem
+
+	// Boundary fixes single cells, such as an input or a result.
+	Boundary []Boundary
+}
+
+// Boundary says that the trace has Value in this row and column.
+type Boundary struct {
+	Row, Column int
+	Value       Elem
+}
+
+// ANCHOR_END: air
+
+// ANCHOR: parameters
+
+const (
+	maxLength = 1 << 16
+	maxDegree = 8
+	blowup    = 8  // how many times more points are committed than the degree needs
+	queries   = 32 // how many places the verifier looks at
+	// Each query opens a column at four points at most. This many random
+	// coefficients keep that many values from saying anything about the trace.
+	hiding = 4 * queries
+)
+
+// sizes follow from the length of the trace.
+type sizes struct {
+	length      int // rows in the trace
+	trace       int // degree bound of a column, once blinded
+	composition int // degree bound of the combination that FRI tests
+	domain      int // points committed to
+	folds       int // halvings in FRI, down to a constant
+}
+
+func sizesFor(air AIR, length int) (sizes, error) {
+	if length < 4 || length > maxLength || length&(length-1) != 0 {
+		return sizes{}, fmt.Errorf("stark: length must be a power of two from 4 to %d", maxLength)
+	}
+	if air.Width < 1 || air.Degree < 1 || air.Degree > maxDegree || air.Transition == nil {
+		return sizes{}, errors.New("stark: bad AIR")
+	}
+	for _, b := range air.Boundary {
+		if b.Row < 0 || b.Row >= length || b.Column < 0 || b.Column >= air.Width || b.Value >= P {
+			return sizes{}, errors.New("stark: bad boundary")
+		}
+	}
+	s := sizes{length: length}
+	s.trace = nextPowerOfTwo(length + hiding)
+	s.composition = nextPowerOfTwo(air.Degree * s.trace)
+	s.domain = blowup * s.composition
+	s.folds = bits.TrailingZeros(uint(s.composition))
+	return s, nil
+}
+
+func nextPowerOfTwo(n int) int { return 1 << bits.Len(uint(n-1)) }
+
+// ANCHOR_END: parameters
+
+// ANCHOR: statement
+
+// begin starts the transcript with everything the proof is about.
+func begin(air AIR, length int) *transcript.Transcript {
+	t := transcript.New("data_structures/stark")
+	t.Append("name", []byte(air.Name))
+	numbers := []uint64{uint64(air.Width), uint64(air.Degree), uint64(length), uint64(len(air.Boundary))}
+	for _, b := range air.Boundary {
+		numbers = append(numbers, uint64(b.Row), uint64(b.Column), uint64(b.Value))
+	}
+	for _, n := range numbers {
+		t.Append("number", binary.BigEndian.AppendUint64(nil, n))
+	}
+	return t
+}
+
+// ANCHOR_END: statement
+
+// challengeElem is uniform: draws of P or above are thrown away.
+func challengeElem(t *transcript.Transcript) Elem {
+	for {
+		if x := binary.BigEndian.Uint64(t.Challenge("element", 8)); x < P {
+			return Elem(x)
+		}
+	}
+}

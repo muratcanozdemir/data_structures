@@ -2,7 +2,7 @@
 
 Implementations of data structures and distributed-systems algorithms, written
 to be read and experimented with. The individual topics are in Python with only
-the standard library. Fourteen capstones, written in Go, put them to work:
+the standard library. Fifteen capstones, written in Go, put them to work:
 
 - a [Raft key-value store](capstone.md) that stays consistent,
 - a [leaderless store](dynamo.md) that stays writable, and an
@@ -20,7 +20,9 @@ the standard library. Fourteen capstones, written in Go, put them to work:
 - a [transparency log](transparency_log.md) whose operator cannot quietly rewrite
   it,
 - a [store replicated with HotStuff](byzantine.md) that stays correct while one
-  of its servers lies.
+  of its servers lies,
+- [zero-knowledge proofs](zero_knowledge.md): hidden payments, and a
+  [small STARK](stark.md).
 
 | Topic | Answers the question |
 |---|---|

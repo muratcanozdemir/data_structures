@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with fourteen systems built from them.
+with fifteen systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -33,6 +33,7 @@ with fourteen systems built from them.
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |
 | Transparency log | an append-only Merkle log that witnesses keep honest |
 | Byzantine-tolerant store | HotStuff replication that stays correct while one server lies |
+| Zero-knowledge proofs | Schnorr, Pedersen range proofs and a small STARK |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
 clients experienced.

@@ -63,3 +63,5 @@
 - [Correctness lab](correctness_lab.md)
 - [Transparency log](transparency_log.md)
 - [Byzantine-tolerant store](byzantine.md)
+- [Zero-knowledge proofs](zero_knowledge.md)
+  - [A small STARK](stark.md)

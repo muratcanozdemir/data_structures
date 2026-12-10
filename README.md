@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with nine systems built from them.
+with ten systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -27,6 +27,7 @@ with nine systems built from them.
 | Message broker | Kafka-style replicated partitions and consumer groups |
 | Build and workflow engine | parallel task graph that skips unchanged work |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
+| Distributed SQL | the SQL database on Raft shards, with two-phase commit |
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what

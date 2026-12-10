@@ -2,6 +2,8 @@ package lab
 
 import (
 	"bytes"
+	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -10,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -37,6 +40,14 @@ type message struct {
 	from, to, path string
 	body           []byte
 	due            int
+	reply          chan answer // set for a call that waits for its answer
+	response       *answer     // set on the way back
+}
+
+type answer struct {
+	status int
+	body   []byte
+	err    error
 }
 
 // request is what a client wants done, and how to read the reply.
@@ -45,6 +56,9 @@ type request struct {
 	model              Model
 	input              any
 	method, path, body string
+	// then, if set, makes this a conversation: it returns the next request to
+	// send to the same node, or nil when answer should judge this reply.
+	then func(status int, body string) *request
 	// answer interprets a reply: the Output to record, and whether the
 	// operation happened, did not, or may have.
 	answer func(status int, body string) (output any, outcome outcome)
@@ -63,6 +77,8 @@ type client struct {
 	call    int64
 	since   int // tick
 	hops    int
+	node    string // where the request went
+	life    int    // which incarnation of it
 	reply   chan *httptest.ResponseRecorder
 	// what a system's request generator wants remembered
 	token    uint64
@@ -73,6 +89,10 @@ type system struct {
 	name  string
 	start func(s *sim, id string) node
 	next  func(s *sim, c int) request
+	// ticks of chaos, if the default is too few for slow requests.
+	ticks int
+	// setup, if set, runs before any fault.
+	setup func(s *sim) []request
 	// final returns reads that show the end state of everything.
 	final func(s *sim) []request
 }
@@ -85,12 +105,15 @@ type sim struct {
 	dir     string
 	ids     []string
 	nodes   map[string]*node // nil while down
+	lives   map[string]int   // how often each has been stopped
+	serving []call
 	cut     map[[2]string]bool
 	loss    float64
 	mu      sync.Mutex
 	outbox  []message
 	network []message
-	now     int   // ticks
+	now     int // ticks
+	began   time.Time
 	events  int64 // orders calls and returns
 	clients []client
 	history map[string][]Op // by model, then checked by key
@@ -115,22 +138,52 @@ func (s *sim) value() string {
 	return fmt.Sprintf("v%d", s.values)
 }
 
+// call is a request one node is handling for another.
+type call struct {
+	m    message
+	done chan answer
+}
+
 type transport struct {
 	s    *sim
 	from string
+	life int
 }
 
-// RoundTrip takes a message off a node. Servers ignore the reply.
+func (s *sim) transport(id string) transport { return transport{s, id, s.lives[id]} }
+
+// RoundTrip takes a message off a node. Consensus ignores replies, so its
+// messages return at once; a shard call waits for the answer to cross back.
 func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return nil, err
 	}
+	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, body: body}
+	if strings.HasPrefix(m.path, "/shard/") {
+		m.reply = make(chan answer, 1)
+	}
 	t.s.mu.Lock()
-	defer t.s.mu.Unlock()
-	to := strings.TrimSuffix(r.URL.Host, ".lab:1")
-	t.s.outbox = append(t.s.outbox, message{from: t.from, to: to, path: r.URL.Path, body: body})
-	return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+	alive := t.s.lives[t.from] == t.life // a crashed node says nothing more
+	if alive {
+		t.s.outbox = append(t.s.outbox, m)
+	}
+	t.s.mu.Unlock()
+	switch {
+	case !alive:
+		return nil, errors.New("this node has crashed")
+	case m.reply == nil:
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+	}
+	select {
+	case a := <-m.reply:
+		if a.err != nil {
+			return nil, a.err
+		}
+		return &http.Response{StatusCode: a.status, Body: io.NopCloser(bytes.NewReader(a.body))}, nil
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
 }
 
 func (s *sim) note(format string, args ...any) {
@@ -138,23 +191,38 @@ func (s *sim) note(format string, args ...any) {
 }
 
 // settle waits for the servers to go quiet, then puts what they sent on the
-// network. Senders run concurrently, so the batch is sorted; each link keeps
-// its own order.
+// network. Senders run concurrently, so the batch is sorted. Raft messages keep
+// the order of their link; calls are told apart by their contents.
 func (s *sim) settle() {
 	synctest.Wait()
 	s.mu.Lock()
 	batch := s.outbox
 	s.outbox = nil
 	s.mu.Unlock()
+	waiting := s.serving[:0]
+	for _, c := range s.serving {
+		select {
+		case a := <-c.done:
+			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, response: &a})
+		default:
+			waiting = append(waiting, c)
+		}
+	}
+	s.serving = waiting
 	slices.SortStableFunc(batch, func(a, b message) int {
-		return strings.Compare(a.from+a.to+a.path, b.from+b.to+b.path)
+		order := strings.Compare(a.from+a.to+a.path, b.from+b.to+b.path)
+		if order == 0 && a.reply != nil && b.reply != nil && a.response == nil && b.response == nil {
+			order = bytes.Compare(a.body, b.body)
+		}
+		return order
 	})
 	for _, m := range batch {
-		if s.rng.Float64() < s.loss {
+		local := m.from == m.to // a node's calls to itself are never lost
+		if !local && s.rng.Float64() < s.loss {
 			continue
 		}
 		m.due = s.now + 1
-		if s.rng.IntN(20) == 0 {
+		if !local && s.rng.IntN(20) == 0 {
 			m.due += s.rng.IntN(20) // a straggler, overtaken by later ones
 		}
 		s.network = append(s.network, m)
@@ -169,30 +237,66 @@ func (s *sim) deliver() {
 		switch {
 		case m.due > s.now:
 			later = append(later, m)
-		case s.nodes[m.to] != nil && !s.cut[[2]string{m.from, m.to}]:
-			r := httptest.NewRequest(http.MethodPost, "http://"+s.address(m.to)+m.path, bytes.NewReader(m.body))
-			s.nodes[m.to].handler.ServeHTTP(httptest.NewRecorder(), r)
-			s.settle()
+			continue
+		case s.cut[[2]string{m.from, m.to}]:
+			continue
+		case m.response != nil:
+			m.reply <- *m.response // nobody may be waiting any more
+		case s.nodes[m.to] == nil:
+			if m.reply != nil {
+				m.reply <- answer{err: syscall.ECONNREFUSED}
+			}
+		default:
+			s.handle(m)
 		}
+		s.nudge()
 	}
 	s.network = append(later, s.network...)
 }
 
-// pass lets one tick of fake time go by. Servers keep time on whole ticks and
-// the simulator acts halfway between, so the two never coincide.
-func (s *sim) pass() {
-	time.Sleep(tick)
-	s.now++
+func (s *sim) handle(m message) {
+	r := httptest.NewRequest(http.MethodPost, "http://"+s.address(m.to)+m.path, bytes.NewReader(m.body))
+	handler, w := s.nodes[m.to].handler, httptest.NewRecorder()
+	if m.reply == nil {
+		handler.ServeHTTP(w, r)
+		return
+	}
+	done := make(chan answer, 1)
+	s.serving = append(s.serving, call{m, done})
+	go func() {
+		handler.ServeHTTP(w, r)
+		done <- answer{status: w.Code, body: w.Body.Bytes()}
+	}()
+}
+
+// nudge moves the clock a hair after each event, so that no two of the timeouts
+// they start can expire at the same instant and race, then collects the result.
+func (s *sim) nudge() {
+	time.Sleep(time.Microsecond)
 	s.settle()
 }
 
+// pass lets one tick of fake time go by. Servers keep time on whole ticks and
+// the simulator acts about halfway between, so the two never coincide.
+func (s *sim) pass() {
+	s.now++
+	time.Sleep(time.Until(s.began.Add(time.Duration(s.now)*tick + tick/2)))
+	s.settle()
+}
+
+// start opens a node on a tick boundary, where its own timers will then fire.
 func (s *sim) start(id string) {
+	s.now++
+	time.Sleep(time.Until(s.began.Add(time.Duration(s.now) * tick)))
 	n := s.system.start(s, id)
 	s.nodes[id] = &n
-	s.settle()
+	s.pass()
 }
 
 func (s *sim) stop(id string) {
+	s.mu.Lock()
+	s.lives[id]++ // from here on it is cut off from everyone
+	s.mu.Unlock()
 	if err := s.nodes[id].close(); err != nil {
 		s.t.Fatal(err)
 	}
@@ -225,10 +329,7 @@ func (s *sim) fault() {
 	case 4, 6: // twice as likely as a crash, or little gets done
 		if down >= 0 {
 			s.note("restart %s", s.ids[down])
-			time.Sleep(tick / 2) // restarted servers keep time on whole ticks too
 			s.start(s.ids[down])
-			time.Sleep(tick / 2)
-			s.now++
 		}
 	case 5:
 		s.loss = s.rng.Float64() * 0.2
@@ -241,6 +342,7 @@ func (s *sim) send(c int, to string) {
 	p := s.clients[c].pending
 	reply := make(chan *httptest.ResponseRecorder, 1)
 	s.clients[c].reply = reply
+	s.clients[c].node, s.clients[c].life = to, s.lives[to]
 	if s.nodes[to] == nil { // connection refused: nothing was received
 		w := httptest.NewRecorder()
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -254,7 +356,7 @@ func (s *sim) send(c int, to string) {
 		handler.ServeHTTP(w, r)
 		reply <- w
 	}()
-	s.settle()
+	s.nudge()
 }
 
 func (s *sim) issue(c int, p request) {
@@ -275,10 +377,17 @@ func (s *sim) collect() {
 			case w = <-s.clients[c].reply:
 			default:
 			}
+			if w != nil && s.lives[s.clients[c].node] != s.clients[c].life {
+				w = &httptest.ResponseRecorder{} // the connection died with the node
+			}
 			if w == nil {
 				if s.now-s.clients[c].since >= patience {
 					s.note("client %d gives up", c)
-					s.record(c, nil, unknown)
+					result := unknown
+					if p.then != nil { // it never got as far as committing
+						result = didNotHappen
+					}
+					s.record(c, nil, result)
 				}
 				break
 			}
@@ -290,6 +399,15 @@ func (s *sim) collect() {
 				}
 				s.clients[c].pending = nil // only redirected, so never carried out
 				break
+			}
+			if p.then != nil {
+				if next := p.then(w.Code, w.Body.String()); next != nil {
+					node := s.clients[c].node
+					s.note("client %d <- %d %s; %s %s", c, w.Code, strings.TrimSpace(w.Body.String()), next.path, next.body)
+					s.clients[c].pending, s.clients[c].since, s.clients[c].hops = next, s.now, 0
+					s.send(c, node)
+					continue
+				}
 			}
 			output, result := p.answer(w.Code, w.Body.String())
 			s.note("client %d <- %d %s", c, w.Code, strings.TrimSpace(w.Body.String()))
@@ -305,7 +423,7 @@ func (s *sim) record(c int, output any, result outcome) {
 	s.clients[c].pending = nil
 	reads := false
 	switch p.input.(type) {
-	case Read, ReadLog:
+	case Read, ReadLog, Audit:
 		reads = true
 	}
 	if result == didNotHappen || (result == unknown && reads) {
@@ -333,16 +451,26 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 	synctest.Test(t, func(t *testing.T) {
 		s = &sim{t: t, system: sys, seed: seed, rng: rand.New(rand.NewPCG(seed, 17)), dir: t.TempDir(),
 			ids: []string{"n1", "n2", "n3"}, nodes: map[string]*node{}, cut: map[[2]string]bool{},
+			lives: map[string]int{}, began: time.Now(),
 			clients: make([]client, clientCount), history: map[string][]Op{}, models: map[string]Model{}}
 		for _, id := range s.ids {
 			s.start(id)
 		}
-		time.Sleep(tick / 2)
 		for range 50 { // let a leader emerge
 			s.deliver()
 			s.pass()
 		}
-		for step := range chaosTicks {
+		if sys.setup != nil {
+			for _, r := range sys.setup(s) {
+				s.issue(0, r)
+				for s.clients[0].pending != nil {
+					s.deliver()
+					s.collect()
+					s.pass()
+				}
+			}
+		}
+		for step := range cmp.Or(sys.ticks, chaosTicks) {
 			if step%40 == 39 {
 				s.fault()
 			}
@@ -362,10 +490,7 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		s.note("mend all")
 		for _, id := range s.ids {
 			if s.nodes[id] == nil {
-				time.Sleep(tick / 2)
 				s.start(id)
-				time.Sleep(tick / 2)
-				s.now++
 			}
 		}
 		drain := func(ticks int) {

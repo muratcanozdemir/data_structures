@@ -229,6 +229,16 @@ func (t *Txn) track(from, to string) {
 	}
 }
 
+// Watch makes Commit fail if key changes before it, at either isolation level.
+func (t *Txn) Watch(key string) {
+	if !t.serializable && !t.done {
+		t.reads = append(t.reads, [2]string{key, key + "\x00"})
+	}
+}
+
+// Serialize makes the rest of the transaction serializable.
+func (t *Txn) Serialize() { t.serializable = true }
+
 // Set stores a value; it takes effect for others on Commit.
 func (t *Txn) Set(key string, value []byte) { t.writes[key] = append([]byte{}, value...) }
 

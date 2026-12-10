@@ -92,3 +92,40 @@ var Lock = Model{Initial: "- 0 0", Step: func(state string, op Op) (string, bool
 	}
 	return state, false
 }}
+
+// ANCHOR: bank
+
+// Transfer moves one unit between two accounts, having read their balances as
+// SawFrom and SawTo in the same transaction. Audit reads every balance.
+type (
+	Transfer struct {
+		From, To       int
+		SawFrom, SawTo int
+	}
+	Audit struct{}
+)
+
+// Accounts is how many accounts the bank has, and Opening what each starts with.
+const (
+	Accounts = 4
+	Opening  = 100
+)
+
+// Bank is every account together, so it demands that each transaction takes
+// effect at one instant, whatever shards its rows are on. The state is the
+// balances, space separated.
+var Bank = Model{Initial: strings.TrimSpace(strings.Repeat(fmt.Sprint(Opening, " "), Accounts)),
+	Step: func(state string, op Op) (string, bool) {
+		in, transfer := op.Input.(Transfer)
+		if !transfer {
+			return state, op.Unknown || op.Output == state
+		}
+		balances := strings.Fields(state)
+		if balances[in.From] != strconv.Itoa(in.SawFrom) || balances[in.To] != strconv.Itoa(in.SawTo) {
+			return state, false // it computed its writes from other values
+		}
+		balances[in.From], balances[in.To] = strconv.Itoa(in.SawFrom-1), strconv.Itoa(in.SawTo+1)
+		return strings.Join(balances, " "), true
+	}}
+
+// ANCHOR_END: bank

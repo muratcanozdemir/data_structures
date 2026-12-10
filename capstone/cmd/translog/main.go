@@ -6,15 +6,11 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
-	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
@@ -44,38 +40,6 @@ func main() {
 	}
 }
 
-// key loads the named private key, making it on first use. Everyone reading
-// public keys from one directory stands in for handing them out in advance.
-func key(dir, name string) (ed25519.PrivateKey, error) {
-	path := filepath.Join(dir, name+".key")
-	seed, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		seed = make([]byte, ed25519.SeedSize)
-		rand.Read(seed)
-		// Linking a finished file lets processes starting together agree on one.
-		var temporary *os.File
-		if temporary, err = os.CreateTemp(dir, "key-*"); err != nil {
-			return nil, err
-		}
-		defer os.Remove(temporary.Name())
-		_, writeErr := temporary.Write(seed)
-		if err = errors.Join(writeErr, temporary.Sync(), temporary.Close()); err != nil {
-			return nil, err
-		}
-		if err = os.Link(temporary.Name(), path); err != nil && !errors.Is(err, fs.ErrExist) {
-			return nil, err
-		}
-		seed, err = os.ReadFile(path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("%s is not a key", path)
-	}
-	return ed25519.NewKeyFromSeed(seed), nil
-}
-
 func run(path, id, data string) error {
 	var c config
 	if err := serve.Config(path, &c); err != nil {
@@ -87,7 +51,7 @@ func run(path, id, data string) error {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		return err
 	}
-	logKey, err := key(data, "log")
+	logKey, err := serve.Key(data, "log")
 	if err != nil {
 		return err
 	}
@@ -95,7 +59,7 @@ func run(path, id, data string) error {
 		Witnesses: map[string]ed25519.PublicKey{}, Quorum: c.Quorum}
 	keys, urls := map[string]ed25519.PrivateKey{}, map[string]string{}
 	for name, address := range c.Witnesses {
-		if keys[name], err = key(data, name); err != nil {
+		if keys[name], err = serve.Key(data, name); err != nil {
 			return err
 		}
 		trust.Witnesses[name] = keys[name].Public().(ed25519.PublicKey)

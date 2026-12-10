@@ -1,15 +1,20 @@
-// Package serve has what the commands share: reading a JSON config, and running
-// HTTP servers until the process is interrupted.
+// Package serve has what the commands share: reading a JSON config, keeping
+// signing keys, and running HTTP servers until the process is interrupted.
 package serve
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -21,6 +26,38 @@ func Config(path string, value any) error {
 		return err
 	}
 	return json.Unmarshal(text, value)
+}
+
+// Key loads the named private key, making it on first use. Everyone reading
+// public keys from one directory stands in for handing them out in advance.
+func Key(dir, name string) (ed25519.PrivateKey, error) {
+	path := filepath.Join(dir, name+".key")
+	seed, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		seed = make([]byte, ed25519.SeedSize)
+		rand.Read(seed)
+		// Linking a finished file lets processes starting together agree on one.
+		var temporary *os.File
+		if temporary, err = os.CreateTemp(dir, "key-*"); err != nil {
+			return nil, err
+		}
+		defer os.Remove(temporary.Name())
+		_, writeErr := temporary.Write(seed)
+		if err = errors.Join(writeErr, temporary.Sync(), temporary.Close()); err != nil {
+			return nil, err
+		}
+		if err = os.Link(temporary.Name(), path); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		seed, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(seed) != ed25519.SeedSize {
+		return nil, fmt.Errorf("%s is not a key", path)
+	}
+	return ed25519.NewKeyFromSeed(seed), nil
 }
 
 // Run serves each address until interrupted or until one of them fails.

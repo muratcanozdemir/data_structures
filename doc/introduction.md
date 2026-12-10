@@ -2,7 +2,7 @@
 
 Implementations of data structures and distributed-systems algorithms, written
 to be read and experimented with. The individual topics are in Python with only
-the standard library. Thirteen capstones, written in Go, put them to work:
+the standard library. Fourteen capstones, written in Go, put them to work:
 
 - a [Raft key-value store](capstone.md) that stays consistent,
 - a [leaderless store](dynamo.md) that stays writable, and an
@@ -18,7 +18,9 @@ the standard library. Thirteen capstones, written in Go, put them to work:
 - a [collaborative editor](editor.md) that keeps working offline,
 - a [correctness lab](correctness_lab.md) that breaks four of these on purpose,
 - a [transparency log](transparency_log.md) whose operator cannot quietly rewrite
-  it.
+  it,
+- a [store replicated with HotStuff](byzantine.md) that stays correct while one
+  of its servers lies.
 
 | Topic | Answers the question |
 |---|---|
@@ -54,7 +56,7 @@ repository root:
 
 ```sh
 python3 -m unittest discover -t . -s tests
-(cd capstone && go test -p 1 ./...)
+(cd capstone && go test ./...)
 ```
 
 To try an example from these pages, start Python inside `src/`:

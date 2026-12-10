@@ -62,3 +62,4 @@
 - [Collaborative editor](editor.md)
 - [Correctness lab](correctness_lab.md)
 - [Transparency log](transparency_log.md)
+- [Byzantine-tolerant store](byzantine.md)

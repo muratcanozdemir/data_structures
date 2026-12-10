@@ -90,6 +90,12 @@ without a leader forever after a partition healed. No history was wrong, so this
 was not the checker's doing: each run ends by mending everything and requiring
 that every object can still be read.
 
+## Nodes that lie
+
+Everything above assumes servers that may stop but never lie. The lab also runs
+systems with a lying member, which is enough to [break Raft](byzantine.md), and
+checks that [HotStuff](byzantine.md#the-same-attack) withstands one.
+
 ## Limitations
 
 - **Passing is not proof.** It means these runs, with these faults, showed no

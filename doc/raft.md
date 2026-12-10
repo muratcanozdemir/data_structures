@@ -55,6 +55,8 @@ survive: check that it is committed.
 
 ## Limitations
 
+A node that lies, rather than stops, can
+[make two leaders commit different logs](byzantine.md#one-liar-breaks-raft).
 Nothing is written to disk, so crash recovery is not modelled (a partition
 stands in for an unreachable node). Snapshots, log compaction and membership
 changes are not implemented. The [capstone](capstone.md) has a Go version with

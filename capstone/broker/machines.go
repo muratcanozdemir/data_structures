@@ -2,7 +2,9 @@ package broker
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/gob"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -29,7 +31,10 @@ type Receipt struct {
 	stale     bool
 }
 
-type lastWrite struct{ Seq, Offset uint64 }
+type lastWrite struct {
+	Seq, Offset uint64
+	Sum         [sha256.Size]byte // of the key and value
+}
 
 // partitionState is replicated by one Raft group.
 type partitionState struct {
@@ -60,10 +65,14 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 	if err := decode(command, &c); err != nil {
 		return nil, err
 	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s%s", len(c.Key), c.Key, c.Value))
 	if c.Producer != "" {
-		// A retry of the last write gets the original answer back.
+		// A retry of the last write gets the original answer back. The same
+		// number on a different message is a mistake, such as a producer that
+		// restarted its count, and must not pass for stored.
 		if last, ok := p.state.Producers[c.Producer]; ok && c.Seq <= last.Seq {
-			return Receipt{Offset: last.Offset, Duplicate: c.Seq == last.Seq, stale: c.Seq < last.Seq}, nil
+			retry := c.Seq == last.Seq && sum == last.Sum
+			return Receipt{Offset: last.Offset, Duplicate: retry, stale: !retry}, nil
 		}
 	}
 	offset := p.state.Base + uint64(len(p.state.Messages))
@@ -74,7 +83,12 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 		p.state.Base += uint64(drop)
 	}
 	if c.Producer != "" {
-		p.state.Producers[c.Producer] = lastWrite{c.Seq, offset}
+		p.state.Producers[c.Producer] = lastWrite{c.Seq, offset, sum}
+	}
+	// Once a producer's last message has been trimmed, forget it too, so that
+	// memory stays bounded. Sweeping once per retention window keeps it cheap.
+	if offset%uint64(p.retention) == 0 {
+		maps.DeleteFunc(p.state.Producers, func(_ string, w lastWrite) bool { return w.Offset < p.state.Base })
 	}
 	return Receipt{Offset: offset}, nil
 }

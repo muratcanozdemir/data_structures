@@ -100,10 +100,10 @@ func (c cache) restore(root string, a action) bool {
 		if err != nil || digest(data) != want.Digest || !filepath.IsLocal(path) {
 			return false
 		}
-		if os.MkdirAll(filepath.Dir(full), 0o755) != nil || os.WriteFile(full, data, want.Mode) != nil {
-			return false
-		}
-		if os.Chmod(full, want.Mode) != nil {
+		// Replacing the file, not writing into it, works on read-only outputs
+		// and running programs.
+		if os.MkdirAll(filepath.Dir(full), 0o755) != nil || record.WriteFile(full, data) != nil ||
+			os.Chmod(full, want.Mode) != nil {
 			return false
 		}
 	}

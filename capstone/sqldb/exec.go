@@ -29,9 +29,13 @@ func encodeKey(v Value) string {
 	}
 }
 
-// after is greater than every key that starts with prefix, given that what
-// follows a prefix here never begins with ten 0xff bytes.
-func after(prefix string) string { return prefix + strings.Repeat("\xff", 10) }
+// after returns the first string greater than every one starting with prefix,
+// which must hold a byte other than 0xff.
+func after(prefix string) string {
+	end := []byte(strings.TrimRight(prefix, "\xff"))
+	end[len(end)-1]++
+	return string(end)
+}
 
 type table struct {
 	Name    string
@@ -114,6 +118,11 @@ func (t *Txn) Exec(sql string) (Result, error) {
 }
 
 func (t *Txn) table(name string) (*table, error) {
+	// A transaction that wrote under an old definition must not commit, even
+	// without serializable isolation: its writes could miss a new index.
+	if !t.serializable && !t.done {
+		t.reads = append(t.reads, [2]string{"c/" + name, "c/" + name + "\x00"})
+	}
 	data, err := t.Get("c/" + name)
 	if err != nil {
 		return nil, err
@@ -147,6 +156,8 @@ func (t *Txn) create(s statement) error {
 }
 
 func (t *Txn) createIndex(s statement) error {
+	// Nor may an index commit if rows changed while it was being built.
+	t.serializable = true
 	tbl, err := t.table(s.table)
 	if err != nil {
 		return err
@@ -167,7 +178,7 @@ func (t *Txn) createIndex(s statement) error {
 		t.addIndex(tbl, s.index, r)
 	}
 	tbl.Indexes = append(tbl.Indexes, s.index)
-	// Rewriting the definition makes a concurrent writer's commit conflict.
+	// Writers watch the definition, so this makes those still open conflict.
 	t.Set("c/"+tbl.Name, encode(tbl))
 	return nil
 }

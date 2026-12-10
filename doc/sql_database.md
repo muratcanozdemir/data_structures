@@ -71,6 +71,10 @@ anyone else has since changed something inside them:
 {{#include ../capstone/sqldb/store.go:commit}}
 ```
 
+Changing a table's definition is stricter at either level. Creating an index
+conflicts with any concurrent write to that table, so no row can be left out of
+it.
+
 ## Limitations
 
 - The SQL is a small subset: two column types, no `NULL`, `OR`, `GROUP BY` or
@@ -78,7 +82,7 @@ anyone else has since changed something inside them:
 - A checkpoint rewrites the whole tree and holds all data in memory while doing
   so. It waits for a moment with no open transactions, so a long-running one
   lets the in-memory versions grow.
-- One process at a time may use a data directory. Nothing enforces this.
+- One process at a time may use a data directory; a second is refused.
 
 The source is in
 [`capstone/sqldb`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/sqldb).

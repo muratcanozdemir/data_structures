@@ -147,3 +147,42 @@ func TestBadWorkflowsAndCancel(t *testing.T) {
 		t.Fatal(results, err)
 	}
 }
+
+// Many tasks producing identical content store the same object at once.
+func TestIdenticalOutputsAtOnce(t *testing.T) {
+	for round := range 20 {
+		var tasks []Task
+		for i := range 16 {
+			out := fmt.Sprintf("o%d", i)
+			tasks = append(tasks, Task{Name: out, Run: "head -c 2000000 /dev/zero > " + out, Outputs: []string{out}})
+		}
+		dir := t.TempDir()
+		results, err := Run(context.Background(), tasks, nil, Options{Dir: dir, Cache: dir + "/.c", Workers: 16})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range results {
+			if r.Status != Ran {
+				t.Fatalf("round %d: %s %s: %s", round, r.Task, r.Status, r.Output)
+			}
+		}
+	}
+}
+
+func TestRestoresReadOnlyOutput(t *testing.T) {
+	dir := t.TempDir()
+	tasks := []Task{{Name: "a", Run: "cp -f in out && chmod 444 out", Inputs: []string{"in"}, Outputs: []string{"out"}}}
+	status := func(content string) string {
+		os.WriteFile(filepath.Join(dir, "in"), []byte(content), 0o644)
+		r, err := Run(context.Background(), tasks, nil, Options{Dir: dir, Cache: dir + "/.c"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r[0].Status
+	}
+	status("one")
+	status("two")
+	if got := status("one"); got != Cached {
+		t.Fatalf("earlier result not restored: %s", got)
+	}
+}

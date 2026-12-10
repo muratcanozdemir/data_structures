@@ -25,7 +25,10 @@ const (
 	waitTimeout = 3 * time.Second
 )
 
-var errNotLeader = errors.New("not the leader")
+var (
+	errNotLeader = errors.New("not the leader")
+	errUnknown   = errors.New("overtaken by a snapshot") // it may have been applied
+)
 
 // Config is the same for every node.
 type Config struct {
@@ -34,9 +37,10 @@ type Config struct {
 
 // Options tune timing and testing. Zero values select the defaults.
 type Options struct {
-	Tick    time.Duration
-	Now     func() time.Time
-	Blocked func(from, to string) bool // simulates a partition
+	Tick          time.Duration
+	SnapshotEvery uint64 // slots between log compactions
+	Now           func() time.Time
+	Blocked       func(from, to string) bool // simulates a partition
 }
 
 type outcome struct {
@@ -82,6 +86,9 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 	}
 	if options.Tick == 0 {
 		options.Tick = 100 * time.Millisecond
+	}
+	if options.SnapshotEvery == 0 {
+		options.SnapshotEvery = 10_000
 	}
 	if options.Now == nil {
 		options.Now = time.Now
@@ -172,7 +179,25 @@ func (s *Server) drain() {
 	for _, m := range s.node.Messages() {
 		s.post(m.To, envelope{From: s.id, Paxos: &m})
 	}
-	for _, e := range s.node.Chosen() {
+	// As with promises, a node that cannot keep its state must stop.
+	must := func(err error) {
+		if err != nil {
+			panic(fmt.Sprintf("lockd %s: %v", s.id, err))
+		}
+	}
+	snapshot, entries := s.node.Chosen()
+	if snapshot != nil {
+		restored, err := restoreTable(snapshot.Data)
+		must(err)
+		s.table = restored
+		for slot, w := range s.pending {
+			if slot <= snapshot.Slot {
+				delete(s.pending, slot)
+				w.done <- outcome{err: errUnknown}
+			}
+		}
+	}
+	for _, e := range entries {
 		var c Command
 		var result Result
 		if len(e.Value) > 0 && gob.NewDecoder(bytes.NewReader(e.Value)).Decode(&c) == nil {
@@ -186,6 +211,11 @@ func (s *Server) drain() {
 				w.done <- outcome{err: errNotLeader}
 			}
 		}
+	}
+	if n := len(entries); n > 0 && entries[n-1].Slot >= s.node.SnapshotSlot()+s.options.SnapshotEvery {
+		data, err := s.table.snapshot()
+		must(err)
+		must(s.node.Compact(entries[n-1].Slot, data))
 	}
 }
 

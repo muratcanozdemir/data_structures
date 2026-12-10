@@ -95,13 +95,14 @@ func (l *Log) Reset() error {
 func (l *Log) Close() error { return l.file.Close() }
 
 // WriteFile replaces path so that after a crash it holds either the old content
-// or all of the new.
+// or all of the new. Concurrent calls for one path are safe.
 func WriteFile(path string, data []byte) error {
-	temporary := path + ".tmp"
-	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
+	temporary := file.Name()
+	defer os.Remove(temporary) // finds nothing once the rename has happened
 	_, writeErr := file.Write(data)
 	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
 		return err

@@ -35,7 +35,8 @@ curl -L -d '{"member":"w1"}' localhost:8201/groups/workers/topics/jobs/join
 
 **Appending is idempotent.** If a reply is lost, the producer cannot know whether
 its message was stored. It sends the same `seq` again, and the partition returns
-the original offset instead of appending twice. The check runs inside the
+the original offset instead of appending twice. Reusing a number for a different
+message, as a producer does if it restarts its count, is refused. The check runs inside the
 replicated state machine, so it survives a change of leader:
 
 ```go
@@ -60,8 +61,9 @@ offset that now belongs to someone else.
 
 - Partitions are held in memory and copied whole into snapshots. Retention is a
   number of messages.
-- Producer sequence numbers are never forgotten, and only the latest is kept, so
-  a producer must have one request in flight per partition.
+- Only a producer's latest sequence number is kept, so it must have one request
+  in flight per partition. It is forgotten once that message has been trimmed,
+  after which a very late retry would be appended again.
 - A leader that has just been cut off may answer reads that are behind.
 - The set of nodes is fixed and every node holds every partition.
 - The rate limit is per partition leader, not global as in the

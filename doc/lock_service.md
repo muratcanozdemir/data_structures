@@ -69,13 +69,18 @@ chosen is therefore kept:
 {{#include ../capstone/paxos/paxos.go:promises}}
 ```
 
+## Keeping the log short
+
+Every so often a node replaces the slots it has applied with a snapshot of the
+lock table. A node that has been away longer than that is sent the snapshot. So
+is a would-be leader, which must not mistake discarded slots for empty ones and
+fill them again.
+
 Gossip only decides who *tries* to lead. If it is wrong and two nodes try, they
 delay each other, but they cannot cause two different values to be chosen.
 
 ## Limitations
 
-- The log is **never compacted**: it grows with every request and is replayed on
-  restart. The [Raft store](capstone.md) shows how snapshots solve this.
 - Membership is fixed.
 - There is no client library to renew leases, and no authentication: anyone can
   claim to be any owner.

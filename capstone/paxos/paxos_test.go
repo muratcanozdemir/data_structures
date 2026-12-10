@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +22,9 @@ type cluster struct {
 	log   []string // the value first seen chosen in each slot
 	seen  map[string]uint64
 }
+
+// state is what a node that has applied the first slot values would hold.
+func (c *cluster) state(slot uint64) string { return strings.Join(c.log[:slot], "|") }
 
 func newCluster(t *testing.T, size int, seed uint64) *cluster {
 	c := &cluster{t: t, rng: rand.New(rand.NewPCG(seed, 3)), dir: t.TempDir(),
@@ -57,7 +61,14 @@ func (c *cluster) start(id string) {
 func (c *cluster) collect(id string) {
 	n := c.nodes[id]
 	c.queue = append(c.queue, n.Messages()...)
-	for _, e := range n.Chosen() {
+	snapshot, entries := n.Chosen()
+	if snapshot != nil {
+		if int(snapshot.Slot) > len(c.log) || string(snapshot.Data) != c.state(snapshot.Slot) {
+			c.t.Fatalf("%s: wrong snapshot at slot %d", id, snapshot.Slot)
+		}
+		c.seen[id] = snapshot.Slot
+	}
+	for _, e := range entries {
 		if e.Slot != c.seen[id]+1 {
 			c.t.Fatalf("%s skipped to slot %d", id, e.Slot)
 		}
@@ -98,6 +109,11 @@ func TestChaosNeverDisagrees(t *testing.T) {
 		c := newCluster(t, 5, seed)
 		for step := range 60 {
 			id := c.ids[c.rng.IntN(5)]
+			if n := c.nodes[id]; !c.down[id] && c.rng.IntN(3) == 0 && c.seen[id] > n.SnapshotSlot() {
+				if err := n.Compact(c.seen[id], []byte(c.state(c.seen[id]))); err != nil {
+					c.t.Fatal(err)
+				}
+			}
 			switch c.rng.IntN(7) {
 			case 0:
 				for _, id := range c.ids {
@@ -149,5 +165,35 @@ func TestChaosNeverDisagrees(t *testing.T) {
 				t.Fatalf("seed %d: %s stopped at slot %d of %d", seed, id, c.seen[id], len(c.log))
 			}
 		}
+	}
+}
+
+func TestCompactionKeepsThePromise(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log")
+	open := func() *Node {
+		n, err := Open("n0", []string{"n1", "n2"}, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	n := open()
+	n.Step(Message{Type: Accept, From: "n1", Ballot: Ballot{1, "n1"}, Slot: 1, Value: []byte("x")})
+	n.Step(Message{Type: Heartbeat, From: "n1", Ballot: Ballot{1, "n1"}, Slot: 1})
+	n.Step(Message{Type: Prepare, From: "n2", Ballot: Ballot{5, "n2"}, Slot: 1})
+	n.Chosen()
+	if err := n.Compact(1, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	n.Close()
+	n = open()
+	defer n.Close()
+	if snapshot, _ := n.Chosen(); snapshot == nil || string(snapshot.Data) != "x" {
+		t.Fatal("snapshot lost")
+	}
+	n.Messages()
+	n.Step(Message{Type: Accept, From: "n1", Ballot: Ballot{1, "n1"}, Slot: 2, Value: []byte("y")})
+	if reply := n.Messages(); len(reply) != 1 || !reply[0].Reject {
+		t.Fatalf("a ballot below the promise was accepted: %+v", reply)
 	}
 }

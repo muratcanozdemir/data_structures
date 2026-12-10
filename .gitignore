@@ -3,3 +3,5 @@ __pycache__/
 capstone/data/
 capstone/bin/
 capstone/.workflow/
+# A paper kept for reference; mdBook would publish it from here.
+doc/haboeck-alkindi-zk-stark.pdf

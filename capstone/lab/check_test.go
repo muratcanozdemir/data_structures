@@ -5,6 +5,7 @@ import "testing"
 // A checker that accepts everything would pass every system, so it is tested on
 // histories whose answers are known.
 func TestChecker(t *testing.T) {
+	t.Parallel()
 	write := func(v string, call, ret int64) Op { return Op{Input: Write{v}, Call: call, Return: ret} }
 	read := func(v string, call, ret int64) Op { return Op{Input: Read{}, Output: v, Call: call, Return: ret} }
 	lost := func(v string, call int64) Op { return Op{Input: Write{v}, Call: call, Unknown: true} }

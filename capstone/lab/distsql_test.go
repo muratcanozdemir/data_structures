@@ -119,4 +119,7 @@ func transferRequest(from, to int) request {
 	})
 }
 
-func TestDistributedSQL(t *testing.T) { run(t, sqlSystem) }
+func TestDistributedSQL(t *testing.T) {
+	t.Parallel()
+	run(t, sqlSystem)
+}

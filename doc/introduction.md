@@ -56,7 +56,7 @@ repository root:
 
 ```sh
 python3 -m unittest discover -t . -s tests
-(cd capstone && go test -p 1 ./...)
+(cd capstone && go test ./...)
 ```
 
 To try an example from these pages, start Python inside `src/`:

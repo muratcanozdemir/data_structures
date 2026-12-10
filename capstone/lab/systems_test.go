@@ -246,20 +246,33 @@ func run(t *testing.T, sys system) {
 	}
 }
 
-func TestKeyValueStore(t *testing.T) { run(t, kvSystem) }
-func TestLockService(t *testing.T)   { run(t, lockSystem) }
-func TestBroker(t *testing.T)        { run(t, brokerSystem) }
+func TestKeyValueStore(t *testing.T) {
+	t.Parallel()
+	run(t, kvSystem)
+}
+func TestLockService(t *testing.T) {
+	t.Parallel()
+	run(t, lockSystem)
+}
+func TestBroker(t *testing.T) {
+	t.Parallel()
+	run(t, brokerSystem)
+}
 
 func TestSameSeedSameRun(t *testing.T) {
+	t.Parallel()
 	for _, sys := range []system{kvSystem, lockSystem, brokerSystem, sqlSystem,
 		bftSystem, withLiar(bftSystem), withYesMan(kvSystem)} {
-		a, b := simulate(t, sys, 7), simulate(t, sys, 7)
-		for i := range max(len(a.trace), len(b.trace)) {
-			if i >= len(a.trace) || i >= len(b.trace) || a.trace[i] != b.trace[i] {
-				t.Fatalf("%s: runs differ at step %d of %d and %d:\n%s\n%s", sys.name, i, len(a.trace), len(b.trace),
-					strings.Join(a.trace[max(0, i-3):min(i+3, len(a.trace))], "\n"),
-					strings.Join(b.trace[max(0, i-3):min(i+3, len(b.trace))], "\n"))
+		t.Run(sys.name, func(t *testing.T) {
+			t.Parallel()
+			a, b := simulate(t, sys, 7), simulate(t, sys, 7)
+			for i := range max(len(a.trace), len(b.trace)) {
+				if i >= len(a.trace) || i >= len(b.trace) || a.trace[i] != b.trace[i] {
+					t.Fatalf("%s: runs differ at step %d of %d and %d:\n%s\n%s", sys.name, i, len(a.trace), len(b.trace),
+						strings.Join(a.trace[max(0, i-3):min(i+3, len(a.trace))], "\n"),
+						strings.Join(b.trace[max(0, i-3):min(i+3, len(b.trace))], "\n"))
+				}
 			}
-		}
+		})
 	}
 }

@@ -329,21 +329,32 @@ func caught(t *testing.T, sys system) {
 }
 
 // One lying node of three is enough to break Raft.
-func TestRaftWithAYesMan(t *testing.T) { caught(t, withYesMan(kvSystem)) }
+func TestRaftWithAYesMan(t *testing.T) {
+	t.Parallel()
+	caught(t, withYesMan(kvSystem))
+}
 
 // The same cut with three honest nodes does no harm, so the lie is to blame.
 func TestRaftUnderTheSameCut(t *testing.T) {
+	t.Parallel()
 	sys := kvSystem
 	sys.name += " with the same cut"
 	sys.fault, sys.unmended = splitOnce, true
 	run(t, sys)
 }
 
-func TestHotStuff(t *testing.T)          { run(t, bftSystem) }
-func TestHotStuffWithALiar(t *testing.T) { run(t, withLiar(bftSystem)) }
+func TestHotStuff(t *testing.T) {
+	t.Parallel()
+	run(t, bftSystem)
+}
+func TestHotStuffWithALiar(t *testing.T) {
+	t.Parallel()
+	run(t, withLiar(bftSystem))
+}
 
 // Consensus cannot protect a client that takes one replica's word.
 func TestTrustingOneReplica(t *testing.T) {
+	t.Parallel()
 	sys := withLiar(bftSystem)
 	sys.matching = 1
 	caught(t, sys)

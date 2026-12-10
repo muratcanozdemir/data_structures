@@ -41,7 +41,7 @@ clients experienced.
 
 ```sh
 python3 -m unittest discover -t . -s tests   # Python, including doc examples
-(cd capstone && go test -race -p 1 ./...)    # Go, one package at a time
+(cd capstone && go test -race ./...)         # Go
 mdbook serve --open                          # preview the book
 ```
 

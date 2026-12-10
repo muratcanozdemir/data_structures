@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+  form { display: flex; gap: .5rem; }
+  input { flex: 1; padding: .5rem; font: inherit; }
+  ol { list-style: none; padding: 0; }
+  li { margin: 1.2rem 0; overflow-wrap: anywhere; }
+  .title { font-size: 1.1rem; }
+  .meta { color: #666; font-size: .8rem; }
+  mark { background: #fe9; }
+</style>
+</head>
+<body>
+<h1>Search</h1>
+<form id="form" role="search">
+  <input id="q" name="q" list="suggestions" autocomplete="off" aria-label="Search"
+         placeholder='try: consensus, or "write ahead log"'>
+  <datalist id="suggestions"></datalist>
+  <button>Search</button>
+</form>
+<p id="status" role="status" class="meta"></p>
+<ol id="results"></ol>
+<script>
+const input = document.getElementById("q");
+const status = document.getElementById("status");
+let asked = 0;
+
+const getJSON = async url => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+};
+
+// Everything is built with textContent, so crawled text is never treated as HTML.
+function element(tag, text, className) {
+  const out = document.createElement(tag);
+  out.textContent = text;
+  if (className) out.className = className;
+  return out;
+}
+
+function result(hit) {
+  const item = document.createElement("li");
+  const link = element("a", hit.title || hit.url, "title");
+  link.href = hit.url;
+  const snippet = document.createElement("div");
+  snippet.append(...(hit.snippet || []).map(s => element(s.match ? "mark" : "span", s.text)));
+  item.append(link, element("div", hit.url, "meta"), snippet,
+    element("div", `score ${hit.score.toFixed(2)} · PageRank ${hit.rank.toFixed(2)}× average`, "meta"));
+  return item;
+}
+
+async function search(query) {
+  const mine = ++asked;
+  try {
+    const found = await getJSON("/api/search?q=" + encodeURIComponent(query));
+    if (mine !== asked) return; // a newer search has started
+    status.textContent = `${found.total} matching page${found.total === 1 ? "" : "s"}`;
+    document.getElementById("results").replaceChildren(...found.hits.map(result));
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+document.getElementById("form").onsubmit = event => {
+  event.preventDefault();
+  history.replaceState(null, "", "?q=" + encodeURIComponent(input.value));
+  search(input.value);
+};
+
+input.oninput = async () => {
+  const typed = input.value;
+  const words = await getJSON("/api/suggest?q=" + encodeURIComponent(typed)).catch(() => []);
+  if (typed !== input.value) return;
+  document.getElementById("suggestions").replaceChildren(...words.map(word => new Option(word)));
+};
+
+input.value = new URLSearchParams(location.search).get("q") || "";
+if (input.value) search(input.value);
+</script>
+</body>
+</html>

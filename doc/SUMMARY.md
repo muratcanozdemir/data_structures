@@ -58,4 +58,5 @@
 - [Build and workflow engine](workflow.md)
 - [Lock service](lock_service.md)
 - [Distributed SQL](distributed_sql.md)
+- [Search engine](search.md)
 - [Correctness lab](correctness_lab.md)

@@ -1,3 +1,5 @@
 book/
 __pycache__/
 capstone/data/
+capstone/bin/
+capstone/.workflow/

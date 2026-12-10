@@ -1,0 +1,71 @@
+# Capstone: a build and workflow engine
+
+Runs a graph of tasks, in parallel where it can, and does not repeat work whose
+inputs have not changed.
+
+## Architecture
+
+| Piece | What it does here | Background |
+|---|---|---|
+| topological order | runs each task after what it needs, and rejects cycles | [Graph algorithms](graph.md) |
+| `heap` | picks the ready task at the head of the longest chain | [Binary heap](heap.md) |
+| `merkle` | fingerprints inputs, and finds which ones changed | [Merkle tree](merkle_tree.md) |
+| `unionfind` | finds which tasks are connected, for fail-fast | [Union-find](union_find.md) |
+
+## Run it
+
+`capstone/workflow.json` checks the formatting of the Go module, vets it and
+builds its commands. From `capstone/`:
+
+```sh
+go run ./cmd/workflow          # runs everything
+go run ./cmd/workflow          # everything is now cached
+go run ./cmd/workflow vet      # one target and what it needs
+```
+
+A task names its command, dependencies, inputs and outputs:
+
+```json
+{{#include ../capstone/workflow.json}}
+```
+
+## When can a task be skipped?
+
+When the same task has already succeeded with the same command and the same
+content in everything it reads. Timestamps play no part.
+
+```go
+{{#include ../capstone/workflow/cache.go:key}}
+```
+
+"Everything it reads" includes what its dependencies *produced*, not whether they
+ran. Change only a comment and the compile step reruns, but if the binary comes
+out identical, everything after it stays cached. Outputs are stored by content
+hash, so a deleted file, or an earlier version of the inputs, is restored without
+running anything.
+
+## Scheduling
+
+When there are more ready tasks than workers, the one with the most expected
+time still ahead of it, itself plus the longest chain that depends on it, starts
+first. Durations come from the last successful run.
+
+## Failure and recovery
+
+A result is recorded only after a task succeeds and its outputs are saved, each
+file written atomically. Kill a run at any moment and the next one resumes with
+what had not finished. A failed task can be retried (`"retries"`); what depends
+on it is skipped. Other work continues, unless `-fail-fast` stops the rest of the
+connected pipeline.
+
+## Limitations
+
+- **A workflow file is a program.** Its commands run with your permissions, with
+  no sandbox.
+- A file a task reads without declaring it is invisible to the cache, and so are
+  environment variables and tool versions.
+- Outputs must be files. The cache is never cleaned up.
+- One run at a time per directory, on Unix-like systems.
+
+The source is in
+[`capstone/workflow`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/workflow).

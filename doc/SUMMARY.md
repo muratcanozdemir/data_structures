@@ -53,3 +53,7 @@
   - [Experiment: one partition, two stores](compare.md)
 - [API gateway](gateway.md)
 - [Proximity and routing](proximity.md)
+- [SQL database](sql_database.md)
+- [Message broker](broker.md)
+- [Build and workflow engine](workflow.md)
+- [Lock service](lock_service.md)

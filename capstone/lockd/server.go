@@ -1,0 +1,317 @@
+package lockd
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/gob"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/gossip"
+	"github.com/muratcanozdemir/data_structures/capstone/paxos"
+)
+
+const (
+	maxTTL      = time.Hour
+	maxMessage  = 64 << 20
+	waitTimeout = 3 * time.Second
+)
+
+var errNotLeader = errors.New("not the leader")
+
+// Config is the same for every node.
+type Config struct {
+	Nodes map[string]string `json:"nodes"` // ID -> host:port
+}
+
+// Options tune timing and testing. Zero values select the defaults.
+type Options struct {
+	Tick    time.Duration
+	Now     func() time.Time
+	Blocked func(from, to string) bool // simulates a partition
+}
+
+type outcome struct {
+	result Result
+	err    error
+}
+
+type waiter struct {
+	id   string
+	done chan outcome
+}
+
+// Server is one member of the lock service.
+type Server struct {
+	id       string
+	config   Config
+	options  Options
+	detector *gossip.Detector
+	queues   map[string]chan envelope
+	client   *http.Client
+
+	mu      sync.Mutex
+	node    *paxos.Node
+	table   *table
+	pending map[uint64]waiter // by slot
+	idle    int               // ticks since this node last had a leader
+
+	stop    context.CancelFunc
+	done    context.Context
+	workers sync.WaitGroup
+}
+
+type envelope struct {
+	From  string
+	Paxos *paxos.Message
+	Beats gossip.Heartbeats
+}
+
+// Open recovers the node from path and starts it.
+func Open(id, path string, config Config, options Options) (*Server, error) {
+	if _, ok := config.Nodes[id]; !ok {
+		return nil, fmt.Errorf("node %q is not in the config", id)
+	}
+	if options.Tick == 0 {
+		options.Tick = 100 * time.Millisecond
+	}
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	peers := slices.DeleteFunc(slices.Sorted(maps.Keys(config.Nodes)), func(n string) bool { return n == id })
+	node, err := paxos.Open(id, peers, path)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{id: id, config: config, options: options, node: node, table: newTable(),
+		detector: gossip.New(id, peers, 10*options.Tick),
+		queues:   map[string]chan envelope{}, pending: map[uint64]waiter{},
+		client: &http.Client{Timeout: 2 * time.Second}}
+	s.done, s.stop = context.WithCancel(context.Background())
+	s.drain() // replay what is already chosen
+	for _, peer := range peers {
+		queue := make(chan envelope, 1024)
+		s.queues[peer] = queue
+		s.workers.Go(func() { s.deliver(config.Nodes[peer], queue) })
+	}
+	s.workers.Go(func() {
+		ticker := time.NewTicker(options.Tick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				s.tick()
+			case <-s.done.Done():
+				return
+			}
+		}
+	})
+	return s, nil
+}
+
+// Close stops the node.
+func (s *Server) Close() error {
+	s.stop()
+	s.workers.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.node.Close()
+}
+
+// tick drives Paxos, and uses the failure detector to choose who campaigns: the
+// first node, in name order, that looks alive. A wrong guess costs time, never
+// safety.
+func (s *Server) tick() {
+	to, beats := s.detector.Beat()
+	if to != "" {
+		s.post(to, envelope{From: s.id, Beats: beats})
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.node.Tick()
+	leader := s.node.Leader()
+	if leader != "" && s.detector.Alive(leader) {
+		s.idle = 0
+	} else {
+		s.idle++
+	}
+	if s.idle > 5 && s.preferred() {
+		s.node.Campaign()
+		s.idle = 0
+	}
+	s.drain()
+}
+
+func (s *Server) preferred() bool {
+	for _, id := range slices.Sorted(maps.Keys(s.config.Nodes)) {
+		if id == s.id {
+			return true
+		}
+		if s.detector.Alive(id) && !s.blocked(id) {
+			return false
+		}
+	}
+	return false
+}
+
+func (s *Server) blocked(other string) bool {
+	return s.options.Blocked != nil && (s.options.Blocked(s.id, other) || s.options.Blocked(other, s.id))
+}
+
+// drain sends what Paxos wants sent and applies what it has chosen. The caller
+// holds s.mu, or has the only reference.
+func (s *Server) drain() {
+	for _, m := range s.node.Messages() {
+		s.post(m.To, envelope{From: s.id, Paxos: &m})
+	}
+	for _, e := range s.node.Chosen() {
+		var c Command
+		var result Result
+		if len(e.Value) > 0 && gob.NewDecoder(bytes.NewReader(e.Value)).Decode(&c) == nil {
+			result = s.table.apply(e.Slot, c)
+		}
+		if w, ok := s.pending[e.Slot]; ok {
+			delete(s.pending, e.Slot)
+			if w.id == c.ID {
+				w.done <- outcome{result: result}
+			} else { // another leader's value won this slot
+				w.done <- outcome{err: errNotLeader}
+			}
+		}
+	}
+}
+
+// execute agrees on a command and returns what applying it produced.
+func (s *Server) execute(ctx context.Context, c Command) (Result, error) {
+	c.ID = rand.Text()
+	done := make(chan outcome, 1)
+	s.mu.Lock()
+	c.Now = s.options.Now()
+	var buffer bytes.Buffer
+	if err := gob.NewEncoder(&buffer).Encode(c); err != nil {
+		s.mu.Unlock()
+		return Result{}, err
+	}
+	slot, ok := s.node.Propose(buffer.Bytes())
+	if !ok {
+		s.mu.Unlock()
+		return Result{}, errNotLeader
+	}
+	s.pending[slot] = waiter{c.ID, done}
+	s.drain()
+	s.mu.Unlock()
+	select {
+	case o := <-done:
+		return o.result, o.err
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+}
+
+func (s *Server) post(to string, e envelope) {
+	if s.blocked(to) {
+		return
+	}
+	select {
+	case s.queues[to] <- e:
+	default: // Paxos repeats what matters
+	}
+}
+
+func (s *Server) deliver(address string, queue <-chan envelope) {
+	for {
+		select {
+		case <-s.done.Done():
+			return
+		case e := <-queue:
+			var body bytes.Buffer
+			if gob.NewEncoder(&body).Encode(e) != nil {
+				continue
+			}
+			request, err := http.NewRequestWithContext(s.done, http.MethodPost, "http://"+address+"/paxos", &body)
+			if err != nil {
+				continue
+			}
+			if response, err := s.client.Do(request); err == nil {
+				io.Copy(io.Discard, response.Body)
+				response.Body.Close()
+			}
+		}
+	}
+}
+
+// Handler serves POST /locks/{name} for clients and /paxos for peers. There is
+// no authentication: any caller may claim to be any owner.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /locks/{name}", s.serve)
+	mux.HandleFunc("POST /paxos", func(w http.ResponseWriter, r *http.Request) {
+		var e envelope
+		if err := gob.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessage)).Decode(&e); err != nil {
+			http.Error(w, "bad message", http.StatusBadRequest)
+			return
+		}
+		if _, member := s.queues[e.From]; !member || s.blocked(e.From) {
+			http.Error(w, "not reachable", http.StatusServiceUnavailable)
+			return
+		}
+		s.detector.Merge(e.Beats)
+		if e.Paxos != nil && e.Paxos.From == e.From && e.Paxos.To == s.id {
+			s.mu.Lock()
+			s.node.Step(*e.Paxos)
+			s.drain()
+			s.mu.Unlock()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}
+
+type request struct {
+	Op    string `json:"op"`
+	Owner string `json:"owner"`
+	Token uint64 `json:"token"`
+	TTLms int64  `json:"ttl_ms"`
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	var in request
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+	ttl := time.Duration(in.TTLms) * time.Millisecond
+	valid := err == nil && in.Owner != "" &&
+		(in.Op == Release || ((in.Op == Acquire || in.Op == Renew) && ttl > 0 && ttl <= maxTTL))
+	if !valid {
+		http.Error(w, `need {"op": "acquire|renew|release", "owner", "ttl_ms", "token"}`, http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), waitTimeout)
+	defer cancel()
+	result, err := s.execute(ctx, Command{Op: in.Op, Name: r.PathValue("name"), Owner: in.Owner,
+		Token: in.Token, TTL: ttl})
+	switch {
+	case errors.Is(err, errNotLeader):
+		s.mu.Lock()
+		leader := s.node.Leader()
+		s.mu.Unlock()
+		if leader != "" && leader != s.id {
+			http.Redirect(w, r, "http://"+s.config.Nodes[leader]+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+			return
+		}
+		http.Error(w, "no leader yet", http.StatusServiceUnavailable)
+	case err != nil:
+		http.Error(w, "outcome unknown: "+err.Error(), http.StatusGatewayTimeout)
+	default:
+		if !result.OK {
+			w.WriteHeader(http.StatusConflict)
+		}
+		json.NewEncoder(w).Encode(result)
+	}
+}

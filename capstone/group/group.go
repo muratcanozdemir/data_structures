@@ -1,0 +1,320 @@
+// Package group runs Raft groups over HTTP. One Host is one process, which can
+// belong to many groups, each replicating its own state machine.
+package group
+
+import (
+	"bytes"
+	"context"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/raft"
+)
+
+// ErrNotLeader means the command was certainly not applied here.
+var ErrNotLeader = errors.New("not the leader")
+
+const maxMessage = 256 << 20 // snapshots travel in one message
+
+// Machine is a replicated state machine. A Machine that survives restarts
+// reports how far it got in Applied; one held in memory reports zero and is
+// rebuilt from the snapshot and log.
+type Machine interface {
+	Apply(index uint64, command []byte) (any, error) // command is empty for a no-op
+	Applied() uint64
+	Snapshot() ([]byte, error)
+	Restore(index uint64, snapshot []byte) error // ignore if not newer than Applied
+	Close() error
+}
+
+// Options tune timing and testing. Zero values select the defaults.
+type Options struct {
+	Tick          time.Duration
+	SnapshotEvery uint64 // entries between snapshots
+	// Blocked simulates a partition: no message passes between the two.
+	Blocked func(from, to string) bool
+}
+
+type waiter struct {
+	term uint64
+	done chan outcome
+}
+
+type outcome struct {
+	result any
+	err    error
+}
+
+type replica struct {
+	mu      sync.Mutex
+	members []string
+	node    *raft.Node
+	storage *raft.FileStorage
+	machine Machine
+	pending map[uint64]waiter // by log index
+	closed  bool
+}
+
+type envelope struct {
+	group   string
+	message raft.Message
+}
+
+// Host is safe for concurrent use once started.
+type Host struct {
+	id       string
+	nodes    map[string]string // ID -> host:port
+	options  Options
+	replicas map[string]*replica
+	queues   map[string]chan envelope
+	client   *http.Client
+	stop     context.CancelFunc
+	done     context.Context
+	workers  sync.WaitGroup
+}
+
+// New creates a host with no groups. Add them, then call Start.
+func New(id string, nodes map[string]string, options Options) (*Host, error) {
+	if _, ok := nodes[id]; !ok {
+		return nil, fmt.Errorf("node %q is not in the config", id)
+	}
+	if options.Tick == 0 {
+		options.Tick = 100 * time.Millisecond
+	}
+	if options.SnapshotEvery == 0 {
+		options.SnapshotEvery = 10_000
+	}
+	h := &Host{id: id, nodes: nodes, options: options, replicas: map[string]*replica{},
+		queues: map[string]chan envelope{}, client: &http.Client{Timeout: 10 * time.Second}}
+	h.done, h.stop = context.WithCancel(context.Background())
+	return h, nil
+}
+
+// Add joins a group, recovering its Raft state from dir. The host closes the
+// machine when it is closed.
+func (h *Host) Add(name string, members []string, dir string, machine Machine) error {
+	for _, member := range members {
+		if _, ok := h.nodes[member]; !ok {
+			return fmt.Errorf("group %q lists unknown node %q", name, member)
+		}
+	}
+	storage, err := raft.OpenFileStorage(filepath.Join(dir, "raft"))
+	if err != nil {
+		return err
+	}
+	peers := slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == h.id })
+	node, err := raft.New(raft.Config{ID: h.id, Peers: peers, Storage: storage})
+	if err != nil {
+		return err
+	}
+	h.replicas[name] = &replica{members: members, node: node, storage: storage, machine: machine,
+		pending: map[uint64]waiter{}}
+	return nil
+}
+
+// Start begins sending messages and keeping time.
+func (h *Host) Start() {
+	for id, address := range h.nodes {
+		if id != h.id {
+			queue := make(chan envelope, 1024)
+			h.queues[id] = queue
+			h.workers.Go(func() { h.deliver(address, queue) })
+		}
+	}
+	for name, r := range h.replicas {
+		h.locked(name, r, func() {}) // replay what is already on disk
+		h.workers.Go(func() {
+			ticker := time.NewTicker(h.options.Tick)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					h.locked(name, r, r.node.Tick)
+				case <-h.done.Done():
+					return
+				}
+			}
+		})
+	}
+}
+
+// Close stops the host. Everything acknowledged is already on disk.
+func (h *Host) Close() error {
+	h.stop()
+	h.workers.Wait()
+	var errs []error
+	for _, r := range h.replicas {
+		r.mu.Lock()
+		r.closed = true
+		errs = append(errs, r.storage.Close(), r.machine.Close())
+		r.mu.Unlock()
+	}
+	return errors.Join(errs...)
+}
+
+// Member reports whether this host belongs to the group.
+func (h *Host) Member(name string) bool { return h.replicas[name] != nil }
+
+// Leader returns the leader of a group this host belongs to, or "".
+func (h *Host) Leader(name string) string {
+	r := h.replicas[name]
+	if r == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.node.Leader()
+}
+
+// Read calls read with the group's state machine, with no log entry. The result
+// holds only committed data but may be behind if this host was cut off.
+func (h *Host) Read(name string, read func(Machine)) bool {
+	r := h.replicas[name]
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	read(r.machine)
+	return !r.closed
+}
+
+// Execute replicates a command and waits until it has been applied here. If ctx
+// ends first the outcome is unknown: the command may still commit.
+func (h *Host) Execute(ctx context.Context, name string, command []byte) (any, error) {
+	r := h.replicas[name]
+	if r == nil {
+		return nil, ErrNotLeader
+	}
+	done := make(chan outcome, 1)
+	accepted := false
+	h.locked(name, r, func() {
+		index, term, ok := r.node.Propose(command)
+		if !ok {
+			return
+		}
+		if old, taken := r.pending[index]; taken { // from an earlier term
+			old.done <- outcome{err: ErrNotLeader}
+		}
+		r.pending[index] = waiter{term, done}
+		accepted = true
+	})
+	if !accepted {
+		return nil, ErrNotLeader
+	}
+	select {
+	case o := <-done:
+		return o.result, o.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// locked runs act on the replica and then carries out what its node asks for. A
+// replica that cannot apply the log must not carry on, hence the panics.
+func (h *Host) locked(name string, r *replica, act func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	act()
+	for _, m := range r.node.Messages() {
+		h.post(name, m)
+	}
+	must := func(err error) {
+		if err != nil {
+			panic(fmt.Sprintf("group %s: %v", name, err))
+		}
+	}
+	snapshot, entries := r.node.Committed()
+	if snapshot != nil {
+		must(r.machine.Restore(snapshot.Index, snapshot.Data))
+	}
+	for _, e := range entries {
+		result, err := r.machine.Apply(e.Index, e.Command)
+		must(err)
+		if w, ok := r.pending[e.Index]; ok {
+			delete(r.pending, e.Index)
+			if w.term == e.Term {
+				w.done <- outcome{result: result}
+			} else { // another leader's entry took this place
+				w.done <- outcome{err: ErrNotLeader}
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+	// After a restart a stored machine can be ahead of the replayed log. A
+	// snapshot is only valid once the two are at the same index.
+	last := entries[len(entries)-1].Index
+	if r.machine.Applied() == last && last >= r.node.SnapshotIndex()+h.options.SnapshotEvery {
+		data, err := r.machine.Snapshot()
+		must(err)
+		must(r.node.Compact(last, data))
+	}
+}
+
+func (h *Host) blocked(other string) bool {
+	return h.options.Blocked != nil && (h.options.Blocked(h.id, other) || h.options.Blocked(other, h.id))
+}
+
+// post never blocks: Raft copes with lost messages by sending again.
+func (h *Host) post(name string, m raft.Message) {
+	if h.blocked(m.To) {
+		return
+	}
+	select {
+	case h.queues[m.To] <- envelope{name, m}:
+	default:
+	}
+}
+
+func (h *Host) deliver(address string, queue <-chan envelope) {
+	for {
+		select {
+		case <-h.done.Done():
+			return
+		case e := <-queue:
+			var body bytes.Buffer
+			if err := gob.NewEncoder(&body).Encode(e.message); err != nil {
+				continue
+			}
+			request, err := http.NewRequestWithContext(h.done, http.MethodPost,
+				"http://"+address+"/raft/"+e.group, &body)
+			if err != nil {
+				continue
+			}
+			if response, err := h.client.Do(request); err == nil {
+				io.Copy(io.Discard, response.Body)
+				response.Body.Close()
+			}
+		}
+	}
+}
+
+// ServeRaft handles POST /raft/{group}. It has no authentication.
+func (h *Host) ServeRaft(w http.ResponseWriter, request *http.Request) {
+	name := request.PathValue("group")
+	var m raft.Message
+	body := http.MaxBytesReader(w, request.Body, maxMessage)
+	if err := gob.NewDecoder(body).Decode(&m); err != nil {
+		http.Error(w, "bad message", http.StatusBadRequest)
+		return
+	}
+	r := h.replicas[name]
+	if r == nil || m.To != h.id || m.From == h.id || !slices.Contains(r.members, m.From) {
+		http.Error(w, "not a member", http.StatusBadRequest)
+		return
+	}
+	h.locked(name, r, func() { r.node.Step(m) })
+	w.WriteHeader(http.StatusNoContent)
+}

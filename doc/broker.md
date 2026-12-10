@@ -1,0 +1,72 @@
+# Capstone: a message broker
+
+Topics split into partitions, each an ordered, replicated log that consumers read
+at their own pace, in the style of Kafka.
+
+## Architecture
+
+| Piece | What it does here | Background |
+|---|---|---|
+| `raft`, `group` | replicates each partition, and the consumer-group state | [Raft](raft.md) |
+| `record` | keeps each Raft log on disk | [Write-ahead log](wal.md) |
+| `ring` | sends messages with the same key to the same partition | [Consistent hashing](consistent_hashing.md) |
+| `limiter`, `lru` | limits each producer | [Token bucket](token_bucket.md), [LRU cache](lru_cache.md) |
+
+Every partition is its own Raft group with its own leader. A request to the wrong
+node is redirected.
+
+## Run it
+
+From `capstone/`, in three terminals:
+
+```sh
+go run ./cmd/broker -id b1
+go run ./cmd/broker -id b2
+go run ./cmd/broker -id b3
+```
+
+```sh
+curl -L -d '{"producer":"p1","seq":1,"key":"user-7","value":"hello"}' localhost:8201/topics/jobs/messages
+curl -L 'localhost:8201/topics/jobs/partitions/1?offset=0'
+curl -L -d '{"member":"w1"}' localhost:8201/groups/workers/topics/jobs/join
+```
+
+## Delivery guarantees
+
+**Appending is idempotent.** If a reply is lost, the producer cannot know whether
+its message was stored. It sends the same `seq` again, and the partition returns
+the original offset instead of appending twice. The check runs inside the
+replicated state machine, so it survives a change of leader:
+
+```go
+{{#include ../capstone/broker/machines.go:apply}}
+```
+
+**Consuming is at-least-once.** A consumer reads, processes, then commits an
+offset. If it dies between the last two, its successor processes those messages
+again. Committing first would give at-most-once instead.
+
+**Order holds within a partition,** not across a topic.
+
+## Consumer groups
+
+Members of a group share the partitions of a topic. Calling `join` is also the
+heartbeat: a member that stops is dropped and its partitions are handed out
+again. Each change of membership starts a new **generation**, and a commit from
+an older one is refused, so a consumer that stalled and woke up cannot move an
+offset that now belongs to someone else.
+
+## Limitations
+
+- Partitions are held in memory and copied whole into snapshots. Retention is a
+  number of messages.
+- Producer sequence numbers are never forgotten, and only the latest is kept, so
+  a producer must have one request in flight per partition.
+- A leader that has just been cut off may answer reads that are behind.
+- The set of nodes is fixed and every node holds every partition.
+- The rate limit is per partition leader, not global as in the
+  [API gateway](gateway.md).
+- There is no authentication or TLS.
+
+The source is in
+[`capstone/broker`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/broker).

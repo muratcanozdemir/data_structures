@@ -53,3 +53,5 @@ Agreeing on a sequence of values (Multi-Paxos) is not covered; see
 ```python
 {{#include ../src/paxos.py}}
 ```
+
+The [lock service](lock_service.md) extends this to a whole log, in Go.

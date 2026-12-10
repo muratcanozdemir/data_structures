@@ -1,0 +1,288 @@
+// Package broker is a small replicated message broker in the style of Kafka.
+// Topics are split into partitions, each an ordered log replicated by its own
+// Raft group. Producers can retry safely, consumers read by offset, and
+// consumer groups share a topic's partitions among their members.
+//
+// There is no authentication or TLS: run it only on a trusted network.
+package broker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/group"
+	"github.com/muratcanozdemir/data_structures/capstone/limiter"
+	"github.com/muratcanozdemir/data_structures/capstone/lru"
+	"github.com/muratcanozdemir/data_structures/capstone/ring"
+)
+
+const (
+	meta           = "meta" // the group that coordinates consumers
+	maxBody        = 1 << 20
+	maxFetch       = 500
+	requestTimeout = 5 * time.Second
+)
+
+// Config is the same for every node; every node replicates every partition.
+type Config struct {
+	Nodes     map[string]string `json:"nodes"`  // ID -> host:port
+	Topics    map[string]int    `json:"topics"` // name -> partitions
+	Retention int               `json:"retention"`
+	// Rate and Burst limit each producer, in messages a second. Zero: no limit.
+	Rate  float64 `json:"rate"`
+	Burst float64 `json:"burst"`
+}
+
+// Options tune timing and testing. Zero values select the defaults.
+type Options struct {
+	Raft    group.Options
+	Session time.Duration // silence after which a consumer is dropped
+}
+
+// Server is one broker node.
+type Server struct {
+	id     string
+	config Config
+	host   *group.Host
+	rings  map[string]ring.Ring // by topic: message key -> partition
+
+	mu      sync.Mutex
+	buckets *lru.Cache[string, limiter.Limiter]
+}
+
+func partitionName(topic string, p int) string { return fmt.Sprintf("p-%s-%d", topic, p) }
+
+// Open recovers the node's logs from dir and starts it.
+func Open(id, dir string, config Config, options Options) (*Server, error) {
+	if config.Retention <= 0 {
+		config.Retention = 10_000
+	}
+	if options.Session == 0 {
+		options.Session = 10 * time.Second
+	}
+	host, err := group.New(id, config.Nodes, options.Raft)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{id: id, config: config, host: host, rings: map[string]ring.Ring{},
+		buckets: lru.New[string, limiter.Limiter](10_000)}
+	members := slices.Sorted(maps.Keys(config.Nodes))
+	add := func(name string, machine group.Machine) {
+		if err == nil {
+			err = host.Add(name, members, filepath.Join(dir, name), machine)
+		}
+	}
+	add(meta, newCoordinator(options.Session))
+	for topic, partitions := range config.Topics {
+		if partitions < 1 || strings.ContainsAny(topic, "/\\.") {
+			return nil, fmt.Errorf("bad topic %q", topic)
+		}
+		var names []string
+		for p := range partitions {
+			names = append(names, strconv.Itoa(p))
+			add(partitionName(topic, p), newPartition(config.Retention))
+		}
+		s.rings[topic] = ring.New(names, 100)
+	}
+	if err != nil {
+		host.Close()
+		return nil, err
+	}
+	host.Start()
+	return s, nil
+}
+
+// Close stops the node.
+func (s *Server) Close() error { return s.host.Close() }
+
+// Handler serves clients, and other nodes under /raft/.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
+	mux.HandleFunc("POST /topics/{topic}/messages", s.produce)
+	mux.HandleFunc("GET /topics/{topic}/partitions/{partition}", s.fetch)
+	mux.HandleFunc("POST /groups/{name}/topics/{topic}/{op}", s.consumer)
+	mux.HandleFunc("GET /groups/{name}/topics/{topic}/offsets", s.offsets)
+	return mux
+}
+
+// leads reports whether this node leads the group, redirecting if another does.
+func (s *Server) leads(w http.ResponseWriter, r *http.Request, name string) bool {
+	switch leader := s.host.Leader(name); leader {
+	case s.id:
+		return true
+	case "":
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "no leader yet", http.StatusServiceUnavailable)
+	default:
+		http.Redirect(w, r, "http://"+s.config.Nodes[leader]+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+	}
+	return false
+}
+
+func (s *Server) execute(w http.ResponseWriter, r *http.Request, name string, command any) (any, bool) {
+	data, err := encode(command)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+		defer cancel()
+		var result any
+		if result, err = s.host.Execute(ctx, name, data); err == nil {
+			return result, true
+		}
+	}
+	if errors.Is(err, group.ErrNotLeader) {
+		http.Error(w, "leadership changed, retry", http.StatusServiceUnavailable)
+	} else {
+		http.Error(w, "outcome unknown: "+err.Error(), http.StatusGatewayTimeout)
+	}
+	return nil, false
+}
+
+// allow applies the producer's rate limit. Each partition leader keeps its own.
+func (s *Server) allow(producer string) (bool, time.Duration) {
+	if s.config.Rate <= 0 {
+		return true, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	bucket, ok := s.buckets.Get(producer)
+	if !ok {
+		bucket = limiter.NewTokenBucket(s.config.Rate, max(1, s.config.Burst), now)
+		s.buckets.Put(producer, bucket)
+	}
+	return bucket.Allow(now)
+}
+
+func (s *Server) produce(w http.ResponseWriter, r *http.Request) {
+	topic := r.PathValue("topic")
+	keys, known := s.rings[topic]
+	if !known {
+		http.Error(w, "no such topic", http.StatusNotFound)
+		return
+	}
+	var in struct {
+		Producer string `json:"producer"`
+		Seq      uint64 `json:"seq"`
+		Key      string `json:"key"`
+		Value    string `json:"value"`
+	}
+	if !readBody(w, r, &in) {
+		return
+	}
+	// The same key always lands in the same partition, so it stays in order.
+	p, _ := strconv.Atoi(keys.Shard(in.Key))
+	name := partitionName(topic, p)
+	if !s.leads(w, r, name) {
+		return
+	}
+	who := in.Producer
+	if who == "" {
+		who, _, _ = net.SplitHostPort(r.RemoteAddr)
+	}
+	if ok, retry := s.allow(who); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+		return
+	}
+	result, ok := s.execute(w, r, name, produce{in.Producer, in.Seq, in.Key, in.Value})
+	if !ok {
+		return
+	}
+	receipt := result.(Receipt)
+	receipt.Partition = p
+	if receipt.stale {
+		http.Error(w, "sequence number is older than the last one", http.StatusConflict)
+		return
+	}
+	json.NewEncoder(w).Encode(receipt)
+}
+
+func readBody(w http.ResponseWriter, r *http.Request, into any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(into)
+	if err != nil {
+		http.Error(w, "bad request body", http.StatusBadRequest)
+	}
+	return err == nil
+}
+
+func (s *Server) fetch(w http.ResponseWriter, r *http.Request) {
+	topic := r.PathValue("topic")
+	p, err := strconv.Atoi(r.PathValue("partition"))
+	if err != nil || p < 0 || p >= s.config.Topics[topic] {
+		http.Error(w, "no such partition", http.StatusNotFound)
+		return
+	}
+	offset, _ := strconv.ParseUint(r.URL.Query().Get("offset"), 10, 64)
+	limit, err := strconv.Atoi(r.URL.Query().Get("max"))
+	if err != nil || limit < 1 || limit > maxFetch {
+		limit = maxFetch
+	}
+	name := partitionName(topic, p)
+	if !s.leads(w, r, name) {
+		return
+	}
+	var messages []Message
+	s.host.Read(name, func(m group.Machine) { messages = m.(*partition).read(offset, limit) })
+	json.NewEncoder(w).Encode(messages)
+}
+
+func (s *Server) consumer(w http.ResponseWriter, r *http.Request) {
+	topic, op := r.PathValue("topic"), r.PathValue("op")
+	if s.config.Topics[topic] == 0 || (op != "join" && op != "leave" && op != "commit") {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.leads(w, r, meta) {
+		return
+	}
+	var in struct {
+		Member     string `json:"member"`
+		Generation uint64 `json:"generation"`
+		Partition  int    `json:"partition"`
+		Offset     uint64 `json:"offset"`
+	}
+	if !readBody(w, r, &in) {
+		return
+	}
+	if in.Member == "" {
+		http.Error(w, "member is required", http.StatusBadRequest)
+		return
+	}
+	result, ok := s.execute(w, r, meta, groupCommand{Op: op, Group: r.PathValue("name") + "/" + topic,
+		Member: in.Member, Now: time.Now(), Generation: in.Generation, Partition: in.Partition,
+		Partitions: s.config.Topics[topic], Offset: in.Offset})
+	if !ok {
+		return
+	}
+	assignment := result.(Assignment)
+	if !assignment.ok {
+		w.WriteHeader(http.StatusConflict) // rejoin to learn the new assignment
+	}
+	json.NewEncoder(w).Encode(assignment)
+}
+
+func (s *Server) offsets(w http.ResponseWriter, r *http.Request) {
+	if !s.leads(w, r, meta) {
+		return
+	}
+	out := map[int]uint64{}
+	key := r.PathValue("name") + "/" + r.PathValue("topic")
+	s.host.Read(meta, func(m group.Machine) {
+		if g := m.(*coordinator).state.Groups[key]; g != nil {
+			maps.Copy(out, g.Offsets)
+		}
+	})
+	json.NewEncoder(w).Encode(out)
+}

@@ -61,7 +61,7 @@ func openMachine(dir string) (*Machine, error) {
 }
 
 // Apply executes the entry at index, unless it has been applied before.
-func (m *Machine) Apply(index uint64, data []byte) (Result, error) {
+func (m *Machine) Apply(index uint64, data []byte) (any, error) {
 	var result Result
 	if index <= m.applied {
 		return result, nil
@@ -105,6 +105,12 @@ func (m *Machine) seen(c Command) (bool, error) {
 	value, ok, err := m.db.Get(sessionPrefix + c.Client)
 	return ok && c.Seq <= binary.BigEndian.Uint64(value), err
 }
+
+// Applied returns the last log index reflected in the store.
+func (m *Machine) Applied() uint64 { return m.applied }
+
+// Close closes the store.
+func (m *Machine) Close() error { return m.db.Close() }
 
 // Snapshot serialises the whole state, sessions and applied index included.
 func (m *Machine) Snapshot() ([]byte, error) {

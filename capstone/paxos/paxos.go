@@ -111,6 +111,7 @@ type Node struct {
 	acks     map[uint64]map[string]bool
 	next     uint64
 	elapsed  int
+	silence  int // ticks since a leader was last heard from
 	outbox   []Message
 }
 
@@ -149,6 +150,16 @@ func (n *Node) IsLeader() bool { return n.role == leader }
 
 // Leader returns the leader last heard from, or "".
 func (n *Node) Leader() string { return n.leader }
+
+// Silence returns the number of ticks since this node last heard from a leader
+// in that role, or zero if it leads. A node can be up and no longer lead, so
+// this, not whether it is alive, says when someone should campaign.
+func (n *Node) Silence() int {
+	if n.role == leader {
+		return 0
+	}
+	return n.silence
+}
 
 // Messages returns and clears what is waiting to be sent. Loss is safe.
 func (n *Node) Messages() []Message {
@@ -255,6 +266,7 @@ func (n *Node) Propose(value []byte) (slot uint64, ok bool) {
 // Tick makes a leader send heartbeats and repeat unanswered requests.
 func (n *Node) Tick() {
 	n.elapsed++
+	n.silence++
 	if n.role != leader || n.elapsed < heartbeatTicks {
 		return
 	}
@@ -294,7 +306,7 @@ func (n *Node) Step(m Message) {
 			return
 		}
 		n.defer_(m.Ballot)
-		n.leader = m.From
+		n.leader, n.silence = m.From, 0
 		n.promise(m.Ballot)
 		n.accept(Entry{Slot: m.Slot, Ballot: m.Ballot, Value: m.Value})
 		n.send(m.From, Message{Type: Accepted, Ballot: m.Ballot, Slot: m.Slot})
@@ -333,7 +345,7 @@ func (n *Node) onHeartbeat(m Message) {
 		return
 	}
 	n.defer_(m.Ballot)
-	n.leader = m.From
+	n.leader, n.silence = m.From, 0
 	n.promise(m.Ballot)
 	for slot := n.chosen + 1; slot <= m.Slot; slot++ {
 		// A leader proposes one value per slot, so what we accepted under this

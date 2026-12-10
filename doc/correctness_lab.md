@@ -1,0 +1,91 @@
+# Capstone: a correctness lab
+
+Runs the [Raft store](capstone.md), the [lock service](lock_service.md) and the
+[message broker](broker.md) on a network that loses and delays messages, cuts
+nodes off and crashes them, then checks whether what the clients saw could have
+come from a single correct server.
+
+## Run it
+
+From `capstone/`:
+
+```sh
+go test ./lab                                      # a few seeds of each system
+go test ./lab -run TestBroker -args -seeds=200     # search harder
+go test ./lab -run TestBroker -args -seed=4 -trace # replay one, step by step
+```
+
+## What is being checked
+
+A history is **linearizable** if each operation can be given one instant,
+between the moment its client sent it and the moment the reply arrived, such that
+doing them one at a time in that order produces every reply seen. A reply that
+never came leaves two possibilities, that it happened later or not at all, and
+the checker allows either.
+
+Finding such an order is a search. It tries every operation that could come next,
+and remembers the dead ends so that it does not explore them twice:
+
+```go
+{{#include ../capstone/lab/check.go:search}}
+```
+
+Each system needs only a *model*, a few lines describing one correct copy: a
+register for a key, an append-only list for a partition, and for a lock, a
+holder and a fencing token that must keep growing.
+
+## Making failures repeatable
+
+A distributed bug that appears once in a thousand runs is not much use. Three
+things here remove the chance:
+
+- **Time is fake.** The servers run unchanged inside Go's `testing/synctest`,
+  where the clock advances only when every goroutine is waiting.
+- **The network is a list.** Servers take their transport as a parameter. The
+  simulator holds every message and decides when, or whether, to deliver it,
+  waiting after each until the servers go quiet.
+- **Randomness is seeded:** the faults, the clients and the election timeouts.
+
+So one seed is one run, and a test checks that two runs of a seed take the same
+steps. These are the real HTTP handlers, the real Raft and Paxos code and real
+files on disk.
+
+## What it found
+
+The first run found a stale read in the broker. A partition leader cut off from
+the others still believed it led, and answered a fetch from its own copy:
+
+```text
+client 2    45..46  4  <- Append{v6}
+client 2    47..49  5  <- Append{v7}
+client 3    48..50  v1,v2,v3,v4  <- ReadLog{}      (v6 is already acknowledged)
+```
+
+A read now commits an empty log entry first, which a cut-off leader cannot do:
+
+```go
+{{#include ../capstone/broker/server.go:confirm}}
+```
+
+That costs a log write for each fetch. Real brokers avoid it with a round of
+heartbeats or a lease.
+
+It also found that the [lock service](lock_service.md#when-to-try) could be left
+without a leader forever after a partition healed. No history was wrong, so this
+was not the checker's doing: each run ends by mending everything and requiring
+that every object can still be read.
+
+## Limitations
+
+- **Passing is not proof.** It means these runs, with these faults, showed no
+  violation.
+- A crash closes the server cleanly. Writes that were never synced are not lost,
+  and disks do not fail or corrupt.
+- No clock skew, and no cuts between a client and a server.
+- Leases never expire during a run, producers never retry, and consumer groups
+  have one member, so those paths are tested only by the unit tests.
+- The [leaderless store](dynamo.md) is left out: it does not claim to be
+  linearizable.
+
+The source is in
+[`capstone/lab`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/lab).

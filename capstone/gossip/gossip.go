@@ -14,6 +14,9 @@ type Heartbeats map[string]uint64
 
 // Detector is safe for concurrent use.
 type Detector struct {
+	// Rand, if set before the first Beat, makes the choice of peer repeatable.
+	Rand *rand.Rand
+
 	mu      sync.Mutex
 	self    string
 	peers   []string
@@ -40,7 +43,11 @@ func (d *Detector) Beat() (peer string, beats Heartbeats) {
 	defer d.mu.Unlock()
 	d.beats[d.self]++
 	if len(d.peers) > 0 {
-		peer = d.peers[rand.IntN(len(d.peers))]
+		pick := rand.IntN
+		if d.Rand != nil {
+			pick = d.Rand.IntN
+		}
+		peer = d.peers[pick(len(d.peers))]
 	}
 	return peer, maps.Clone(d.beats)
 }

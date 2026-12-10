@@ -149,6 +149,23 @@ func (s *Server) execute(w http.ResponseWriter, r *http.Request, name string, co
 	return nil, false
 }
 
+// ANCHOR: confirm
+
+// confirm makes sure this node still leads the group and has applied everything
+// acknowledged before now, by committing an empty entry. A leader that has been
+// cut off cannot, so it can no longer answer a read with old data.
+func (s *Server) confirm(w http.ResponseWriter, r *http.Request, name string) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+	if _, err := s.host.Execute(ctx, name, nil); err != nil {
+		http.Error(w, "cannot confirm leadership, retry", http.StatusServiceUnavailable)
+		return false
+	}
+	return true
+}
+
+// ANCHOR_END: confirm
+
 // allow applies the producer's rate limit. Each partition leader keeps its own.
 func (s *Server) allow(producer string) (bool, time.Duration) {
 	if s.config.Rate <= 0 {
@@ -230,7 +247,7 @@ func (s *Server) fetch(w http.ResponseWriter, r *http.Request) {
 		limit = maxFetch
 	}
 	name := partitionName(topic, p)
-	if !s.leads(w, r, name) {
+	if !s.leads(w, r, name) || !s.confirm(w, r, name) {
 		return
 	}
 	var messages []Message
@@ -274,7 +291,7 @@ func (s *Server) consumer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) offsets(w http.ResponseWriter, r *http.Request) {
-	if !s.leads(w, r, meta) {
+	if !s.leads(w, r, meta) || !s.confirm(w, r, meta) {
 		return
 	}
 	out := map[int]uint64{}

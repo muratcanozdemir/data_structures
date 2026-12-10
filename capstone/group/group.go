@@ -8,7 +8,9 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -40,6 +42,9 @@ type Options struct {
 	SnapshotEvery uint64 // entries between snapshots
 	// Blocked simulates a partition: no message passes between the two.
 	Blocked func(from, to string) bool
+	// Transport carries messages to peers; nil means real HTTP.
+	Transport http.RoundTripper
+	Seed      uint64 // makes election timeouts repeatable; zero means random
 }
 
 type waiter struct {
@@ -92,7 +97,8 @@ func New(id string, nodes map[string]string, options Options) (*Host, error) {
 		options.SnapshotEvery = 10_000
 	}
 	h := &Host{id: id, nodes: nodes, options: options, replicas: map[string]*replica{},
-		queues: map[string]chan envelope{}, client: &http.Client{Timeout: 10 * time.Second}}
+		queues: map[string]chan envelope{},
+		client: &http.Client{Timeout: 10 * time.Second, Transport: options.Transport}}
 	h.done, h.stop = context.WithCancel(context.Background())
 	return h, nil
 }
@@ -110,7 +116,13 @@ func (h *Host) Add(name string, members []string, dir string, machine Machine) e
 		return err
 	}
 	peers := slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == h.id })
-	node, err := raft.New(raft.Config{ID: h.id, Peers: peers, Storage: storage})
+	config := raft.Config{ID: h.id, Peers: peers, Storage: storage}
+	if h.options.Seed != 0 {
+		hash := fnv.New64a()
+		hash.Write([]byte(h.id + "/" + name))
+		config.Rand = rand.New(rand.NewPCG(h.options.Seed, hash.Sum64()))
+	}
+	node, err := raft.New(config)
 	if err != nil {
 		return err
 	}

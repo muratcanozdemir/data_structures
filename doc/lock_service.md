@@ -76,6 +76,22 @@ lock table. A node that has been away longer than that is sent the snapshot. So
 is a would-be leader, which must not mistake discarded slots for empty ones and
 fill them again.
 
+## When to try
+
+Only one node is meant to campaign: the first, in name order, that gossip
+believes is alive. But whether the *leader* has gone is a different question,
+and gossip cannot answer it. A follower waits for silence from the leader
+itself:
+
+```go
+{{#include ../capstone/lockd/server.go:tick}}
+```
+
+An earlier version asked gossip instead, and the [correctness
+lab](correctness_lab.md) found the service stuck for good. A node returning from
+isolation had made the leader step down. The old leader was still running, so
+the one node allowed to campaign went on waiting for it.
+
 Gossip only decides who *tries* to lead. If it is wrong and two nodes try, they
 delay each other, but they cannot cause two different values to be chosen.
 

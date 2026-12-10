@@ -176,11 +176,28 @@ and the unopened leaves cannot be told from random ones. The only way to notice
 is to have asked the hash for one of the programmed inputs beforehand, which
 means guessing a salted root.
 
-The result is only as good as this reasoning: nobody else has reviewed it.
-Adding zero knowledge to STARKs has subtleties of its own, treated by Haböck and
-Al Kindi in [A note on adding zero-knowledge to
-STARKs](https://eprint.iacr.org/2024/1037), against which this design has not
-been compared.
+### Against the literature
+
+Haböck and Al Kindi,
+[A note on adding zero-knowledge to STARKs](https://eprint.iacr.org/2024/1037)
+(version of February 2025), show where such designs go wrong. Compared with it:
+
+| In the note | Here |
+|---|---|
+| blind each column with a random multiple of the vanishing polynomial, from the small field, and keep the domain off the trace | the same |
+| as many random coefficients as the points of a column that get opened | 4 × 73 for 4 × 73 points, since nothing is sampled out of domain |
+| commit a mask from the large field before the weights, or folding wears the blinding away | the same |
+| a simulator that picks the query points first | the same, except that it picks the combination and solves for the mask |
+| splitting the quotient into committed pieces is where mistakes happen | no quotient is committed: the verifier computes it |
+
+The note's protocols allow at most as many random coefficients as the trace has
+rows. Short traces here use more. That step of the argument only needs at least
+as many coefficients as opened points, with none of those points a row.
+
+The note proves its own protocols zero-knowledge, as conversations with an
+honest verifier. It says nothing about Merkle commitments, so salting the leaves
+and programming the hash rest on the reasoning above alone. Nobody else has
+reviewed it.
 
 ## How the cost grows
 

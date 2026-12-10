@@ -4,7 +4,11 @@
 // without it noticing.
 package lockd
 
-import "time"
+import (
+	"bytes"
+	"encoding/gob"
+	"time"
+)
 
 // Operations.
 const (
@@ -32,9 +36,9 @@ type Result struct {
 }
 
 type lock struct {
-	owner   string
-	token   uint64
-	expires time.Time
+	Owner   string
+	Token   uint64
+	Expires time.Time
 }
 
 // table is the replicated state. It never reads a clock.
@@ -54,31 +58,62 @@ func (t *table) apply(slot uint64, c Command) Result {
 		t.clock = c.Now
 	}
 	held, exists := t.locks[c.Name]
-	if exists && !t.clock.Before(held.expires) {
+	if exists && !t.clock.Before(held.Expires) {
 		delete(t.locks, c.Name)
 		exists = false
 	}
 	switch c.Op {
 	case Acquire:
-		if exists && held.owner != c.Owner {
-			return Result{Holder: held.owner}
+		if exists && held.Owner != c.Owner {
+			return Result{Holder: held.Owner}
 		}
 		// Slots only increase, which makes the slot a ready-made fencing token.
 		t.locks[c.Name] = lock{c.Owner, slot, t.clock.Add(c.TTL)}
 		return Result{OK: true, Holder: c.Owner, Token: slot}
 	case Renew, Release:
-		if !exists || held.owner != c.Owner || held.token != c.Token {
-			return Result{Holder: held.owner}
+		if !exists || held.Owner != c.Owner || held.Token != c.Token {
+			return Result{Holder: held.Owner}
 		}
 		if c.Op == Release {
 			delete(t.locks, c.Name)
 		} else {
-			held.expires = t.clock.Add(c.TTL)
+			held.Expires = t.clock.Add(c.TTL)
 			t.locks[c.Name] = held
 		}
-		return Result{OK: true, Holder: c.Owner, Token: held.token}
+		return Result{OK: true, Holder: c.Owner, Token: held.Token}
 	}
 	return Result{}
 }
 
 // ANCHOR_END: apply
+
+type savedTable struct {
+	Clock time.Time
+	Locks map[string]lock
+}
+
+// snapshot encodes the table, leaving out leases that have run out: time only
+// moves forward, so they can never matter again.
+func (t *table) snapshot() ([]byte, error) {
+	for name, held := range t.locks {
+		if !t.clock.Before(held.Expires) {
+			delete(t.locks, name)
+		}
+	}
+	var buffer bytes.Buffer
+	err := gob.NewEncoder(&buffer).Encode(savedTable{t.clock, t.locks})
+	return buffer.Bytes(), err
+}
+
+func restoreTable(data []byte) (*table, error) {
+	var saved savedTable
+	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&saved); err != nil {
+		return nil, err
+	}
+	t := newTable()
+	t.clock = saved.Clock
+	if saved.Locks != nil {
+		t.locks = saved.Locks
+	}
+	return t, nil
+}

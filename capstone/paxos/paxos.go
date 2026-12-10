@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/gob"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -38,6 +39,13 @@ type Entry struct {
 	Chosen bool
 }
 
+// Snapshot stands for every slot up to Slot: Data is the caller's state after
+// applying them.
+type Snapshot struct {
+	Slot uint64
+	Data []byte
+}
+
 // MessageType says what a message is.
 type MessageType uint8
 
@@ -59,7 +67,8 @@ type Message struct {
 	Slot     uint64
 	Value    []byte
 	Entries  []Entry
-	Reject   bool // the sender has promised Ballot, which is higher
+	Snapshot *Snapshot // replaces entries the sender has discarded
+	Reject   bool      // the sender has promised Ballot, which is higher
 }
 
 type role int
@@ -78,14 +87,18 @@ const (
 type durable struct {
 	Promised *Ballot
 	Entry    *Entry
+	Snapshot *Snapshot
 }
 
 // Node plays all three parts: proposer, acceptor and learner.
 type Node struct {
 	id    string
 	peers []string
+	path  string
 	log   *record.Log
 
+	snapshot Snapshot
+	restore  bool // Chosen has yet to hand the snapshot to the caller
 	promised Ballot
 	slots    map[uint64]Entry
 	chosen   uint64 // every slot up to here is chosen
@@ -107,7 +120,7 @@ func Open(id string, peers []string, path string) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{id: id, peers: peers, log: log, slots: map[uint64]Entry{}}
+	n := &Node{id: id, peers: peers, path: path, log: log, slots: map[uint64]Entry{}}
 	for _, payload := range records {
 		var d durable
 		if err := gob.NewDecoder(bytes.NewReader(payload)).Decode(&d); err != nil {
@@ -118,6 +131,9 @@ func Open(id string, peers []string, path string) (*Node, error) {
 		}
 		if d.Entry != nil {
 			n.slots[d.Entry.Slot] = *d.Entry
+		}
+		if d.Snapshot != nil {
+			n.snapshot, n.restore, n.chosen = *d.Snapshot, true, d.Snapshot.Slot
 		}
 	}
 	n.advance()
@@ -141,14 +157,77 @@ func (n *Node) Messages() []Message {
 	return out
 }
 
-// Chosen returns newly decided entries, in slot order with no gaps.
-func (n *Node) Chosen() []Entry {
+// Chosen returns newly decided entries, in slot order with no gaps. If it
+// returns a snapshot, the caller must first replace its state with that.
+func (n *Node) Chosen() (*Snapshot, []Entry) {
+	var snapshot *Snapshot
+	if n.restore {
+		n.restore = false
+		if n.applied < n.snapshot.Slot {
+			copied := n.snapshot
+			snapshot, n.applied = &copied, copied.Slot
+		}
+	}
 	var out []Entry
 	for n.applied < n.chosen {
 		n.applied++
 		out = append(out, n.slots[n.applied])
 	}
-	return out
+	return snapshot, out
+}
+
+// SnapshotSlot returns the last slot that has been discarded.
+func (n *Node) SnapshotSlot() uint64 { return n.snapshot.Slot }
+
+// Compact discards the slots up to slot, which must already have been returned
+// by Chosen, keeping data in their place.
+func (n *Node) Compact(slot uint64, data []byte) error {
+	if slot <= n.snapshot.Slot || slot > n.applied {
+		return fmt.Errorf("paxos: cannot compact to slot %d: have %d, applied %d", slot, n.snapshot.Slot, n.applied)
+	}
+	return n.replace(Snapshot{slot, data})
+}
+
+// install adopts another node's snapshot if it is ahead of what this one knows.
+func (n *Node) install(s *Snapshot) {
+	if s == nil || s.Slot <= n.chosen {
+		return
+	}
+	n.chosen, n.restore = s.Slot, true
+	if err := n.replace(*s); err != nil {
+		panic(fmt.Sprintf("paxos %s: storage failed: %v", n.id, err))
+	}
+	n.advance()
+}
+
+// replace rewrites the log, atomically, as the promise, the snapshot and the
+// slots after it.
+func (n *Node) replace(s Snapshot) error {
+	n.snapshot = s
+	for slot := range n.slots {
+		if slot <= s.Slot {
+			delete(n.slots, slot)
+		}
+	}
+	records := []durable{{Promised: &n.promised}, {Snapshot: &s}}
+	for _, slot := range slices.Sorted(maps.Keys(n.slots)) {
+		e := n.slots[slot]
+		records = append(records, durable{Entry: &e})
+	}
+	var out []byte
+	for _, d := range records {
+		var buffer bytes.Buffer
+		if err := gob.NewEncoder(&buffer).Encode(d); err != nil {
+			return err
+		}
+		out = append(out, record.Encode(buffer.Bytes())...)
+	}
+	if err := errors.Join(n.log.Close(), record.WriteFile(n.path, out)); err != nil {
+		return err
+	}
+	log, _, err := record.Open(n.path)
+	n.log = log
+	return err
 }
 
 // Campaign starts phase 1 with a ballot higher than any seen.
@@ -196,11 +275,16 @@ func (n *Node) Step(m Message) {
 		}
 		n.defer_(m.Ballot)
 		n.promise(m.Ballot)
-		n.send(m.From, Message{Type: Promise, Ballot: m.Ballot, Entries: n.after(m.Slot)})
+		reply := Message{Type: Promise, Ballot: m.Ballot, Entries: n.after(m.Slot)}
+		if m.Slot < n.snapshot.Slot {
+			reply.Snapshot = n.copySnapshot()
+		}
+		n.send(m.From, reply)
 	case Promise:
 		if m.Reject {
 			n.defer_(m.Ballot)
 		} else if n.role == candidate && m.Ballot == n.ballot {
+			n.install(m.Snapshot) // those slots are decided: do not reopen them
 			n.promises[m.From] = m.Entries
 			n.countPromises()
 		}
@@ -224,14 +308,18 @@ func (n *Node) Step(m Message) {
 	case Heartbeat:
 		n.onHeartbeat(m)
 	case Fetch:
-		var entries []Entry
-		for slot := m.Slot + 1; slot <= n.chosen && len(entries) < fetchBatch; slot++ {
-			entries = append(entries, n.slots[slot])
+		reply, from := Message{Type: Learn}, m.Slot
+		if from < n.snapshot.Slot {
+			reply.Snapshot, from = n.copySnapshot(), n.snapshot.Slot
 		}
-		n.send(m.From, Message{Type: Learn, Entries: entries})
+		for slot := from + 1; slot <= n.chosen && len(reply.Entries) < fetchBatch; slot++ {
+			reply.Entries = append(reply.Entries, n.slots[slot])
+		}
+		n.send(m.From, reply)
 	case Learn:
+		n.install(m.Snapshot)
 		for _, e := range m.Entries {
-			if !n.slots[e.Slot].Chosen {
+			if e.Slot > n.snapshot.Slot && !n.slots[e.Slot].Chosen {
 				n.save(e)
 			}
 		}
@@ -330,7 +418,16 @@ func (n *Node) countAcks(slot uint64) {
 	}
 }
 
+func (n *Node) copySnapshot() *Snapshot {
+	copied := n.snapshot
+	return &copied
+}
+
 func (n *Node) accept(e Entry) {
+	// A discarded slot is decided, and any later proposal for it is that value.
+	if e.Slot <= n.snapshot.Slot {
+		return
+	}
 	if old, ok := n.slots[e.Slot]; !ok || !old.Chosen {
 		n.save(e)
 	}

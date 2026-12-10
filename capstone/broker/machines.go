@@ -85,6 +85,11 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 	if c.Producer != "" {
 		p.state.Producers[c.Producer] = lastWrite{c.Seq, offset, sum}
 	}
+	// Once a producer's last message has been trimmed, forget it too, so that
+	// memory stays bounded. Sweeping once per retention window keeps it cheap.
+	if offset%uint64(p.retention) == 0 {
+		maps.DeleteFunc(p.state.Producers, func(_ string, w lastWrite) bool { return w.Offset < p.state.Base })
+	}
 	return Receipt{Offset: offset}, nil
 }
 

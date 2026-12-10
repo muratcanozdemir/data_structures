@@ -309,3 +309,13 @@ func TestEmptyValueSurvivesCheckpoints(t *testing.T) {
 		tx.Rollback()
 	}
 }
+
+func TestSecondOpenIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	db := open(t, dir)
+	if _, err := Open(dir); !errors.Is(err, ErrLocked) {
+		t.Fatalf("opened twice: %v", err)
+	}
+	db.Close()
+	open(t, dir).Close()
+}

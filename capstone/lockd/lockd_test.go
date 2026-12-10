@@ -47,14 +47,19 @@ func TestServiceSurvivesLeaderLossAndTokensGrow(t *testing.T) {
 	}
 	dir := t.TempDir()
 	stop := map[string]func(){}
-	for id, l := range listeners {
-		s, err := Open(id, filepath.Join(dir, id), config, Options{Tick: 20 * time.Millisecond})
+	servers := map[string]*Server{}
+	start := func(id string, l net.Listener) {
+		s, err := Open(id, filepath.Join(dir, id), config,
+			Options{Tick: 20 * time.Millisecond, SnapshotEvery: 5})
 		if err != nil {
 			t.Fatal(err)
 		}
 		server := &http.Server{Handler: s.Handler()}
 		go server.Serve(l)
-		stop[id] = func() { server.Close(); s.Close() }
+		servers[id], stop[id] = s, func() { server.Close(); s.Close() }
+	}
+	for id, l := range listeners {
+		start(id, l)
 	}
 	t.Cleanup(func() {
 		for _, f := range stop {
@@ -100,6 +105,27 @@ func TestServiceSurvivesLeaderLossAndTokensGrow(t *testing.T) {
 	second := call("bob", Acquire, 0)
 	if !second.OK || second.Token <= first.Token {
 		t.Fatalf("token did not grow: %d then %d", first.Token, second.Token)
+	}
+
+	for range 20 {
+		call("bob", Renew, second.Token)
+	}
+	l, err := net.Listen("tcp", config.Nodes["l1"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	start("l1", l)
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		s := servers["l1"]
+		s.mu.Lock()
+		slot, held := s.node.SnapshotSlot(), s.table.locks["db"]
+		s.mu.Unlock()
+		if slot > 0 && held.Owner == "bob" && held.Token == second.Token {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("l1 did not catch up: slot %d, %+v", slot, held)
+		}
 	}
 }
 

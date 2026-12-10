@@ -223,3 +223,19 @@ func TestReusedSequenceIsRefused(t *testing.T) {
 		t.Fatal("a different message was silently dropped as a duplicate")
 	}
 }
+
+func TestForgetsProducersWithTrimmedMessages(t *testing.T) {
+	p := newPartition(10)
+	for i := range 500 {
+		data, _ := encode(produce{Producer: fmt.Sprint(i), Seq: 1, Value: "v"})
+		if _, err := p.Apply(uint64(i+1), data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(p.state.Producers); n > 20 {
+		t.Fatalf("remembering %d producers for %d messages", n, len(p.state.Messages))
+	}
+	if _, ok := p.state.Producers["499"]; !ok {
+		t.Fatal("forgot a producer whose message is retained")
+	}
+}

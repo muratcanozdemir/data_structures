@@ -61,8 +61,9 @@ offset that now belongs to someone else.
 
 - Partitions are held in memory and copied whole into snapshots. Retention is a
   number of messages.
-- Producer sequence numbers are never forgotten, and only the latest is kept, so
-  a producer must have one request in flight per partition.
+- Only a producer's latest sequence number is kept, so it must have one request
+  in flight per partition. It is forgotten once that message has been trimmed,
+  after which a very late retry would be appended again.
 - A leader that has just been cut off may answer reads that are behind.
 - The set of nodes is fixed and every node holds every partition.
 - The rate limit is per partition leader, not global as in the

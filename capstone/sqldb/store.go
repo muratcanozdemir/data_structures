@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/gob"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"syscall"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
@@ -49,6 +51,7 @@ type commitRecord struct {
 
 // DB is safe for concurrent use. Each Txn is not.
 type DB struct {
+	lock   *os.File // held for as long as the database is open
 	mu     sync.Mutex
 	dir    string
 	log    *record.Log
@@ -58,12 +61,40 @@ type DB struct {
 	active int
 }
 
+// ErrLocked means another process has the database open.
+var ErrLocked = errors.New("database is in use")
+
+// lockDir takes an advisory lock that the system drops if the process dies.
+func lockDir(dir string) (*os.File, error) {
+	file, err := os.OpenFile(filepath.Join(dir, "LOCK"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = ErrLocked
+		}
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	return file, nil
+}
+
 // Open opens or creates a database in dir.
-func Open(dir string) (*DB, error) {
+func Open(dir string) (_ *DB, err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	db := &DB{dir: dir, recent: skiplist.New[[]version]()}
+	lock, err := lockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			lock.Close()
+		}
+	}()
+	db := &DB{lock: lock, dir: dir, recent: skiplist.New[[]version]()}
 	name, err := os.ReadFile(filepath.Join(dir, "CURRENT"))
 	if err == nil {
 		if db.tree, err = bptree.Open(filepath.Join(dir, filepath.Base(string(name)))); err != nil {
@@ -94,7 +125,7 @@ func Open(dir string) (*DB, error) {
 func (db *DB) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := db.log.Close()
+	err := errors.Join(db.log.Close(), db.lock.Close())
 	if db.tree != nil {
 		err = errors.Join(err, db.tree.Close())
 	}

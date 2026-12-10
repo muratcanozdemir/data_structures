@@ -35,7 +35,9 @@ type cluster struct {
 	hits     atomic.Int64
 }
 
-func start(t *testing.T) *cluster {
+// start runs three gateways. A short gossip interval also means a short wait
+// before a silent peer is given up on, so only the test of gossip uses one.
+func start(t *testing.T, gossipEvery time.Duration) *cluster {
 	c := &cluster{}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.hits.Add(1)
@@ -58,7 +60,7 @@ func start(t *testing.T) *cluster {
 	for i, l := range listeners {
 		// A slow test machine must not make a gateway give up on the owner and
 		// grant an extra request.
-		g, err := New(fmt.Sprintf("g%d", i), config, Options{GossipEvery: 20 * time.Millisecond, OwnerTimeout: 10 * time.Second})
+		g, err := New(fmt.Sprintf("g%d", i), config, Options{GossipEvery: gossipEvery, OwnerTimeout: 10 * time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,7 +94,7 @@ func get(t *testing.T, url, key string) (*http.Response, string) {
 
 // A client spraying requests over three gateways still gets one allowance.
 func TestLimitHoldsAcrossGateways(t *testing.T) {
-	c := start(t)
+	c := start(t, time.Hour)
 	for _, client := range []string{"alice", "bob", "carol"} {
 		allowed := 0
 		for i := range 30 {
@@ -110,7 +112,7 @@ func TestLimitHoldsAcrossGateways(t *testing.T) {
 }
 
 func TestSurvivesOwnerFailure(t *testing.T) {
-	c := start(t)
+	c := start(t, time.Hour)
 	owner := c.gateways[0].ring.Shard("key:alice")
 	var other string
 	for i, g := range c.gateways {
@@ -126,7 +128,7 @@ func TestSurvivesOwnerFailure(t *testing.T) {
 }
 
 func TestStatsSpreadByGossip(t *testing.T) {
-	c := start(t)
+	c := start(t, 20*time.Millisecond)
 	for i := range 300 {
 		get(t, c.public[i%3].URL+"/cached/a", fmt.Sprintf("user%d", i%50))
 		get(t, c.public[i%3].URL+"/cached/a", "heavy")
@@ -150,7 +152,7 @@ func TestStatsSpreadByGossip(t *testing.T) {
 }
 
 func TestCache(t *testing.T) {
-	c := start(t)
+	c := start(t, time.Hour)
 	url := c.public[0].URL + "/cached/page"
 	_, first := get(t, url, "")
 	response, second := get(t, url, "")

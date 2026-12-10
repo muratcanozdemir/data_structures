@@ -150,19 +150,3 @@ func TestRestartAndCatchUp(t *testing.T) {
 	c.run(200)
 	c.agree(want...)
 }
-
-func TestRate(t *testing.T) {
-	c := newCluster(t, 4)
-	c.run(600)
-	t.Log("views after 600 idle ticks:", c.nodes["n1"].View())
-	for i := range 40 {
-		c.submit(fmt.Sprint("c", i))
-		ticks := 0
-		for ; len(c.executed["n1"]) <= i && ticks < 500; ticks++ {
-			c.run(1)
-		}
-		if ticks > 8 {
-			t.Log("command", i, "took", ticks, "ticks, view", c.nodes["n1"].View())
-		}
-	}
-}

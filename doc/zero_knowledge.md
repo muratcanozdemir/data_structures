@@ -18,6 +18,8 @@ This page builds such proofs from one hard problem. The next builds a
 | `transcript` | turns each of these from a conversation into a message |
 | [`stark`](stark.md) | this table of numbers follows these rules |
 
+The [verified ledger](ledger.md) puts the STARK to work.
+
 ## Run it
 
 From `capstone/`:

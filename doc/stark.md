@@ -65,6 +65,11 @@ but challenges come from one twice as wide:
 {{#include ../capstone/stark/composition.go:composition}}
 ```
 
+Rules may also read **public columns**: numbers for each row that the verifier
+knows too, such as which rule applies there. The verifier works them out itself,
+in time that grows with the length of the trace. The [ledger](ledger.md) uses
+them; the chain above needs none.
+
 ## Hiding the trace
 
 Checking means opening some values, which must not give the run away. The trace
@@ -245,7 +250,8 @@ that every cheat does.
   queries.
 - The verifier must have the same constraint code as the prover; the AIR's name
   is all the proof records of it.
-- Constraints see two neighbouring rows, with no lookups or repeating columns.
+- Constraints see two neighbouring rows, with no lookups. Public columns are
+  interpolated in full, even where they repeat.
   Traces stop at 65,536 rows, which take 14 s and 4 GB to prove.
 - `x⁷ + 42` is not a secure hash.
 

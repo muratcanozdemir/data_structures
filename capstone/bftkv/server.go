@@ -1,23 +1,19 @@
 package bftkv
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"sync"
 	"time"
 
-	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
+	"github.com/muratcanozdemir/data_structures/capstone/bftnode"
 )
 
 const (
 	maxCommand     = 1 << 20
-	maxMessage     = 256 << 20
 	requestTimeout = 5 * time.Second
 )
 
@@ -42,94 +38,35 @@ type waiter struct {
 // Server is one replica. Its data is held in memory and rebuilt after a restart
 // by replaying every committed block.
 type Server struct {
-	config  Config
-	client  *http.Client
-	queues  map[string]chan hotstuff.Message
-	storage *hotstuff.FileStorage
-	done    context.Context
-	stop    context.CancelFunc
-	workers sync.WaitGroup
+	config Config
+	node   *bftnode.Node
 
-	mu       sync.Mutex
-	node     *hotstuff.Node
+	// Guarded by the node's lock.
 	data     map[string][]byte
 	sessions map[string]session
 	waiters  map[string][]waiter // by client
-	closed   bool
 }
 
 // Open recovers the replica's state from dir and starts it.
 func Open(id, dir string, config Config, key ed25519.PrivateKey, options Options) (*Server, error) {
-	if options.Tick == 0 {
-		options.Tick = 100 * time.Millisecond
-	}
-	storage, err := hotstuff.OpenFileStorage(dir)
-	if err != nil {
-		return nil, err
-	}
-	node, err := hotstuff.New(hotstuff.Config{ID: id, Replicas: config.Replicas, Key: key, Storage: storage})
-	if err != nil {
-		storage.Close()
-		return nil, err
-	}
-	s := &Server{config: config, storage: storage, node: node,
-		client: &http.Client{Timeout: 10 * time.Second, Transport: options.Transport},
-		queues: map[string]chan hotstuff.Message{}, data: map[string][]byte{},
+	s := &Server{config: config, data: map[string][]byte{},
 		sessions: map[string]session{}, waiters: map[string][]waiter{}}
-	s.done, s.stop = context.WithCancel(context.Background())
-	for peer, address := range config.Nodes {
-		if peer != id {
-			queue := make(chan hotstuff.Message, 1024)
-			s.queues[peer] = queue
-			s.workers.Go(func() { s.deliver(address, queue) })
-		}
-	}
-	s.locked(func() {}) // replay what is already on disk
-	s.workers.Go(func() {
-		ticker := time.NewTicker(options.Tick)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				s.locked(node.Tick)
-			case <-s.done.Done():
-				return
+	node, err := bftnode.Open(bftnode.Config{ID: id, Nodes: config.Nodes, Replicas: config.Replicas,
+		Key: key, Dir: dir, Tick: options.Tick, Transport: options.Transport,
+		Apply: func(commands [][]byte) {
+			for _, data := range commands {
+				s.execute(data)
 			}
-		}
-	})
+		}})
+	if err != nil {
+		return nil, err
+	}
+	s.node = node
 	return s, nil
 }
 
 // Close stops the replica.
-func (s *Server) Close() error {
-	s.stop()
-	s.workers.Wait()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closed = true
-	return s.storage.Close()
-}
-
-// locked runs act on the node and then carries out what it asks for.
-func (s *Server) locked(act func()) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return
-	}
-	act()
-	for _, m := range s.node.Messages() {
-		select { // never block: consensus copes with lost messages
-		case s.queues[m.To] <- m:
-		default:
-		}
-	}
-	for _, block := range s.node.Committed() {
-		for _, data := range block.Commands {
-			s.execute(data)
-		}
-	}
-}
+func (s *Server) Close() error { return s.node.Close() }
 
 // ANCHOR: execute
 
@@ -176,7 +113,7 @@ func (s *Server) answer(c Command, reply Reply) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /command", s.serveCommand)
-	mux.HandleFunc("POST /hotstuff", s.serveMessage)
+	mux.Handle("POST /hotstuff", s.node)
 	return mux
 }
 
@@ -211,7 +148,7 @@ func (s *Server) run(ctx context.Context, c Command, data []byte) (*Reply, error
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	done := make(chan *Reply, 1)
-	s.locked(func() {
+	s.node.Locked(func() {
 		// This replica may have executed it before the client's copy arrived.
 		switch last := s.sessions[c.Client]; {
 		case c.Seq == last.seq:
@@ -228,40 +165,7 @@ func (s *Server) run(ctx context.Context, c Command, data []byte) (*Reply, error
 		return reply, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-s.done.Done():
+	case <-s.node.Done():
 		return nil, errors.New("shutting down")
-	}
-}
-
-func (s *Server) serveMessage(w http.ResponseWriter, request *http.Request) {
-	var m hotstuff.Message
-	body := http.MaxBytesReader(w, request.Body, maxMessage)
-	if err := gob.NewDecoder(body).Decode(&m); err != nil {
-		http.Error(w, "bad message", http.StatusBadRequest)
-		return
-	}
-	s.locked(func() { s.node.Step(m) })
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) deliver(address string, queue <-chan hotstuff.Message) {
-	for {
-		select {
-		case <-s.done.Done():
-			return
-		case m := <-queue:
-			var body bytes.Buffer
-			if err := gob.NewEncoder(&body).Encode(m); err != nil {
-				continue
-			}
-			request, err := http.NewRequestWithContext(s.done, http.MethodPost, "http://"+address+"/hotstuff", &body)
-			if err != nil {
-				continue
-			}
-			if response, err := s.client.Do(request); err == nil {
-				io.Copy(io.Discard, response.Body)
-				response.Body.Close()
-			}
-		}
 	}
 }

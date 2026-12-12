@@ -65,3 +65,4 @@
 - [Byzantine-tolerant store](byzantine.md)
 - [Zero-knowledge proofs](zero_knowledge.md)
   - [A small STARK](stark.md)
+- [Verified ledger](ledger.md)

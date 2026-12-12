@@ -18,15 +18,19 @@ type composition struct {
 	air     AIR
 	sizes   sizes
 	weights []Ext
-	rows    []Elem // the point of each boundary's row
-	last    Elem   // the point of the last row
+	rows    []Elem   // the point of each boundary's row
+	last    Elem     // the point of the last row
+	public  [][]Elem // the public columns, as coefficients
 }
 
 func newComposition(t *transcript.Transcript, air AIR, s sizes) *composition {
 	c := &composition{air: air, sizes: s}
 	zeros := make([]Elem, air.Width)
-	for range 3*air.Width + len(air.Transition(zeros, zeros)) + len(air.Boundary) {
+	for range 3*air.Width + len(air.Transition(zeros, zeros, make([]Elem, len(air.Public)))) + len(air.Boundary) {
 		c.weights = append(c.weights, challengeExt(t))
+	}
+	for _, column := range air.Public {
+		c.public = append(c.public, interpolate(column))
 	}
 	w := rootOfUnity(s.length)
 	c.last = w.Exp(uint64(s.length - 1))
@@ -42,6 +46,16 @@ type point struct {
 	shift    Elem   // x^(composition-trace)
 	zeros    Elem   // (x - last) / (x^length - 1)
 	boundary []Elem // 1 / (x - row), for each boundary
+	public   []Elem // the public columns at x
+}
+
+// at is the value at x of the polynomial with these coefficients.
+func at(coefficients []Elem, x Elem) Elem {
+	sum := Elem(0)
+	for i := len(coefficients) - 1; i >= 0; i-- {
+		sum = sum.Mul(x).Add(coefficients[i])
+	}
+	return sum
 }
 
 // at evaluates the composition at one point, from the trace's row there and the
@@ -58,7 +72,7 @@ func (c *composition) at(p point, row, next []Elem, mask Ext) Ext {
 		add(value.Mul(p.shift))
 		add(next[j])
 	}
-	for _, constraint := range c.air.Transition(row, next) {
+	for _, constraint := range c.air.Transition(row, next, p.public) {
 		add(constraint.Mul(p.zeros))
 	}
 	for j, b := range c.air.Boundary {
@@ -75,6 +89,9 @@ func (c *composition) pointAt(x Elem) point {
 	}
 	for _, row := range c.rows {
 		p.boundary = append(p.boundary, x.Sub(row).Inv())
+	}
+	for _, coefficients := range c.public {
+		p.public = append(p.public, at(coefficients, x))
 	}
 	return p
 }

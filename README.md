@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with fifteen systems built from them.
+with sixteen systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -34,6 +34,7 @@ with fifteen systems built from them.
 | Transparency log | an append-only Merkle log that witnesses keep honest |
 | Byzantine-tolerant store | HotStuff replication that stays correct while one server lies |
 | Zero-knowledge proofs | Schnorr, Pedersen range proofs and a small STARK |
+| Verified ledger | HotStuff ordering, a transparency log, and a STARK for every batch |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
 clients experienced.

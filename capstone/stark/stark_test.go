@@ -104,7 +104,7 @@ func fibonacci(length int) (AIR, [][]Elem) {
 	}
 	return AIR{
 		Name: "fibonacci", Width: 2, Degree: 1,
-		Transition: func(row, next []Elem) []Elem {
+		Transition: func(row, next, _ []Elem) []Elem {
 			return []Elem{next[0].Sub(row[1]), next[1].Sub(row[0].Add(row[1]))}
 		},
 		Boundary: []Boundary{
@@ -278,7 +278,7 @@ func TestColumnsAreBlinded(t *testing.T) {
 // not also weighted by x^(composition-trace).
 func TestColumnDegreeIsBounded(t *testing.T) {
 	air := AIR{Name: "anything", Width: 1, Degree: 4,
-		Transition: func(_, _ []Elem) []Elem { return nil }}
+		Transition: func(_, _, _ []Elem) []Elem { return nil }}
 	s, err := sizesFor(air, 16)
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +296,7 @@ func TestColumnDegreeIsBounded(t *testing.T) {
 // so that FRI agrees with the trace on both rows of each constraint.
 func TestNextRowIsWeighted(t *testing.T) {
 	air := AIR{Name: "anything", Width: 2, Degree: 1,
-		Transition: func(_, _ []Elem) []Elem { return nil }}
+		Transition: func(_, _, _ []Elem) []Elem { return nil }}
 	s, err := sizesFor(air, 16)
 	if err != nil {
 		t.Fatal(err)

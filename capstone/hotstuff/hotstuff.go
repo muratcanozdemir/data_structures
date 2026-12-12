@@ -359,7 +359,8 @@ func (n *Node) commit(hash Hash) {
 // what a replica that is behind needs in order to catch up.
 func (n *Node) giveUp(view uint64) {
 	n.timedOut = view
-	m := Message{Type: Timeout, View: view, HighQC: &n.state.High, TC: n.tc,
+	high := n.state.High // a copy: the message may outlive this certificate
+	m := Message{Type: Timeout, View: view, HighQC: &high, TC: n.tc,
 		Signature: n.sign("timeout", view, Hash{})}
 	n.broadcast(m)
 	n.count(view, n.config.ID, m.Signature)

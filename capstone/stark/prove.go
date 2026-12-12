@@ -35,7 +35,7 @@ func Check(air AIR, trace [][]Elem) error {
 		}
 	}
 	for i := range len(trace) - 1 {
-		for j, v := range air.Transition(trace[i], trace[i+1]) {
+		for j, v := range air.Transition(trace[i], trace[i+1], publicRow(air, i)) {
 			if v != 0 {
 				return fmt.Errorf("stark: constraint %d fails after row %d", j, i)
 			}
@@ -47,6 +47,15 @@ func Check(air AIR, trace [][]Elem) error {
 		}
 	}
 	return nil
+}
+
+// publicRow is the public columns' values on one row.
+func publicRow(air AIR, i int) []Elem {
+	row := make([]Elem, len(air.Public))
+	for j, column := range air.Public {
+		row[j] = column[i]
+	}
+	return row
 }
 
 // prove does not check the trace, so that tests can try to cheat.
@@ -240,14 +249,22 @@ func evaluate(c *composition, s sizes, trace, mask *table) []Ext {
 		boundaries[j] = invertAll(differences)
 	}
 
+	public := make([][]Elem, len(c.public))
+	for j, coefficients := range c.public {
+		public[j] = extend(coefficients, s.domain, generator)
+	}
+
 	out := make([]Ext, s.domain)
 	shift := generator.Exp(uint64(s.composition - s.trace))
 	shiftStep := w.Exp(uint64(s.composition - s.trace))
-	p := point{boundary: make([]Elem, len(c.rows))}
+	p := point{boundary: make([]Elem, len(c.rows)), public: make([]Elem, len(public))}
 	for i := range out {
 		p.shift, p.zeros = shift, xs[i].Sub(c.last).Mul(divisors[i%step])
 		for j := range boundaries {
 			p.boundary[j] = boundaries[j][i]
+		}
+		for j := range public {
+			p.public[j] = public[j][i]
 		}
 		masked := Ext{mask.columns[0][i], mask.columns[1][i]}
 		out[i] = c.at(p, trace.row(i), trace.row((i+step)%s.domain), masked)

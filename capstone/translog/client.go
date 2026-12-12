@@ -27,6 +27,25 @@ func NewClient(trust Trust, url string) *Client {
 		head: Head{Origin: trust.Origin, Root: mlog.EmptyRoot()}}
 }
 
+// Head fetches the newest witnessed head, and checks that it extends the last
+// one seen.
+func (c *Client) Head(ctx context.Context) (Head, error) {
+	var out Checkpoint
+	if _, err := call(ctx, c.http, http.MethodGet, c.url+"/checkpoint", nil, &out); err != nil {
+		return Head{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// A log that has published nothing yet has no head to check.
+	if out.Size == 0 && c.head.Size == 0 {
+		return c.head, nil
+	}
+	if err := c.accept(ctx, out); err != nil {
+		return Head{}, err
+	}
+	return c.head, nil
+}
+
 // ANCHOR: accept
 
 // accept moves the client to a newer head, if the head is witnessed and the log

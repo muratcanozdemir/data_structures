@@ -23,8 +23,14 @@ type AIR struct {
 	Degree int    // the highest degree of the constraints in the table's values
 
 	// Transition returns one number for each constraint between a row and the
-	// next. All of them are zero in a correct trace.
-	Transition func(row, next []Elem) []Elem
+	// next. All of them are zero in a correct trace. public is the public
+	// columns' values beside row; it is empty if there are none.
+	Transition func(row, next, public []Elem) []Elem
+
+	// Public are columns that the verifier knows as well as the prover, each as
+	// long as the trace: which rule applies on which row, round constants, the
+	// inputs being processed. The verifier's work grows with their length.
+	Public [][]Elem
 
 	// Boundary fixes single cells, such as an input or a result.
 	Boundary []Boundary
@@ -74,6 +80,11 @@ func sizesFor(air AIR, length int) (sizes, error) {
 			return sizes{}, errors.New("stark: bad boundary")
 		}
 	}
+	for _, column := range air.Public {
+		if len(column) != length || !reduced(column...) {
+			return sizes{}, errors.New("stark: bad public column")
+		}
+	}
 	s := sizes{length: length}
 	s.trace = nextPowerOfTwo(length + hiding)
 	s.composition = nextPowerOfTwo(air.Degree * s.trace)
@@ -98,6 +109,10 @@ func begin(air AIR, length int) *transcript.Transcript {
 	}
 	for _, n := range numbers {
 		t.Append("number", binary.BigEndian.AppendUint64(nil, n))
+	}
+	t.Append("number", binary.BigEndian.AppendUint64(nil, uint64(len(air.Public))))
+	for _, column := range air.Public {
+		t.Append("public", leaf(nil, column...))
 	}
 	return t
 }

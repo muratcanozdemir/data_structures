@@ -10,7 +10,7 @@ package stark
 func Preimage(length int, result Elem) AIR {
 	return AIR{
 		Name: "x^7+42", Width: 1, Degree: 7,
-		Transition: func(row, next []Elem) []Elem {
+		Transition: func(row, next, _ []Elem) []Elem {
 			return []Elem{next[0].Sub(step(row[0]))}
 		},
 		Boundary: []Boundary{{Row: length - 1, Column: 0, Value: result}},

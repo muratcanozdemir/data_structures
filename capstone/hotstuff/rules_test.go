@@ -159,3 +159,23 @@ func TestCatchUpInPieces(t *testing.T) {
 		t.Error("still asking")
 	}
 }
+
+// A message waits to be sent while the replica carries on, so it must not share
+// anything with the replica that will change.
+func TestQueuedTimeoutIsNotRewritten(t *testing.T) {
+	c := newCluster(t, 4)
+	n := c.nodes["n4"]
+	n.giveUp(n.View())
+	queued := n.Messages()
+	one := c.block(1, c.genesis(), "a")
+	c.offer(n, one)
+	c.offer(n, c.block(2, c.certify(one), "b"))
+	if n.state.High.View != 1 {
+		t.Fatal("the replica did not move on")
+	}
+	for _, m := range queued {
+		if m.HighQC.View != 0 {
+			t.Errorf("the message to %s now carries a certificate for view %d", m.To, m.HighQC.View)
+		}
+	}
+}

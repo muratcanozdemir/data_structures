@@ -34,6 +34,30 @@ func Check(air AIR, trace [][]Elem) error {
 			}
 		}
 	}
+	var extra [][]Elem
+	var random []Ext
+	if x := air.Extra; x != nil {
+		for range x.Challenges {
+			r := randomElems(2)
+			random = append(random, Ext{r[0], r[1]})
+		}
+		extra = x.Columns(trace, random)
+		if len(extra) != len(trace) {
+			return errors.New("stark: wrong number of extra rows")
+		}
+		for i := range extra {
+			if len(extra[i]) != x.Width || !reduced(extra[i]...) {
+				return fmt.Errorf("stark: extra row %d is bad", i)
+			}
+		}
+		for i := range len(trace) - 1 {
+			for j, v := range x.Transition(trace[i], trace[i+1], extra[i], extra[i+1], publicRow(air, i), random) {
+				if v != (Ext{}) {
+					return fmt.Errorf("stark: extra constraint %d fails after row %d", j, i)
+				}
+			}
+		}
+	}
 	for i := range len(trace) - 1 {
 		for j, v := range air.Transition(trace[i], trace[i+1], publicRow(air, i)) {
 			if v != 0 {
@@ -42,7 +66,11 @@ func Check(air AIR, trace [][]Elem) error {
 		}
 	}
 	for _, b := range air.Boundary {
-		if trace[b.Row][b.Column] != b.Value {
+		row, column := trace[b.Row], b.Column
+		if column >= air.Width {
+			row, column = extra[b.Row], column-air.Width
+		}
+		if row[column] != b.Value {
 			return errors.New("stark: a boundary value is wrong")
 		}
 	}
@@ -64,7 +92,7 @@ func prove(air AIR, trace [][]Elem) (*Proof, error) {
 	if err != nil {
 		return nil, err
 	}
-	return proveColumns(air, s, extendTrace(s, air.Width, trace)), nil
+	return proveColumns(air, s, trace, extendTrace(s, air.Width, trace)), nil
 }
 
 // ANCHOR: extend
@@ -103,9 +131,9 @@ func randomMask(s sizes) [][]Elem {
 // ANCHOR_END: extend
 
 // proveColumns commits to the extended columns and runs the rest of the proof.
-func proveColumns(air AIR, s sizes, columns [][]Elem) *Proof {
-	p := newProver(air, s, columns)
-	p.commit(evaluate(p.composition, s, p.trace, p.mask))
+func proveColumns(air AIR, s sizes, trace, columns [][]Elem) *Proof {
+	p := newProver(air, s, trace, columns)
+	p.commit(evaluate(p.composition, s, p.trace, p.extra, p.mask))
 	return p.open(p.grind())
 }
 
@@ -114,6 +142,7 @@ type prover struct {
 	s           sizes
 	t           *transcript.Transcript
 	trace, mask *table
+	extra       *table // nil if the AIR has no second round
 	composition *composition
 	layers      [][]Ext
 	trees       []*mlog.Tree
@@ -121,14 +150,22 @@ type prover struct {
 	proof       Proof
 }
 
-// newProver commits to the trace and the mask, and then learns the weights.
-func newProver(air AIR, s sizes, columns [][]Elem) *prover {
+// newProver commits to the trace and the mask, then to the extra columns if
+// there are any, and only then learns the weights. columns are the trace's,
+// extended.
+func newProver(air AIR, s sizes, trace, columns [][]Elem) *prover {
 	p := &prover{s: s, t: begin(air, s.length)}
 	p.trace, p.mask = commitColumns(s, columns), commitColumns(s, randomMask(s))
 	p.proof.Trace, p.proof.Mask = p.trace.root, p.mask.root
 	p.t.Append("trace", p.trace.root[:])
 	p.t.Append("mask", p.mask.root[:])
-	p.composition = newComposition(p.t, air, s)
+	random := challenges(p.t, air)
+	if x := air.Extra; x != nil {
+		p.extra = commitColumns(s, extendTrace(s, x.Width, x.Columns(trace, random)))
+		p.proof.Extra = p.extra.root
+		p.t.Append("extra", p.extra.root[:])
+	}
+	p.composition = newComposition(p.t, air, s, random)
 	return p
 }
 
@@ -209,6 +246,9 @@ func (p *prover) open(nonce uint64) *Proof {
 		var q Query
 		for k, i := range p.s.positions(index) {
 			q.Rows[k] = p.trace.open(i)
+			if p.extra != nil {
+				q.Extra = append(q.Extra, p.extra.open(i))
+			}
 			if k < 2 {
 				q.Masks[k] = p.mask.open(i)
 			}
@@ -226,7 +266,7 @@ func (p *prover) open(nonce uint64) *Proof {
 }
 
 // evaluate computes the composition on the whole domain.
-func evaluate(c *composition, s sizes, trace, mask *table) []Ext {
+func evaluate(c *composition, s sizes, trace, extra, mask *table) []Ext {
 	xs := make([]Elem, s.domain)
 	x, w := generator, rootOfUnity(s.domain)
 	for i := range xs {
@@ -267,7 +307,11 @@ func evaluate(c *composition, s sizes, trace, mask *table) []Ext {
 			p.public[j] = public[j][i]
 		}
 		masked := Ext{mask.columns[0][i], mask.columns[1][i]}
-		out[i] = c.at(p, trace.row(i), trace.row((i+step)%s.domain), masked)
+		row, next := trace.row(i), trace.row((i+step)%s.domain)
+		if extra != nil {
+			row, next = append(row, extra.row(i)...), append(next, extra.row((i+step)%s.domain)...)
+		}
+		out[i] = c.at(p, row, next, masked)
 		shift = shift.Mul(shiftStep)
 	}
 	return out

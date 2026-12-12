@@ -67,3 +67,4 @@
   - [A small STARK](stark.md)
 - [Verified ledger](ledger.md)
 - [Erasure-coded object store](object_store.md)
+- [Provable virtual machine](zkvm.md)

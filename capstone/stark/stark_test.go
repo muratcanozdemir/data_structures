@@ -285,7 +285,7 @@ func TestColumnDegreeIsBounded(t *testing.T) {
 	}
 	for degreeBound, want := range map[int]bool{s.trace: true, s.trace + 1: false, s.composition: false} {
 		columns := [][]Elem{extend(randomElems(degreeBound), s.domain, generator)}
-		err := Verify(air, 16, proveColumns(air, s, columns))
+		err := Verify(air, 16, proveColumns(air, s, nil, columns))
 		if (err == nil) != want {
 			t.Errorf("degree below %d: %v", degreeBound, err)
 		}
@@ -301,7 +301,7 @@ func TestNextRowIsWeighted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := newComposition(begin(air, 16), air, s)
+	c := newComposition(begin(air, 16), air, s, nil)
 	at := func(next ...Elem) Ext { return c.at(c.pointAt(generator), []Elem{1, 2}, next, Ext{}) }
 	if at(3, 4) == at(5, 4) || at(3, 4) == at(3, 5) {
 		t.Fatal("a next value does not count")
@@ -314,7 +314,7 @@ func halfDone(t *testing.T, air AIR, trace [][]Elem, values func(*prover) []Ext)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := newProver(air, s, extendTrace(s, air.Width, trace))
+	p := newProver(air, s, nil, extendTrace(s, air.Width, trace))
 	p.commit(values(p))
 	return p
 }
@@ -336,7 +336,7 @@ func TestWorkIsRequired(t *testing.T) {
 	trace, result := PreimageTrace(7, 16)
 	air := Preimage(16, result)
 	p := halfDone(t, air, trace, func(p *prover) []Ext {
-		return evaluate(p.composition, p.s, p.trace, p.mask)
+		return evaluate(p.composition, p.s, p.trace, nil, p.mask)
 	})
 	nonce := uint64(0)
 	for worked(p.seed, nonce) {

@@ -30,7 +30,14 @@ func Soundness(air AIR, length int) (float64, error) {
 	// Two openings of one commitment would take a collision of SHA-256.
 	hashing := math.Pow(2, -128)
 
-	return -math.Log2(weights + folding + querying + hashing), nil
+	// The challenges of a second round could make unequal products of one
+	// factor for each row come out equal.
+	products := 0.0
+	if air.Extra != nil {
+		products = float64(length) / field
+	}
+
+	return -math.Log2(weights + folding + querying + hashing + products), nil
 }
 
 // ANCHOR_END: soundness

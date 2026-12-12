@@ -34,6 +34,37 @@ type AIR struct {
 
 	// Boundary fixes single cells, such as an input or a result.
 	Boundary []Boundary
+
+	// Extra, if set, are more columns, filled in once the trace is committed to
+	// and random challenges are known. Boundary counts them after the trace's.
+	Extra *Extra
+}
+
+// ANCHOR: extra
+
+// Extra is a second round of the proof. Some claims, such as "these two sets of
+// rows are the same rows in another order", can only be checked with random
+// numbers that the prover did not know when it wrote the trace.
+type Extra struct {
+	Width      int
+	Challenges int // how many random numbers, from the large field
+
+	// Columns fills the extra columns, a row for each row of the trace.
+	Columns func(trace [][]Elem, challenges []Ext) [][]Elem
+
+	// Transition returns more constraints, between a row of both tables and the
+	// next. Their degree counts towards the AIR's.
+	Transition func(row, next, extra, nextExtra, public []Elem, challenges []Ext) []Ext
+}
+
+// ANCHOR_END: extra
+
+// columns is how many the prover commits to, in both rounds.
+func (a AIR) columns() int {
+	if a.Extra == nil {
+		return a.Width
+	}
+	return a.Width + a.Extra.Width
 }
 
 // Boundary says that the trace has Value in this row and column.
@@ -75,8 +106,11 @@ func sizesFor(air AIR, length int) (sizes, error) {
 	if air.Width < 1 || air.Degree < 1 || air.Degree > maxDegree || air.Transition == nil {
 		return sizes{}, errors.New("stark: bad AIR")
 	}
+	if x := air.Extra; x != nil && (x.Width < 1 || x.Challenges < 0 || x.Columns == nil || x.Transition == nil) {
+		return sizes{}, errors.New("stark: bad AIR")
+	}
 	for _, b := range air.Boundary {
-		if b.Row < 0 || b.Row >= length || b.Column < 0 || b.Column >= air.Width || b.Value >= P {
+		if b.Row < 0 || b.Row >= length || b.Column < 0 || b.Column >= air.columns() || b.Value >= P {
 			return sizes{}, errors.New("stark: bad boundary")
 		}
 	}
@@ -107,6 +141,9 @@ func begin(air AIR, length int) *transcript.Transcript {
 	for _, b := range air.Boundary {
 		numbers = append(numbers, uint64(b.Row), uint64(b.Column), uint64(b.Value))
 	}
+	if x := air.Extra; x != nil {
+		numbers = append(numbers, uint64(x.Width), uint64(x.Challenges))
+	}
 	for _, n := range numbers {
 		t.Append("number", binary.BigEndian.AppendUint64(nil, n))
 	}
@@ -118,6 +155,18 @@ func begin(air AIR, length int) *transcript.Transcript {
 }
 
 // ANCHOR_END: statement
+
+// challenges draws the numbers that the extra columns are built with.
+func challenges(t *transcript.Transcript, air AIR) []Ext {
+	if air.Extra == nil {
+		return nil
+	}
+	out := make([]Ext, air.Extra.Challenges)
+	for i := range out {
+		out[i] = challengeExt(t)
+	}
+	return out
+}
 
 // challengeExt draws from the large field.
 func challengeExt(t *transcript.Transcript) Ext {

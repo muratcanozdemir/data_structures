@@ -96,12 +96,17 @@ Everything above assumes servers that may stop but never lie. The lab also runs
 systems with a lying member, which is enough to [break Raft](byzantine.md), and
 checks that [HotStuff](byzantine.md#the-same-attack) withstands one.
 
+## Disks that fail
+
+The [object store](object_store.md#testing) is tested with one more kind of
+fault: its disks are emptied and their files damaged.
+
 ## Limitations
 
 - **Passing is not proof.** It means these runs, with these faults, showed no
   violation.
-- A crash closes the server cleanly. Writes that were never synced are not lost,
-  and disks do not fail or corrupt.
+- A crash closes the server cleanly. Writes that were never synced are not lost.
+  Disks fail and corrupt only for the object store, and only its shards.
 - No clock skew, and no cuts between a client and a server.
 - Leases never expire during a run, producers never retry, and consumer groups
   have one member, so those paths are tested only by the unit tests.

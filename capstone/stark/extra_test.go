@@ -21,7 +21,7 @@ func shuffled(length int) AIR {
 				gamma, product := challenges[0], Ext{1, 0}
 				out := make([][]Elem, len(trace))
 				for i, row := range trace {
-					product = product.Mul(gamma.Sub(Ext{row[0], 0})).Mul(inverse(gamma.Sub(Ext{row[1], 0})))
+					product = product.Mul(gamma.Sub(Ext{row[0], 0})).Mul(gamma.Sub(Ext{row[1], 0}).Inv())
 					out[i] = []Elem{product.A, product.B}
 				}
 				return out
@@ -36,12 +36,6 @@ func shuffled(length int) AIR {
 			},
 		},
 	}
-}
-
-// inverse in the large field: the conjugate over the norm.
-func inverse(x Ext) Ext {
-	norm := x.A.Mul(x.A).Sub(nonSquare.Mul(x.B.Mul(x.B))).Inv()
-	return Ext{x.A.Mul(norm), Elem(0).Sub(x.B).Mul(norm)}
 }
 
 func TestSecondRound(t *testing.T) {

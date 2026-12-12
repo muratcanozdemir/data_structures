@@ -127,3 +127,10 @@ func randomElems(n int) []Elem {
 	}
 	return out
 }
+
+// Inv returns 1/x: the conjugate over the norm, which is in the small field.
+// Zero has no inverse and gives zero.
+func (x Ext) Inv() Ext {
+	norm := x.A.Mul(x.A).Sub(nonSquare.Mul(x.B.Mul(x.B))).Inv()
+	return Ext{x.A.Mul(norm), Elem(0).Sub(x.B).Mul(norm)}
+}

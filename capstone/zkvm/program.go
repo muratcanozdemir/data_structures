@@ -60,8 +60,13 @@ type instruction struct {
 
 func (i instruction) writes() bool { return strings.HasPrefix(shapes[i.op].operands, "d") }
 
-// Program is assembled code. It always ends with a halt.
-type Program struct{ code []instruction }
+// Program is assembled code. It always ends with a halt. What it outputs is
+// the first registers, as many as it declares with "outputs n", or else one:
+// whatever else they hold at the end stays with the prover.
+type Program struct {
+	code    []instruction
+	outputs int
+}
 
 // Parse assembles a program. Each line is an instruction or a label ending in a
 // colon; a semicolon starts a comment.
@@ -70,7 +75,7 @@ func Parse(source string) (Program, error) {
 		at, line int
 		label    string
 	}
-	var p Program
+	p := Program{outputs: 1}
 	var jumps []jump
 	labels := map[string]int{}
 	for number, line := range strings.Split(source, "\n") {
@@ -87,6 +92,14 @@ func Parse(source string) (Program, error) {
 				return fail("bad or repeated label %q", label)
 			}
 			labels[label] = len(p.code)
+			continue
+		}
+		if words[0] == "outputs" && len(words) == 2 {
+			n, err := strconv.Atoi(words[1])
+			if err != nil || n < 0 || n > Registers {
+				return fail("%q is not a number of registers", words[1])
+			}
+			p.outputs = n
 			continue
 		}
 		var in instruction

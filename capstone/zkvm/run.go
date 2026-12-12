@@ -141,14 +141,20 @@ func (p Program) execute(inputs, secrets []uint32) ([]step, error) {
 	}
 }
 
-// Run runs a program, with the inputs in the first registers, and returns the
-// registers it halts with.
-func (p Program) Run(inputs, secrets []uint32) ([Registers]uint32, error) {
+// Run runs a program, with the inputs in the first registers, and returns its
+// outputs.
+func (p Program) Run(inputs, secrets []uint32) ([]uint32, error) {
 	steps, err := p.execute(inputs, secrets)
 	if err != nil {
-		return [Registers]uint32{}, err
+		return nil, err
 	}
-	return steps[len(steps)-1].registers, nil
+	return p.out(steps), nil
+}
+
+// out is the registers a finished run shows.
+func (p Program) out(steps []step) []uint32 {
+	registers := steps[len(steps)-1].registers
+	return registers[:p.outputs]
 }
 
 // sorted is the memory accesses by address, and in time order at each.

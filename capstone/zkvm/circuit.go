@@ -277,7 +277,7 @@ func (p Program) permutation() *stark.Extra {
 
 // air describes the runs of a program of one length, from these inputs to these
 // outputs.
-func (p Program) air(length int, inputs []uint32, outputs [Registers]uint32) stark.AIR {
+func (p Program) air(length int, inputs, outputs []uint32) stark.AIR {
 	n := len(p.code)
 	public := make([][]stark.Elem, publicWidth)
 	for i := range public {
@@ -307,12 +307,14 @@ func (p Program) air(length int, inputs []uint32, outputs [Registers]uint32) sta
 		if k < len(inputs) {
 			in = inputs[k]
 		}
-		boundary = append(boundary,
-			stark.Boundary{Row: 0, Column: n + registers + k, Value: stark.Elem(in)},
-			stark.Boundary{Row: length - 1, Column: n + registers + k, Value: stark.Elem(outputs[k])})
+		boundary = append(boundary, stark.Boundary{Row: 0, Column: n + registers + k, Value: stark.Elem(in)})
+		if k < p.outputs {
+			boundary = append(boundary,
+				stark.Boundary{Row: length - 1, Column: n + registers + k, Value: stark.Elem(outputs[k])})
+		}
 	}
 	// The name stands for the constraints, which depend on the program.
-	name := fmt.Sprintf("zkvm %x", sha256.Sum256(fmt.Appendf(nil, "%+v", p.code)))
+	name := fmt.Sprintf("zkvm %x", sha256.Sum256(fmt.Appendf(nil, "%+v", p)))
 	return stark.AIR{Name: name, Width: n + width, Degree: 3, Transition: p.constraints,
 		Public: public, Boundary: boundary, Extra: p.permutation()}
 }

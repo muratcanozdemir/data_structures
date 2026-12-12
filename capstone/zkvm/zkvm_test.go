@@ -3,6 +3,7 @@ package zkvm
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,6 +22,7 @@ func parse(t *testing.T, source string) Program {
 // everything uses each instruction, with carries, borrows, jumps both taken and
 // not, and memory read before and after it is written.
 const everything = `
+	outputs 8
 	li r1, 0xffffffff
 	li r2, 2
 	add r3, r1, r2      ; carries: 1
@@ -59,14 +61,14 @@ end:
 	halt
 `
 
-var everythingOutputs = [Registers]uint32{6, 6, 0, 0xffffffff, 2, 77, 0, 0xffffffff}
+var everythingOutputs = []uint32{6, 6, 0, 0xffffffff, 2, 77, 0, 0xffffffff}
 
 func TestRun(t *testing.T) {
 	got, err := parse(t, everything).Run(nil, []uint32{77})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != everythingOutputs {
+	if !slices.Equal(got, everythingOutputs) {
 		t.Errorf("registers %v, want %v", got, everythingOutputs)
 	}
 }
@@ -91,7 +93,7 @@ func TestBadPrograms(t *testing.T) {
 
 // check reads the claim off the last row, as a cheating prover would.
 func (p Program) check(rows [][]stark.Elem, inputs []uint32) error {
-	var outputs [Registers]uint32
+	outputs := make([]uint32, p.outputs)
 	for k := range outputs {
 		outputs[k] = uint32(rows[len(rows)-1][len(p.code)+registers+k])
 	}
@@ -151,14 +153,15 @@ func TestProveAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim.Outputs != everythingOutputs || claim.Steps != 64 {
+	if !slices.Equal(claim.Outputs, everythingOutputs) || claim.Steps != 64 {
 		t.Fatalf("claim %+v", claim)
 	}
 	if err := Verify(p, claim, proof); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*Program, *Claim){
-		"an output":       func(_ *Program, c *Claim) { c.Outputs[5]++ },
+		"an output":       func(_ *Program, c *Claim) { c.Outputs = slices.Clone(c.Outputs); c.Outputs[5]++ },
+		"fewer outputs":   func(_ *Program, c *Claim) { c.Outputs = c.Outputs[:7] },
 		"an input":        func(_ *Program, c *Claim) { c.Inputs = []uint32{1, 2, 4} },
 		"fewer inputs":    func(_ *Program, c *Claim) { c.Inputs = c.Inputs[:2] },
 		"the length":      func(_ *Program, c *Claim) { c.Steps = 128 },
@@ -170,5 +173,22 @@ func TestProveAndVerify(t *testing.T) {
 		if Verify(q, c, proof) == nil {
 			t.Errorf("%s changed: verified", name)
 		}
+	}
+}
+
+// Registers that are not outputs may hold anything at the end.
+func TestSecretsStayOut(t *testing.T) {
+	p := parse(t, "secret r1\nsecret r2\nmul r0, r1, r2")
+	claim, proof, err := Prove(p, nil, []uint32{1009, 2003})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(claim.Outputs, []uint32{1009 * 2003}) || Verify(p, claim, proof) != nil {
+		t.Errorf("claim %+v", claim)
+	}
+	// The same claim, whoever's factors.
+	claim2, proof2, err := Prove(p, nil, []uint32{2003, 1009})
+	if err != nil || Verify(p, claim, proof2) != nil || !slices.Equal(claim2.Outputs, claim.Outputs) {
+		t.Errorf("%v, %+v", err, claim2)
 	}
 }

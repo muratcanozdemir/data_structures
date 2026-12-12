@@ -70,6 +70,23 @@ knows too, such as which rule applies there. The verifier works them out itself,
 in time that grows with the length of the trace. The [ledger](ledger.md) uses
 them; the chain above needs none.
 
+## A second round
+
+Some claims cannot be written as rules between neighbouring rows alone. "These
+two columns hold the same values in another order" needs a random number, chosen
+after the columns are fixed. So an AIR may ask for more columns: the prover
+commits to the trace, draws the numbers from the transcript, fills the extra
+columns, and commits to those:
+
+```go
+{{#include ../capstone/stark/air.go:extra}}
+```
+
+The extra columns are then blinded, combined and tested like the others. There
+is one more lucky event to count: the numbers drawn making two unequal lists
+look equal, with a chance of about *length*/*F*. The
+[virtual machine](zkvm.md) uses a second round for its memory.
+
 ## Hiding the trace
 
 Checking means opening some values, which must not give the run away. The trace
@@ -250,7 +267,8 @@ that every cheat does.
   queries.
 - The verifier must have the same constraint code as the prover; the AIR's name
   is all the proof records of it.
-- Constraints see two neighbouring rows, with no lookups. Public columns are
+- Constraints see two neighbouring rows. Lookups must be built from the second
+  round. Public columns are
   interpolated in full, even where they repeat.
   Traces stop at 65,536 rows, which take 14 s and 4 GB to prove.
 - `x⁷ + 42` is not a secure hash.

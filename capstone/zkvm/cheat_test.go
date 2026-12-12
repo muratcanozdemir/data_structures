@@ -315,8 +315,7 @@ func TestForgeries(t *testing.T) {
 func TestProductCannotBeDeclared(t *testing.T) {
 	f := forgeries["another list"]
 	p, rows := f.build(t)
-	var outputs [Registers]uint32
-	outputs[1], outputs[2] = 1, 5
+	outputs := []uint32{0}
 	air := p.air(len(rows), nil, outputs)
 	honest := air.Extra.Columns
 	for _, from := range []int{0, len(rows) - 1} {

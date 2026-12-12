@@ -262,7 +262,7 @@ func TestBroker(t *testing.T) {
 func TestSameSeedSameRun(t *testing.T) {
 	t.Parallel()
 	for _, sys := range []system{kvSystem, lockSystem, brokerSystem, sqlSystem,
-		bftSystem, withLiar(bftSystem), withYesMan(kvSystem)} {
+		bftSystem, withLiar(bftSystem), withYesMan(kvSystem), objectSystem()} {
 		t.Run(sys.name, func(t *testing.T) {
 			t.Parallel()
 			a, b := simulate(t, sys, 7), simulate(t, sys, 7)

@@ -5,6 +5,7 @@ package gossip
 import (
 	"maps"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 )
@@ -16,6 +17,9 @@ type Heartbeats map[string]uint64
 type Detector struct {
 	// Rand, if set before the first Beat, makes the choice of peer repeatable.
 	Rand *rand.Rand
+	// Join, if set before the first Merge, takes in as a peer any node heard
+	// of, not only those given to New.
+	Join bool
 
 	mu      sync.Mutex
 	self    string
@@ -56,13 +60,26 @@ func (d *Detector) Beat() (peer string, beats Heartbeats) {
 func (d *Detector) Merge(other Heartbeats) Heartbeats {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for node, beat := range other {
+	// In order, so that the peers are too and a seeded run repeats.
+	for _, node := range slices.Sorted(maps.Keys(other)) {
+		beat := other[node]
+		if _, known := d.changed[node]; d.Join && !known && node != d.self {
+			d.peers = append(d.peers, node)
+		}
 		if node != d.self && beat > d.beats[node] {
 			d.beats[node] = beat
 			d.changed[node] = time.Now()
 		}
 	}
 	return maps.Clone(d.beats)
+}
+
+// Silent is how long since news of node, and false if there never was any.
+func (d *Detector) Silent(node string) (time.Duration, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at, known := d.changed[node]
+	return time.Since(at), known
 }
 
 // Alive reports whether news of node is recent. It is a guess: a slow or

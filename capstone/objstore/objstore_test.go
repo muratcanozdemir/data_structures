@@ -1,0 +1,436 @@
+package objstore
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/group"
+)
+
+var ids = []string{"o1", "o2", "o3", "o4", "o5", "o6"}
+
+type cluster struct {
+	t         *testing.T
+	config    Config
+	nodes     map[string]*Server
+	handlers  map[string]*atomic.Pointer[http.Handler]
+	dirs      map[string]string
+	addresses map[string]string
+	all       []string // ids, and any that joined
+	// Timing of membership; the defaults give nothing up during a test.
+	deadAfter time.Duration
+}
+
+// newCluster runs six nodes with a 4+2 code, five shards needed to write, that
+// scrub only when told to.
+func newCluster(t *testing.T) *cluster {
+	c := &cluster{t: t, config: Config{Nodes: map[string]string{}, Data: 4, Parity: 2, Write: 5},
+		nodes: map[string]*Server{}, handlers: map[string]*atomic.Pointer[http.Handler]{}, dirs: map[string]string{},
+		addresses: map[string]string{}, deadAfter: time.Hour}
+	for _, id := range ids {
+		c.config.Nodes[id] = c.listen(id)
+	}
+	for _, id := range ids {
+		c.start(id)
+	}
+	t.Cleanup(func() {
+		for _, id := range c.all {
+			c.stop(id)
+		}
+	})
+	return c
+}
+
+// listen gives a node an address, which stays while the node comes and goes.
+func (c *cluster) listen(id string) string {
+	h := &atomic.Pointer[http.Handler]{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if handler := h.Load(); handler != nil {
+			(*handler).ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	c.t.Cleanup(server.Close)
+	c.all = append(c.all, id)
+	c.handlers[id], c.dirs[id] = h, c.t.TempDir()
+	c.addresses[id] = strings.TrimPrefix(server.URL, "http://")
+	return c.addresses[id]
+}
+
+// join adds nodes that keep only shards, and waits until all have heard of all.
+func (c *cluster) join(joiners ...string) {
+	c.t.Helper()
+	for _, id := range joiners {
+		c.listen(id)
+		c.start(id)
+	}
+	c.waitFor("everyone to know everyone", func() bool {
+		for _, s := range c.nodes {
+			if len(s.preference("00")) != len(c.all) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func (c *cluster) waitFor(what string, done func() bool) {
+	c.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			c.t.Fatal("still waiting for " + what)
+		}
+	}
+}
+
+func (c *cluster) start(id string) {
+	s, err := Open(id, c.dirs[id], c.config, Options{Options: group.Options{Tick: 10 * time.Millisecond},
+		CallTimeout: time.Second, ScrubEvery: -1, Address: c.addresses[id],
+		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: c.deadAfter})
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	handler := s.Handler()
+	c.nodes[id] = s
+	c.handlers[id].Store(&handler)
+}
+
+func (c *cluster) stop(id string) {
+	if c.nodes[id] != nil {
+		c.handlers[id].Store(nil)
+		if err := c.nodes[id].Close(); err != nil {
+			c.t.Error(err)
+		}
+		delete(c.nodes, id)
+	}
+}
+
+// do sends a client's request, following redirects and retrying while there is
+// no leader.
+func (c *cluster) do(method, name string, body []byte) (int, []byte) {
+	c.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		for _, id := range ids {
+			if c.nodes[id] == nil {
+				continue
+			}
+			request, err := http.NewRequest(method, "http://"+c.config.Nodes[id]+"/objects/"+name, bytes.NewReader(body))
+			if err != nil {
+				c.t.Fatal(err)
+			}
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				c.t.Fatal(err)
+			}
+			data, err := io.ReadAll(response.Body)
+			response.Body.Close()
+			if err != nil {
+				c.t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusServiceUnavailable || time.Now().After(deadline) {
+				return response.StatusCode, data
+			}
+		}
+	}
+}
+
+func (c *cluster) put(name string, data []byte) {
+	c.t.Helper()
+	if status, body := c.do(http.MethodPut, name, data); status != http.StatusCreated {
+		c.t.Fatalf("put %s: %d %s", name, status, body)
+	}
+}
+
+func (c *cluster) wantObject(name string, data []byte) {
+	c.t.Helper()
+	status, got := c.do(http.MethodGet, name, nil)
+	if status != http.StatusOK || !bytes.Equal(got, data) {
+		c.t.Fatalf("get %s: %d, %d bytes", name, status, len(got))
+	}
+}
+
+func (c *cluster) files(id string) []string {
+	names, err := filepath.Glob(filepath.Join(c.dirs[id], "shards", "*"))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return names
+}
+
+func (c *cluster) total() (n int) {
+	for _, id := range c.all {
+		n += len(c.files(id))
+	}
+	return n
+}
+
+// scrubAll scrubs every running node.
+func (c *cluster) scrubAll() (sum Scrubbed) {
+	c.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for _, id := range c.all {
+		if c.nodes[id] == nil {
+			continue
+		}
+		got, err := c.nodes[id].Scrub(ctx)
+		if err != nil {
+			c.t.Fatalf("scrub %s: %v", id, err)
+		}
+		sum.Checked, sum.Repaired = sum.Checked+got.Checked, sum.Repaired+got.Repaired
+		sum.Removed, sum.Moved = sum.Removed+got.Removed, sum.Moved+got.Moved
+	}
+	return sum
+}
+
+// settle waits for the writes still going after an acknowledgement.
+func (c *cluster) settle(files int) {
+	c.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); c.total() != files; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			c.t.Fatalf("%d shard files, not %d", c.total(), files)
+		}
+	}
+}
+
+func object(seed uint64, size int) []byte {
+	rng := rand.New(rand.NewPCG(seed, 1))
+	data := make([]byte, size)
+	for i := range data {
+		data[i] = byte(rng.IntN(256))
+	}
+	return data
+}
+
+func TestPutGetOverwriteDelete(t *testing.T) {
+	c := newCluster(t)
+	for i, size := range []int{0, 1, 5, 1 << 20} {
+		name, data := "dir/o"+string(rune('a'+i)), object(uint64(i), size)
+		c.put(name, data)
+		c.wantObject(name, data)
+	}
+	c.settle(24)
+	c.put("dir/oa", []byte("again"))
+	c.wantObject("dir/oa", []byte("again"))
+	if status, _ := c.do(http.MethodDelete, "dir/ob", nil); status != http.StatusNoContent {
+		t.Fatalf("delete: %d", status)
+	}
+	if status, _ := c.do(http.MethodGet, "dir/ob", nil); status != http.StatusNotFound {
+		t.Errorf("a deleted object: %d", status)
+	}
+	// The old version's shards and the deleted object's are cleared away.
+	c.settle(30)
+	if got := c.scrubAll(); got.Removed != 12 || got.Repaired != 0 || got.Checked != 18 {
+		t.Errorf("scrub: %+v", got)
+	}
+	c.settle(18)
+}
+
+// Two disks can go, in any way, and a scrub puts everything back.
+func TestLostAndDamagedShards(t *testing.T) {
+	c := newCluster(t)
+	data := object(7, 100_000)
+	c.put("x", data)
+	c.settle(6)
+
+	if err := os.RemoveAll(filepath.Join(c.dirs["o1"], "shards")); err != nil {
+		t.Fatal(err)
+	}
+	damaged := c.files("o2")[0]
+	if err := os.WriteFile(damaged, []byte("bit rot"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.wantObject("x", data)
+	if got := c.scrubAll(); got.Repaired != 2 {
+		t.Errorf("repaired %d shards", got.Repaired)
+	}
+	c.settle(6)
+	// Now two others can go, which shows the repair was real.
+	for _, id := range []string{"o3", "o4"} {
+		os.RemoveAll(filepath.Join(c.dirs[id], "shards"))
+	}
+	c.wantObject("x", data)
+
+	// A third is one too many.
+	os.RemoveAll(filepath.Join(c.dirs["o5"], "shards"))
+	if status, _ := c.do(http.MethodGet, "x", nil); status == http.StatusOK {
+		t.Error("read an object with three of six shards gone")
+	}
+	if _, err := c.nodes["o3"].Scrub(t.Context()); err == nil {
+		t.Error("a scrub claims to have repaired it")
+	}
+}
+
+func TestNodesDown(t *testing.T) {
+	c := newCluster(t)
+	data := object(3, 5000)
+	c.put("before", data)
+	c.stop("o1")
+	// One node down: five can still take a shard.
+	c.put("during", data)
+	c.stop("o2")
+	// Two down: everything written can be read, and nothing new is taken.
+	c.wantObject("before", data)
+	c.wantObject("during", data)
+	if status, _ := c.do(http.MethodPut, "refused", data); status == http.StatusCreated {
+		t.Error("acknowledged a write that only four nodes could take")
+	}
+	c.start("o1")
+	c.start("o2")
+	c.put("after", data)
+	if status, _ := c.do(http.MethodGet, "refused", nil); status != http.StatusNotFound {
+		t.Errorf("the refused write is there: %d", status)
+	}
+	// The node that was away gets the shards it missed.
+	c.scrubAll()
+	c.scrubAll()
+	c.settle(18)
+}
+
+// A coordinator that dies between registering a version and committing it
+// leaves a pending entry and perhaps some shards. Scrubs clear both, and the
+// write can no longer be committed.
+func TestAbandonedWrite(t *testing.T) {
+	c := newCluster(t)
+	c.put("x", []byte("kept"))
+	c.settle(6)
+	var leader *Server
+	for _, s := range c.nodes {
+		if s.leader() == s.id {
+			leader = s
+		}
+	}
+	ctx := t.Context()
+	version := "abcd"
+	if _, err := leader.execute(ctx, command{Op: opBegin, Name: "x", Version: version}); err != nil {
+		t.Fatal(err)
+	}
+	if err := leader.disk.write(shardID{version, 0}, []byte("half done")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		c.scrubAll()
+		c.settle(7)
+	}
+	c.scrubAll()
+	c.scrubAll()
+	c.settle(6)
+	out, err := leader.execute(ctx, command{Op: opCommit, Name: "x", Version: version, Manifest: Manifest{Name: "x"}})
+	if err != nil || out.OK {
+		t.Errorf("an abandoned write was committed: %v %v", out.OK, err)
+	}
+	c.wantObject("x", []byte("kept"))
+}
+
+func TestShardNamesStayInTheDirectory(t *testing.T) {
+	for _, id := range []shardID{{"../../etc", 0}, {"", 0}, {"zz", 0}, {"ab", -1}, {"ab", 256}} {
+		if id.valid() {
+			t.Errorf("%+v was accepted", id)
+		}
+	}
+}
+
+// leader returns the node that coordinates, and another.
+func (c *cluster) leaderAndFollower() (leader, follower string) {
+	c.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); leader == ""; time.Sleep(10 * time.Millisecond) {
+		for _, id := range ids {
+			if c.nodes[id] != nil && c.nodes[id].leader() == id {
+				leader = id
+			}
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatal("no leader")
+		}
+	}
+	for _, id := range ids {
+		if id != leader {
+			follower = id
+		}
+	}
+	return leader, follower
+}
+
+// wrap puts something in front of a node's handler.
+func (c *cluster) wrap(id string, around func(next http.Handler, w http.ResponseWriter, r *http.Request)) {
+	next := c.nodes[id].Handler()
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		around(next, w, r)
+	})
+	c.handlers[id].Store(&handler)
+}
+
+// Nodes that hang, rather than refuse, must not be counted as having stored
+// anything.
+func TestNoAcknowledgementWithoutEnoughShards(t *testing.T) {
+	c := newCluster(t)
+	leader, _ := c.leaderAndFollower()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	hung := 0
+	for _, id := range ids {
+		if id != leader && hung < 2 {
+			hung++
+			c.wrap(id, func(next http.Handler, w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/shard/put" {
+					<-release
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		}
+	}
+	if status, body := c.do(http.MethodGet, "x", nil); status != http.StatusNotFound {
+		t.Fatalf("%d %s", status, body)
+	}
+	request, err := http.NewRequest(http.MethodPut, "http://"+c.config.Nodes[leader]+"/objects/x", strings.NewReader("data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("four of six stored it, and the answer was %d", response.StatusCode)
+	}
+}
+
+// An object written while a scrub is waiting for the catalog is not in it. The
+// scrub must leave its shards alone.
+func TestWriteDuringScrub(t *testing.T) {
+	c := newCluster(t)
+	leader, follower := c.leaderAndFollower()
+	c.wrap(leader, func(next http.Handler, w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/shard/catalog" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		answer := httptest.NewRecorder()
+		next.ServeHTTP(answer, r)
+		if err := c.nodes[leader].put(r.Context(), "late", []byte("written meanwhile")); err != nil {
+			t.Error(err)
+		}
+		c.settle(6)
+		w.WriteHeader(answer.Code)
+		w.Write(answer.Body.Bytes())
+	})
+	if _, err := c.nodes[follower].Scrub(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.total(); n != 6 {
+		t.Errorf("%d shards of six are left", n)
+	}
+}

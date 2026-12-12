@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with sixteen systems built from them.
+with seventeen systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -35,6 +35,7 @@ with sixteen systems built from them.
 | Byzantine-tolerant store | HotStuff replication that stays correct while one server lies |
 | Zero-knowledge proofs | Schnorr, Pedersen range proofs and a small STARK |
 | Verified ledger | HotStuff ordering, a transparency log, and a STARK for every batch |
+| Object store | Reed-Solomon shards, repair, and relocation from dead nodes, at 1.5 times the space |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
 clients experienced.

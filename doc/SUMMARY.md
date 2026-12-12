@@ -66,3 +66,4 @@
 - [Zero-knowledge proofs](zero_knowledge.md)
   - [A small STARK](stark.md)
 - [Verified ledger](ledger.md)
+- [Erasure-coded object store](object_store.md)

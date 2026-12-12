@@ -16,6 +16,7 @@ import "github.com/muratcanozdemir/data_structures/capstone/transcript"
 //   - each boundary value is right, so t(x) - value is divisible by x - row.
 type composition struct {
 	air     AIR
+	random  []Ext // the challenges of the second round
 	sizes   sizes
 	weights []Ext
 	rows    []Elem   // the point of each boundary's row
@@ -23,10 +24,15 @@ type composition struct {
 	public  [][]Elem // the public columns, as coefficients
 }
 
-func newComposition(t *transcript.Transcript, air AIR, s sizes) *composition {
-	c := &composition{air: air, sizes: s}
-	zeros := make([]Elem, air.Width)
-	for range 3*air.Width + len(air.Transition(zeros, zeros, make([]Elem, len(air.Public)))) + len(air.Boundary) {
+func newComposition(t *transcript.Transcript, air AIR, s sizes, random []Ext) *composition {
+	c := &composition{air: air, random: random, sizes: s}
+	zeros, public := make([]Elem, air.Width), make([]Elem, len(air.Public))
+	claims := 3*air.columns() + len(air.Transition(zeros, zeros, public)) + len(air.Boundary)
+	if x := air.Extra; x != nil {
+		more := make([]Elem, x.Width)
+		claims += len(x.Transition(zeros, zeros, more, more, public, random))
+	}
+	for range claims {
 		c.weights = append(c.weights, challengeExt(t))
 	}
 	for _, column := range air.Public {
@@ -72,8 +78,16 @@ func (c *composition) at(p point, row, next []Elem, mask Ext) Ext {
 		add(value.Mul(p.shift))
 		add(next[j])
 	}
-	for _, constraint := range c.air.Transition(row, next, p.public) {
+	// row and next are of both tables, the extra one last.
+	w := c.air.Width
+	for _, constraint := range c.air.Transition(row[:w], next[:w], p.public) {
 		add(constraint.Mul(p.zeros))
+	}
+	if x := c.air.Extra; x != nil {
+		for _, constraint := range x.Transition(row[:w], next[:w], row[w:], next[w:], p.public, c.random) {
+			sum = sum.Add(c.weights[i].Mul(constraint.Scale(p.zeros)))
+			i++
+		}
 	}
 	for j, b := range c.air.Boundary {
 		add(row[b.Column].Sub(b.Value).Mul(p.boundary[j]))

@@ -28,7 +28,13 @@ func Verify(air AIR, length int, proof *Proof) error {
 	t := begin(air, length)
 	t.Append("trace", proof.Trace[:])
 	t.Append("mask", proof.Mask[:])
-	c := newComposition(t, air, s)
+	random := challenges(t, air)
+	if air.Extra != nil {
+		t.Append("extra", proof.Extra[:])
+	} else if proof.Extra != (mlog.Hash{}) {
+		return ErrProof
+	}
+	c := newComposition(t, air, s, random)
 	var betas []Ext
 	for fold := range s.folds {
 		if fold > 0 {
@@ -52,7 +58,11 @@ func Verify(air AIR, length int, proof *Proof) error {
 
 // verifyQuery follows one point from the trace down to the final constant.
 func verifyQuery(c *composition, s sizes, proof *Proof, q *Query, betas []Ext, index int) bool {
-	if len(q.Pairs) != s.folds-1 {
+	want := 0
+	if c.air.Extra != nil {
+		want = len(q.Rows)
+	}
+	if len(q.Pairs) != s.folds-1 || len(q.Extra) != want {
 		return false
 	}
 	positions := s.positions(index)
@@ -66,12 +76,22 @@ func verifyQuery(c *composition, s sizes, proof *Proof, q *Query, betas []Ext, i
 			return false
 		}
 	}
+	var rows [4][]Elem // of both tables
+	for k, i := range positions {
+		rows[k] = q.Rows[k].Values
+		if want > 0 {
+			if !opens(q.Extra[k], c.air.Extra.Width, i, s, proof.Extra) {
+				return false
+			}
+			rows[k] = append(append([]Elem(nil), rows[k]...), q.Extra[k].Values...)
+		}
+	}
 	// The composition at x and -x is not committed: it follows from the trace.
 	x := generator.Mul(rootOfUnity(s.domain).Exp(uint64(index)))
 	var values [2]Ext
 	for k, point := range [2]Elem{x, Elem(0).Sub(x)} {
 		mask := Ext{q.Masks[k].Values[0], q.Masks[k].Values[1]}
-		values[k] = c.at(c.pointAt(point), q.Rows[k].Values, q.Rows[k+2].Values, mask)
+		values[k] = c.at(c.pointAt(point), rows[k], rows[k+2], mask)
 	}
 	value := fold(values[0], values[1], x.Inv(), betas[0])
 

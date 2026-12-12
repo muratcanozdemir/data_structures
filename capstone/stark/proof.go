@@ -13,6 +13,7 @@ import (
 type Proof struct {
 	Trace   mlog.Hash   `json:"trace"`  // commitment to the extended trace
 	Mask    mlog.Hash   `json:"mask"`   // commitment to the mask
+	Extra   mlog.Hash   `json:"extra"`  // commitment to the extra columns, if any
 	Layers  []mlog.Hash `json:"layers"` // commitments to FRI's layers
 	Final   Ext         `json:"final"`  // the constant that FRI ends with
 	Nonce   uint64      `json:"nonce"`  // the proof of work
@@ -23,6 +24,7 @@ type Proof struct {
 type Query struct {
 	Rows  [4]Row `json:"rows"`  // the trace at x, -x, and one step on from each
 	Masks [2]Row `json:"masks"` // the mask at x and -x only
+	Extra []Row  `json:"extra"` // the extra columns, where Rows are
 	Pairs []Pair `json:"pairs"`
 }
 

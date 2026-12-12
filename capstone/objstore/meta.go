@@ -32,6 +32,7 @@ const (
 	opDelete
 	opGet
 	opList
+	opMove
 )
 
 type command struct {
@@ -39,6 +40,8 @@ type command struct {
 	Name     string
 	Version  string
 	Manifest Manifest
+	Index    int    // of the shard to move
+	From, To string // the nodes
 }
 
 type result struct {
@@ -83,6 +86,16 @@ func (m *machine) apply(c command) result {
 	case opGet:
 		manifest, ok := m.Objects[c.Name]
 		return result{OK: ok, Manifest: manifest}
+	case opMove:
+		o, ok := m.Objects[c.Name]
+		if !ok || o.Version != c.Version || c.Index >= len(o.Nodes) || o.Nodes[c.Index] != c.From ||
+			slices.Contains(o.Nodes, c.To) {
+			return result{}
+		}
+		// A copy: earlier answers share the old slice.
+		o.Nodes = slices.Clone(o.Nodes)
+		o.Nodes[c.Index] = c.To
+		m.Objects[c.Name] = o
 	case opList:
 		catalog := Catalog{Pending: maps.Clone(m.Pending)}
 		for _, name := range slices.Sorted(maps.Keys(m.Objects)) {

@@ -3,9 +3,12 @@ package lab
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,9 +16,15 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/objstore"
 )
 
-// The object store: six nodes, each object cut into four shards and two of
-// parity. On top of crashes, partitions and lost messages, disks are emptied
-// and files damaged.
+// The object store: eight nodes, five of which keep the metadata, each object
+// cut into four shards and two of parity. On top of crashes, partitions and
+// lost messages, disks are emptied, files damaged, and nodes die for good.
+
+const (
+	metadataNodes = 5
+	suspectAfter  = 50  // ticks of silence before new shards go elsewhere
+	deadAfter     = 200 // and before a node's shards are moved
+)
 
 // Besides the keys that clients keep changing there are objects written once,
 // which only repair can keep alive.
@@ -32,7 +41,14 @@ type objects struct {
 	damagedAt int
 	scrubs    []scrub
 
-	damages, repaired int
+	// A node that dies never returns. That too is a lost disk, until its
+	// shards have been rebuilt elsewhere and a round of scrubs finds nothing.
+	dead  map[string]bool
+	round []scrub // the one being watched, after a death
+	clean bool
+
+	damages, repaired, moved, deaths int
+	spoiled                          map[string]string // files damaged, and with what
 }
 
 type scrub struct {
@@ -48,16 +64,28 @@ type scrubbed struct {
 
 func (o *objects) start(s *sim, id string) node {
 	if o.s != s { // a new run
-		*o = objects{s: s, servers: map[string]*objstore.Server{}}
+		*o = objects{s: s, servers: map[string]*objstore.Server{}, dead: map[string]bool{},
+			spoiled: map[string]string{}}
+	}
+	if o.dead[id] { // the simulator may try to restart it
+		return node{http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "gone", http.StatusServiceUnavailable)
+		}), func() error { return nil }}
 	}
 	options := objstore.Options{Options: raftOptions(s, id), CallTimeout: 15 * tick, ScrubEvery: -1,
+		Address: s.address(id), SuspectAfter: suspectAfter * tick, DeadAfter: deadAfter * tick,
+		// Off the beat of the other timers, so that they do not race.
+		GossipEvery: 5*tick + 3*time.Millisecond,
 		NewVersion: func() string {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			o.version++
 			return fmt.Sprintf("%032x", o.version)
 		}}
-	config := objstore.Config{Nodes: s.addresses(), Data: 4, Parity: 2, Write: 5}
+	config := objstore.Config{Nodes: map[string]string{}, Data: 4, Parity: 2, Write: 5}
+	for _, id := range s.ids[:metadataNodes] {
+		config.Nodes[id] = s.address(id)
+	}
 	server, err := objstore.Open(id, filepath.Join(s.dir, id), config, options)
 	if err != nil {
 		s.t.Fatal(err)
@@ -83,10 +111,11 @@ func (o *objects) collect(s *sim) {
 		select {
 		case r := <-c.done:
 			o.repaired += r.got.Repaired
+			o.moved += r.got.Moved
 			s.note("scrub of %s: %+v %v", c.node, r.got, r.err)
 			// It must have begun after anything under way at the time of the
 			// damage was over: no request lasts 300 ticks.
-			if c.node == o.damaged && r.err == nil && c.started > o.damagedAt+300 {
+			if c.node == o.damaged && !o.dead[c.node] && r.err == nil && c.started > o.damagedAt+300 {
 				o.damaged = ""
 			}
 		default:
@@ -98,7 +127,15 @@ func (o *objects) collect(s *sim) {
 
 // damage empties a disk, or spoils one file on it.
 func (o *objects) damage(s *sim) {
+	// Now and then the node itself goes: at most two, and only one of those
+	// that keep the metadata, so that it can still be written.
+	if s.rng.IntN(3) == 0 && o.kill(s) {
+		return
+	}
 	id := s.ids[s.rng.IntN(len(s.ids))]
+	if o.dead[id] {
+		return
+	}
 	dir := filepath.Join(s.dir, id, "shards")
 	files, err := filepath.Glob(filepath.Join(dir, "*"))
 	if err != nil || len(files) == 0 {
@@ -108,12 +145,25 @@ func (o *objects) damage(s *sim) {
 		s.note("empty the disk of %s", id)
 		err = os.RemoveAll(dir)
 	} else {
+		// Rather an object that is written once, where damage stays until
+		// something repairs it. Those were the first versions.
+		var lasting []string
+		for _, file := range files {
+			version, _, _ := strings.Cut(filepath.Base(file), ".")
+			if n, err := strconv.ParseUint(version, 16, 64); err == nil && n <= keptObjects {
+				lasting = append(lasting, file)
+			}
+		}
+		if len(lasting) > 0 {
+			files = lasting
+		}
 		file := files[s.rng.IntN(len(files))]
 		s.note("damage %s on %s", filepath.Base(file), id)
 		var data []byte
 		if data, err = os.ReadFile(file); err == nil && len(data) > 0 {
 			data[s.rng.IntN(len(data))] ^= 1 // the same length, one bit out
 			err = os.WriteFile(file, data, 0o600)
+			o.spoiled[file] = string(data)
 		}
 	}
 	if err != nil {
@@ -123,10 +173,74 @@ func (o *objects) damage(s *sim) {
 	o.damages++
 }
 
+func (o *objects) kill(s *sim) bool {
+	i := s.rng.IntN(len(s.ids))
+	id := s.ids[i]
+	if o.deaths == 2 || o.dead[id] || s.nodes[id] == nil {
+		return false
+	}
+	for other := range o.dead {
+		if i < metadataNodes && slices.Index(s.ids, other) < metadataNodes {
+			return false
+		}
+	}
+	s.note("%s dies", id)
+	o.dead[id] = true
+	s.stop(id)
+	o.damaged, o.damagedAt = id, s.now
+	o.damages++
+	o.deaths++
+	return true
+}
+
+// watch looks for a round of scrubs, of every node that is left, begun long
+// enough after a death, in which nothing fails and nothing needs doing.
+func (o *objects) watch(s *sim) {
+	if !o.dead[o.damaged] {
+		return
+	}
+	if o.round != nil {
+		for _, c := range o.round {
+			select {
+			case r := <-c.done:
+				c.done <- r // for collect
+			default:
+				return // still running
+			}
+		}
+		for _, c := range o.round {
+			r := <-c.done
+			c.done <- r
+			o.clean = o.clean && r.err == nil && r.got.Repaired == 0 && r.got.Moved == 0
+		}
+		if o.round = nil; o.clean {
+			o.damaged = ""
+		}
+		return
+	}
+	if s.now <= o.damagedAt+deadAfter+300 {
+		return
+	}
+	for _, id := range s.ids {
+		if !o.dead[id] && s.nodes[id] == nil {
+			return
+		}
+	}
+	o.clean = true
+	for _, id := range s.ids {
+		if !o.dead[id] {
+			c := o.scrub(s, id)
+			o.round = append(o.round, c)
+			o.scrubs = append(o.scrubs, c)
+		}
+	}
+}
+
 func (o *objects) fault(s *sim) {
+	o.watch(s)
 	o.collect(s)
 	// Repair the damaged node as soon as a scrub of it can count.
-	if o.damaged != "" && s.now > o.damagedAt+300 && s.nodes[o.damaged] != nil {
+	if o.damaged != "" && !o.dead[o.damaged] && s.now > o.damagedAt+300 && s.nodes[o.damaged] != nil {
 		o.scrubs = append(o.scrubs, o.scrub(s, o.damaged))
 	}
 	switch s.rng.IntN(5) {
@@ -138,7 +252,7 @@ func (o *objects) fault(s *sim) {
 		}
 	default:
 		for _, id := range s.ids {
-			if s.nodes[id] != nil {
+			if s.nodes[id] != nil && !o.dead[id] {
 				o.scrubs = append(o.scrubs, o.scrub(s, id))
 			}
 		}
@@ -151,17 +265,21 @@ func (o *objects) fault(s *sim) {
 // fails proves nothing.
 func (o *objects) final(s *sim) []request {
 	clean := false
-	for round := 0; round < 5 && !clean; round++ {
+	for round := 0; round < 8 && !clean; round++ {
 		clean = true
 		for _, id := range s.ids {
+			if o.dead[id] {
+				continue
+			}
 			c := o.scrub(s, id)
 			for waiting := true; waiting; {
 				select {
 				case r := <-c.done:
 					waiting = false
 					o.repaired += r.got.Repaired
+					o.moved += r.got.Moved
 					s.note("round %d, scrub of %s: %+v %v", round, id, r.got, r.err)
-					clean = clean && r.err == nil && r.got.Repaired == 0
+					clean = clean && r.err == nil && r.got.Repaired == 0 && r.got.Moved == 0
 				default:
 					s.deliver()
 					s.collect()
@@ -175,15 +293,29 @@ func (o *objects) final(s *sim) []request {
 	}
 	// Repair must have restored all six shards of everything, so that any two
 	// disks can go again, and the last reads still find it all.
-	first := s.rng.IntN(len(s.ids))
-	for _, i := range []int{first, (first + 1 + s.rng.IntN(len(s.ids)-1)) % len(s.ids)} {
-		s.note("empty the disk of %s", s.ids[i])
-		if err := os.RemoveAll(filepath.Join(s.dir, s.ids[i], "shards")); err != nil {
+	// No damaged file may have passed for a good one.
+	for _, file := range slices.Sorted(maps.Keys(o.spoiled)) {
+		id := filepath.Base(filepath.Dir(filepath.Dir(file)))
+		if data, err := os.ReadFile(file); err == nil && !o.dead[id] && string(data) == o.spoiled[file] {
+			s.t.Errorf("seed %d: %s on %s is still damaged", s.seed, filepath.Base(file), id)
+		}
+	}
+	var left []string
+	for _, id := range s.ids {
+		if !o.dead[id] {
+			left = append(left, id)
+		}
+	}
+	first := s.rng.IntN(len(left))
+	for _, i := range []int{first, (first + 1 + s.rng.IntN(len(left)-1)) % len(left)} {
+		s.note("empty the disk of %s", left[i])
+		if err := os.RemoveAll(filepath.Join(s.dir, left[i], "shards")); err != nil {
 			s.t.Fatal(err)
 		}
 	}
-	s.t.Logf("seed %d: %d disks damaged, %d shards rebuilt", s.seed, o.damages, o.repaired)
-	if o.damages < 2 || o.repaired == 0 {
+	s.t.Logf("seed %d: %d disks damaged, %d nodes dead, %d shards rebuilt, %d moved",
+		s.seed, o.damages, o.deaths, o.repaired, o.moved)
+	if o.damages < 2 && o.moved == 0 || o.repaired == 0 {
 		s.t.Errorf("seed %d damaged %d disks and rebuilt %d shards: too few to mean much",
 			s.seed, o.damages, o.repaired)
 	}
@@ -197,7 +329,7 @@ func (o *objects) final(s *sim) []request {
 func objectSystem() system {
 	o := &objects{}
 	return system{
-		name: "object store", nodes: 6, ticks: 2400,
+		name: "object store", nodes: 8, ticks: 2400,
 		start: o.start,
 		setup: func(s *sim) (writes []request) {
 			for i := range keptObjects {

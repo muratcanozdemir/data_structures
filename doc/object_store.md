@@ -8,19 +8,21 @@ times the space.
 ## Architecture
 
 ```text
- client ──HTTP──▶ leader ──┬─ 1. register the version    ┐ Raft, on all six
-                           ├─ 2. send one shard to each  │
+ client ──HTTP──▶ leader ──┬─ 1. register the version    ┐ Raft, on five
+                           ├─ 2. send one shard to each  │ fixed nodes
                            └─ 3. commit the manifest     ┘
 
+ any number of other nodes keep shards too, and all find each other by gossip
  every node, now and then:  check my shards ──▶ rebuild what is missing
 ```
 
 | Package | Role |
 |---|---|
 | `erasure` | the Reed-Solomon code |
-| `objstore` | metadata, shards, the HTTP API, scrubbing and repair |
+| `objstore` | metadata, shards, the HTTP API, repair and relocation |
 | `group`, `raft` | replicate the metadata, as for the [key-value store](capstone.md) |
-| `ring` | [consistent hashing](consistent_hashing.md): which node gets which shard |
+| `gossip` | [who is running](gossip.md), and where |
+| `ring` | [consistent hashing](consistent_hashing.md): which nodes get the shards |
 | `record` | writes a file so that a crash leaves all of it or none |
 
 ## Run it
@@ -28,14 +30,21 @@ times the space.
 From `capstone/`:
 
 ```sh
-go run ./cmd/objstore        # six nodes, ports 8901 to 8906
+go run ./cmd/objstore        # eight nodes, ports 8901 to 8908
 curl -L -T photo.jpg localhost:8901/objects/photo.jpg
-rm -r data/objstore/o2/shards data/objstore/o5/shards
-curl -L localhost:8903/objects/photo.jpg -o copy.jpg
+rm -r data/objstore/o2/shards data/objstore/o6/shards
+curl -L localhost:8907/objects/photo.jpg -o copy.jpg
 ```
 
-The copy is whole, and within half a minute the two disks are too. `-id o1` runs
-a single node.
+The copy is whole, and within half a minute the two disks are too. In another
+terminal, a ninth node can join, and later be stopped:
+
+```sh
+go run ./cmd/objstore -id o9 -listen 127.0.0.1:8909
+```
+
+Ten minutes after it stops (`-dead-after`, given to the eight), its shards are
+rebuilt elsewhere.
 
 ## Any four of six
 
@@ -99,13 +108,47 @@ Each node looks after its own disk. It needs no coordinator, only the catalog:
 The order in `Scrub` matters: files are listed **before** the catalog is read.
 The other way round, a write finishing in between would look like rubbish.
 
-## What it promises
+## Nodes that come and go
+
+The five nodes in the config keep the metadata, and are fixed, since this
+[Raft](raft.md) cannot change its members. Any other node joins by telling them
+its name and address. Heartbeats spread by gossip, carrying addresses with
+them:
+
+```go
+{{#include ../capstone/objstore/members.go:gossip}}
+```
+
+A new version's shards go to the first six nodes clockwise round the
+[ring](consistent_hashing.md), passing over those that seem to be down:
+
+```go
+{{#include ../capstone/objstore/members.go:place}}
+```
+
+Silence means two different things. After **ten seconds** a node gets no new
+shards, which costs nothing if the guess is wrong. After **ten minutes** its
+shards are moved. That costs reading four shards for each, so a restart or a
+short partition must not cause it:
+
+```go
+{{#include ../capstone/objstore/scrub.go:relocate}}
+```
+
+Moving a shard only changes a line in the manifest. The new holder finds it
+missing at its next scrub and rebuilds it, by the same repair as before. If the
+old holder returns meanwhile, it keeps its copy until it sees that the new
+holder has a good one.
+
+
 
 A write is acknowledged once **five** of the six shards are on disk.
 
 - Right after the acknowledgement, the object survives losing **one** more disk.
 - Once repair has placed the sixth, it survives **two**.
-- Metadata is safe while four of the six nodes keep their Raft logs.
+- Metadata is safe while three of the five nodes keep their Raft logs.
+- A node that stays dead is made up for, if six others are left. The count of
+  disks that may be lost starts again once its shards are rebuilt.
 
 ## What the space buys
 
@@ -135,32 +178,45 @@ go test ./lab -run TestObjectStore
 ```
 
 `erasure` loses every possible set of shards for several shapes of code. The
-[correctness lab](correctness_lab.md) runs six nodes under crashes, partitions
-and lost messages, and also empties disks and flips bits, one disk at a time,
-letting each be repaired before the next. It checks that what clients saw is
-linearizable, that four objects written once survive all of it, and, at the end,
-that two more disks can be emptied and everything still read. Fifty seeds
-damaged disks 208 times.
+[correctness lab](correctness_lab.md) runs eight nodes under crashes,
+partitions and lost messages. It also empties disks, flips bits and kills nodes
+for good, one disk at a time, letting each loss be made up before the next. It
+checks that what clients saw is linearizable, that four objects written once
+survive all of it, and, at the end, that two more disks can be emptied and
+everything still read. In forty seeds, disks were damaged 89 times, 30 of those
+by a node dying, and 367 shards were moved.
 
-Seven bugs were planted, one at a time:
+Eleven bugs were planted, one at a time:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|
 | A rebuilt shard is never written | yes | yes |
 | Damaged files pass the scrub | yes | yes |
 | A scrub removes shards still being written | yes | yes |
+| Shards are moved without checking they can be rebuilt | yes | yes |
 | Acknowledged after three shards | **no** | yes |
 | Shards are not checked against their hashes | **no** | yes |
 | Files listed after the catalog | **no** | yes |
 | An abandoned write can still commit | **no** | yes |
+| A moved shard is removed before its new holder has it | **no** | yes |
+| A node is given up as soon as it is suspected | **no** | yes |
+| New shards go to nodes that seem down | **no** | yes |
 
-The first version of the lab also missed damaged files passing the scrub: its
-damage changed the file's length, which the decoder rejects anyway.
+The first round of tests missed several of these, and each got a test of its
+own. The lab's damage also had to be fixed twice: at first it changed a file's
+length, which the decoder rejects anyway, and later it mostly hit objects that
+were overwritten before anything looked.
 
 ## Limitations
 
-- **Six fixed nodes.** A dead one is replaced by a new one of the same name with
-  an empty shard disk. Nothing moves objects to new nodes.
+- **The five metadata nodes are fixed.** A dead one is replaced by a new one of
+  the same name, and moving its shards elsewhere does not restore the metadata's
+  margin.
+- A new node gets new objects and shards from dead ones. Nothing else moves to
+  it, so disks stay uneven.
+- **Anyone who can reach the nodes can join**, and would be sent shards.
+- Every node hears about every other in every exchange, which does not scale to
+  large clusters.
 - A node that loses its **Raft log** as well cannot safely rejoin. The two are
   kept in separate directories, to go on separate disks.
 - Every request passes through the leader, data included.

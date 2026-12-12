@@ -20,45 +20,84 @@ import (
 var ids = []string{"o1", "o2", "o3", "o4", "o5", "o6"}
 
 type cluster struct {
-	t        *testing.T
-	config   Config
-	nodes    map[string]*Server
-	handlers map[string]*atomic.Pointer[http.Handler]
-	dirs     map[string]string
+	t         *testing.T
+	config    Config
+	nodes     map[string]*Server
+	handlers  map[string]*atomic.Pointer[http.Handler]
+	dirs      map[string]string
+	addresses map[string]string
+	all       []string // ids, and any that joined
+	// Timing of membership; the defaults give nothing up during a test.
+	deadAfter time.Duration
 }
 
 // newCluster runs six nodes with a 4+2 code, five shards needed to write, that
 // scrub only when told to.
 func newCluster(t *testing.T) *cluster {
 	c := &cluster{t: t, config: Config{Nodes: map[string]string{}, Data: 4, Parity: 2, Write: 5},
-		nodes: map[string]*Server{}, handlers: map[string]*atomic.Pointer[http.Handler]{}, dirs: map[string]string{}}
+		nodes: map[string]*Server{}, handlers: map[string]*atomic.Pointer[http.Handler]{}, dirs: map[string]string{},
+		addresses: map[string]string{}, deadAfter: time.Hour}
 	for _, id := range ids {
-		h := &atomic.Pointer[http.Handler]{}
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if handler := h.Load(); handler != nil {
-				(*handler).ServeHTTP(w, r)
-				return
-			}
-			http.Error(w, "down", http.StatusServiceUnavailable)
-		}))
-		t.Cleanup(server.Close)
-		c.handlers[id], c.dirs[id] = h, t.TempDir()
-		c.config.Nodes[id] = strings.TrimPrefix(server.URL, "http://")
+		c.config.Nodes[id] = c.listen(id)
 	}
 	for _, id := range ids {
 		c.start(id)
 	}
 	t.Cleanup(func() {
-		for _, id := range ids {
+		for _, id := range c.all {
 			c.stop(id)
 		}
 	})
 	return c
 }
 
+// listen gives a node an address, which stays while the node comes and goes.
+func (c *cluster) listen(id string) string {
+	h := &atomic.Pointer[http.Handler]{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if handler := h.Load(); handler != nil {
+			(*handler).ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	c.t.Cleanup(server.Close)
+	c.all = append(c.all, id)
+	c.handlers[id], c.dirs[id] = h, c.t.TempDir()
+	c.addresses[id] = strings.TrimPrefix(server.URL, "http://")
+	return c.addresses[id]
+}
+
+// join adds nodes that keep only shards, and waits until all have heard of all.
+func (c *cluster) join(joiners ...string) {
+	c.t.Helper()
+	for _, id := range joiners {
+		c.listen(id)
+		c.start(id)
+	}
+	c.waitFor("everyone to know everyone", func() bool {
+		for _, s := range c.nodes {
+			if len(s.preference("00")) != len(c.all) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func (c *cluster) waitFor(what string, done func() bool) {
+	c.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			c.t.Fatal("still waiting for " + what)
+		}
+	}
+}
+
 func (c *cluster) start(id string) {
 	s, err := Open(id, c.dirs[id], c.config, Options{Options: group.Options{Tick: 10 * time.Millisecond},
-		CallTimeout: time.Second, ScrubEvery: -1})
+		CallTimeout: time.Second, ScrubEvery: -1, Address: c.addresses[id],
+		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: c.deadAfter})
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -130,7 +169,7 @@ func (c *cluster) files(id string) []string {
 }
 
 func (c *cluster) total() (n int) {
-	for _, id := range ids {
+	for _, id := range c.all {
 		n += len(c.files(id))
 	}
 	return n
@@ -141,7 +180,7 @@ func (c *cluster) scrubAll() (sum Scrubbed) {
 	c.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	for _, id := range ids {
+	for _, id := range c.all {
 		if c.nodes[id] == nil {
 			continue
 		}
@@ -149,7 +188,8 @@ func (c *cluster) scrubAll() (sum Scrubbed) {
 		if err != nil {
 			c.t.Fatalf("scrub %s: %v", id, err)
 		}
-		sum.Checked, sum.Repaired, sum.Removed = sum.Checked+got.Checked, sum.Repaired+got.Repaired, sum.Removed+got.Removed
+		sum.Checked, sum.Repaired = sum.Checked+got.Checked, sum.Repaired+got.Repaired
+		sum.Removed, sum.Moved = sum.Removed+got.Removed, sum.Moved+got.Moved
 	}
 	return sum
 }
@@ -267,7 +307,7 @@ func TestAbandonedWrite(t *testing.T) {
 	c.settle(6)
 	var leader *Server
 	for _, s := range c.nodes {
-		if s.host.Leader(metadata) == s.id {
+		if s.leader() == s.id {
 			leader = s
 		}
 	}
@@ -306,7 +346,7 @@ func (c *cluster) leaderAndFollower() (leader, follower string) {
 	c.t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); leader == ""; time.Sleep(10 * time.Millisecond) {
 		for _, id := range ids {
-			if c.nodes[id] != nil && c.nodes[id].host.Leader(metadata) == id {
+			if c.nodes[id] != nil && c.nodes[id].leader() == id {
 				leader = id
 			}
 		}

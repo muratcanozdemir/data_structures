@@ -1,7 +1,9 @@
 // Package objstore is an object store that survives lost disks without keeping
 // whole copies. Each object is cut into shards with a Reed-Solomon code and
 // spread over the nodes; which shards make up which object is replicated with
-// Raft. Every node checks its own shards and rebuilds what is missing.
+// Raft among a few fixed nodes. Any number of others can join, found by gossip.
+// Every node checks its own shards and rebuilds what is missing, and the shards
+// of a node that stays silent are given to another.
 //
 // There is no authentication or TLS: run it only on a trusted network.
 package objstore
@@ -16,17 +18,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
+	mathrand "math/rand/v2"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/erasure"
+	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
-	"github.com/muratcanozdemir/data_structures/capstone/ring"
 )
 
 const (
@@ -38,8 +43,10 @@ const (
 	requestTimeout = 5 * time.Second
 )
 
-// Config is the same for every node. Membership is fixed.
+// Config is the same for every node.
 type Config struct {
+	// Nodes keep the metadata, as well as shards. They are fixed. Other nodes
+	// join by name and address, and keep only shards.
 	Nodes  map[string]string `json:"nodes"`  // node ID -> host:port
 	Data   int               `json:"data"`   // shards that hold the object
 	Parity int               `json:"parity"` // shards that may be lost
@@ -53,7 +60,13 @@ type Options struct {
 	group.Options
 	CallTimeout time.Duration // for one node to answer another
 	ScrubEvery  time.Duration // negative: only when Scrub is called
-	NewVersion  func() string // hexadecimal, never repeating
+	// Address is where others can reach this node. Only a node that is not in
+	// the config needs one.
+	Address      string
+	GossipEvery  time.Duration // negative: only when Gossip is called
+	SuspectAfter time.Duration // of silence, before new shards go elsewhere
+	DeadAfter    time.Duration // of silence, before its shards are moved
+	NewVersion   func() string // hexadecimal, never repeating
 }
 
 // Server is one node.
@@ -62,18 +75,22 @@ type Server struct {
 	config  Config
 	options Options
 	code    *erasure.Code
-	ring    ring.Ring
-	host    *group.Host
+	host    *group.Host // nil unless this node keeps the metadata
+	began   time.Time
 	disk    disk
 	client  *http.Client
 	done    context.Context
 	stop    context.CancelFunc
 	workers sync.WaitGroup
 
-	mu        sync.Mutex // guards closed, so that no work starts during Close
-	closed    bool
-	scrubbing chan struct{}  // holds one token: a scrub at a time
-	stale     map[string]int // how many scrubs a pending version has lasted
+	detector *gossip.Detector
+	turn     atomic.Uint64 // for sending clients on, one node after another
+
+	mu        sync.Mutex        // guards the next two
+	closed    bool              // no work starts during Close
+	addresses map[string]string // of nodes that joined, as heard
+	scrubbing chan struct{}     // holds one token: a scrub at a time
+	stale     map[string]int    // how many scrubs a pending version has lasted
 }
 
 // Open recovers this node's state from dir and starts it.
@@ -82,8 +99,21 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if config.Write < config.Data || config.Write > code.Shards() || code.Shards() > len(config.Nodes) {
-		return nil, errors.New("objstore: need data <= write <= data+parity <= nodes")
+	if config.Write < config.Data || config.Write > code.Shards() || len(config.Nodes) == 0 {
+		return nil, errors.New("objstore: need data <= write <= data+parity, and nodes")
+	}
+	_, member := config.Nodes[id]
+	if !member && options.Address == "" {
+		return nil, errors.New("objstore: a node that is not in the config needs an address")
+	}
+	if options.GossipEvery == 0 {
+		options.GossipEvery = time.Second
+	}
+	if options.SuspectAfter == 0 {
+		options.SuspectAfter = 10 * time.Second
+	}
+	if options.DeadAfter == 0 {
+		options.DeadAfter = 10 * time.Minute
 	}
 	if options.CallTimeout == 0 {
 		options.CallTimeout = 2 * time.Second
@@ -98,24 +128,42 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 			return hex.EncodeToString(b)
 		}
 	}
-	host, err := group.New(id, config.Nodes, options.Options)
-	if err != nil {
-		return nil, err
-	}
-	members := slices.Sorted(maps.Keys(config.Nodes))
-	// Metadata and shards are apart, as they would be on separate disks: a
-	// node that lost its Raft log could not safely come back.
-	if err := host.Add(metadata, members, filepath.Join(dir, "meta"), newMachine()); err != nil {
-		host.Close()
-		return nil, err
-	}
-	s := &Server{id: id, config: config, options: options, code: code, host: host,
-		ring: ring.New(members, virtualNodes), disk: disk{filepath.Join(dir, "shards")},
-		client: &http.Client{Transport: options.Transport}, stale: map[string]int{},
-		scrubbing: make(chan struct{}, 1)}
+	s := &Server{id: id, config: config, options: options, code: code, began: time.Now(),
+		disk: disk{filepath.Join(dir, "shards")}, client: &http.Client{Transport: options.Transport},
+		stale: map[string]int{}, scrubbing: make(chan struct{}, 1), addresses: map[string]string{}}
 	s.done, s.stop = context.WithCancel(context.Background())
+	members := slices.Sorted(maps.Keys(config.Nodes))
+	s.detector = gossip.New(id, slices.DeleteFunc(slices.Clone(members),
+		func(m string) bool { return m == id }), options.SuspectAfter)
+	s.detector.Join = true
+	if options.Seed != 0 {
+		hash := fnv.New64a()
+		hash.Write([]byte(id))
+		s.detector.Rand = mathrand.New(mathrand.NewPCG(options.Seed, hash.Sum64()))
+	}
+	if !member {
+		s.addresses[id] = options.Address
+	} else if s.host, err = openMetadata(id, filepath.Join(dir, "meta"), config, options); err != nil {
+		return nil, err
+	}
 	s.disk.clearTemporaries()
-	host.Start()
+	if s.host != nil {
+		s.host.Start()
+	}
+	if options.GossipEvery > 0 {
+		s.workers.Go(func() {
+			ticker := time.NewTicker(options.GossipEvery)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					s.Gossip(s.done) // another peer next time
+				case <-s.done.Done():
+					return
+				}
+			}
+		})
+	}
 	if options.ScrubEvery > 0 {
 		s.workers.Go(func() {
 			ticker := time.NewTicker(options.ScrubEvery)
@@ -143,6 +191,30 @@ func (s *Server) spawn(work func()) bool {
 	return !s.closed
 }
 
+// openMetadata joins the Raft group. Metadata and shards are kept apart, as
+// they would be on separate disks: a node that lost its Raft log could not
+// safely come back.
+func openMetadata(id, dir string, config Config, options Options) (*group.Host, error) {
+	host, err := group.New(id, config.Nodes, options.Options)
+	if err != nil {
+		return nil, err
+	}
+	if err := host.Add(metadata, slices.Sorted(maps.Keys(config.Nodes)), dir, newMachine()); err != nil {
+		host.Close()
+		return nil, err
+	}
+	return host, nil
+}
+
+// leader is the metadata leader as far as this node knows, if it is in a
+// position to know.
+func (s *Server) leader() string {
+	if s.host == nil {
+		return ""
+	}
+	return s.host.Leader(metadata)
+}
+
 // Close stops the node. Everything acknowledged is already on disk.
 func (s *Server) Close() error {
 	s.mu.Lock()
@@ -150,11 +222,17 @@ func (s *Server) Close() error {
 	s.mu.Unlock()
 	s.stop()
 	s.workers.Wait()
+	if s.host == nil {
+		return nil
+	}
 	return s.host.Close()
 }
 
 // execute runs a metadata command through Raft. Only the leader can.
 func (s *Server) execute(ctx context.Context, c command) (result, error) {
+	if s.host == nil {
+		return result{}, group.ErrNotLeader
+	}
 	var encoded bytes.Buffer
 	if err := gob.NewEncoder(&encoded).Encode(c); err != nil {
 		return result{}, err
@@ -177,7 +255,12 @@ func (s *Server) put(ctx context.Context, name string, data []byte) error {
 	}
 	shards := s.code.Encode(data)
 	manifest := Manifest{Name: name, Version: version, Size: len(data), Hash: sha256.Sum256(data),
-		Nodes: s.ring.Successors(version)[:s.code.Shards()]}
+		Nodes: s.preference(version)}
+	if len(manifest.Nodes) < len(shards) {
+		s.execute(ctx, command{Op: opAbort, Version: version})
+		return fmt.Errorf("%w: %d nodes are known, %d needed", errNothingHappened, len(manifest.Nodes), len(shards))
+	}
+	manifest.Nodes = manifest.Nodes[:len(shards)]
 	stored := make(chan error, len(shards))
 	for i, shard := range shards {
 		manifest.Shards = append(manifest.Shards, sha256.Sum256(shard))
@@ -334,7 +417,7 @@ func (s *Server) call(ctx context.Context, node, path string, in, out any) error
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+s.config.Nodes[node]+path, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+s.address(node)+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -355,7 +438,10 @@ func (s *Server) call(ctx context.Context, node, path string, in, out any) error
 // Handler serves clients under /objects/, and other nodes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
+	if s.host != nil {
+		mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
+	}
+	mux.HandleFunc("POST /shard/gossip", s.serveGossip)
 	mux.HandleFunc("POST /shard/put", func(w http.ResponseWriter, r *http.Request) {
 		var in stored
 		if !read(w, r, &in) || !in.valid() {
@@ -402,7 +488,12 @@ func (s *Server) onLeader(serve func(context.Context, http.ResponseWriter, *http
 			http.Error(w, "bad object name", http.StatusBadRequest)
 			return
 		}
-		switch leader := s.host.Leader(metadata); leader {
+		leader := s.leader()
+		if s.host == nil { // one of those that does know will send it on
+			members := slices.Sorted(maps.Keys(s.config.Nodes))
+			leader = members[s.turn.Add(1)%uint64(len(members))]
+		}
+		switch leader {
 		case s.id:
 			ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 			defer cancel()

@@ -5,13 +5,16 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // Scrubbed says what a scrub did.
 type Scrubbed struct {
 	Checked  int // shards this node should hold
 	Repaired int // of which were rebuilt
-	Removed  int // files that belong to nothing
+	Removed  int // files that belong to nothing, or to another node now
+	Moved    int // shards taken from dead nodes, by the leader
 }
 
 // catalog asks the leader what should exist. It goes through Raft, so the
@@ -19,17 +22,24 @@ type Scrubbed struct {
 func (s *Server) catalog(ctx context.Context) (Catalog, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	switch leader := s.host.Leader(metadata); leader {
-	case s.id:
+	ask := slices.Sorted(maps.Keys(s.config.Nodes))
+	if leader := s.leader(); leader == s.id {
 		out, err := s.execute(ctx, command{Op: opList})
 		return out.Catalog, err
-	case "":
-		return Catalog{}, errors.New("no leader yet")
-	default:
-		var out Catalog
-		err := s.call(ctx, leader, "/shard/catalog", struct{}{}, &out)
-		return out, err
+	} else if leader != "" {
+		ask = []string{leader}
 	}
+	// A node that only keeps shards asks until it finds the one that knows.
+	err := errors.New("no leader yet")
+	for _, node := range ask {
+		if node != s.id {
+			var out Catalog
+			if err = s.call(ctx, node, "/shard/catalog", struct{}{}, &out); err == nil {
+				return out, nil
+			}
+		}
+	}
+	return Catalog{}, err
 }
 
 // ANCHOR: scrub
@@ -55,19 +65,23 @@ func (s *Server) Scrub(ctx context.Context) (Scrubbed, error) {
 	if err != nil {
 		return out, err
 	}
-	wanted := map[string]bool{}
-	for version := range catalog.Pending {
-		wanted[version] = true
-	}
+	live := map[string]Manifest{}
 	for _, m := range catalog.Objects {
-		wanted[m.Version] = true
+		live[m.Version] = m
 	}
 	var failed []error
 	for _, id := range files {
-		if !wanted[id.Version] {
-			failed = append(failed, s.disk.remove(id))
-			out.Removed++
+		m, isLive := live[id.Version]
+		if _, pending := catalog.Pending[id.Version]; pending {
+			continue
 		}
+		// A shard that has been given to another node stays until that node
+		// is seen to have it.
+		if isLive && id.Index < len(m.Nodes) && (m.Nodes[id.Index] == s.id || !s.holds(ctx, m, id)) {
+			continue
+		}
+		failed = append(failed, s.disk.remove(id))
+		out.Removed++
 	}
 	for _, m := range catalog.Objects {
 		for i, node := range m.Nodes {
@@ -87,8 +101,62 @@ func (s *Server) Scrub(ctx context.Context) (Scrubbed, error) {
 		}
 	}
 	s.abandon(ctx, catalog.Pending)
+	if s.leader() == s.id {
+		moved, err := s.relocate(ctx, catalog.Objects)
+		out.Moved, failed = moved, append(failed, err)
+	}
 	return out, errors.Join(failed...)
 }
+
+// holds reports whether the node a shard belongs to has a good copy of it.
+func (s *Server) holds(ctx context.Context, m Manifest, id shardID) bool {
+	data, err := s.fetch(ctx, m.Nodes[id.Index], id)
+	return err == nil && sha256.Sum256(data) == m.Shards[id.Index]
+}
+
+// ANCHOR_END: scrub
+
+// ANCHOR: relocate
+
+// relocate gives each shard of a dead node to a live one, which rebuilds it at
+// its next scrub. Only the list changes here.
+//
+// A shard is moved only after enough of the others have been read to rebuild
+// it. That matters when many nodes look dead at once: moving their shards to
+// nodes that could not rebuild them would forget where the only copies are.
+func (s *Server) relocate(ctx context.Context, objects []Manifest) (moved int, err error) {
+	var failed []error
+	for _, m := range objects {
+		i := slices.IndexFunc(m.Nodes, s.dead)
+		if i < 0 {
+			continue
+		}
+		order := s.preference(m.Version)
+		to := slices.IndexFunc(order, func(node string) bool {
+			return s.alive(node) && !slices.Contains(m.Nodes, node)
+		})
+		if to < 0 {
+			continue // nowhere to put it
+		}
+		if _, err := s.gather(ctx, m, i); err != nil {
+			failed = append(failed, fmt.Errorf("%q cannot be moved: %w", m.Name, err))
+			continue
+		}
+		ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+		out, err := s.execute(ctx, command{Op: opMove, Name: m.Name, Version: m.Version,
+			Index: i, From: m.Nodes[i], To: order[to]})
+		cancel()
+		if err != nil {
+			return moved, errors.Join(append(failed, err)...)
+		}
+		if out.OK {
+			moved++
+		}
+	}
+	return moved, errors.Join(failed...)
+}
+
+// ANCHOR_END: relocate
 
 // rebuild reads enough of the other shards to work one out again.
 func (s *Server) rebuild(ctx context.Context, m Manifest, id shardID) error {
@@ -109,7 +177,7 @@ func (s *Server) rebuild(ctx context.Context, m Manifest, id shardID) error {
 // coordinators are taken to have died. Only the leader does, and if it is wrong
 // the write fails cleanly.
 func (s *Server) abandon(ctx context.Context, pending map[string]string) {
-	if s.host.Leader(metadata) != s.id {
+	if s.leader() != s.id {
 		clear(s.stale)
 		return
 	}
@@ -123,5 +191,3 @@ func (s *Server) abandon(ctx context.Context, pending map[string]string) {
 	}
 	s.stale = seen
 }
-
-// ANCHOR_END: scrub

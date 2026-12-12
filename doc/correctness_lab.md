@@ -99,7 +99,7 @@ checks that [HotStuff](byzantine.md#the-same-attack) withstands one.
 ## Disks that fail
 
 The [object store](object_store.md#testing) is tested with one more kind of
-fault: its disks are emptied and their files damaged.
+fault: its disks are emptied, their files damaged, and nodes die for good.
 
 ## Limitations
 

@@ -128,7 +128,8 @@ func encode(value any) ([]byte, error) {
 func decode(data []byte, value any) error { return gob.NewDecoder(bytes.NewReader(data)).Decode(value) }
 
 // Build indexes the crawled pages in from, replacing the index in into at once.
-func Build(from, into *lsm.DB) error {
+// Without a model, which may be nil, the index cannot be searched by meaning.
+func Build(from, into *lsm.DB, model Embedder) error {
 	stored, err := from.Dump()
 	if err != nil {
 		return err
@@ -222,6 +223,11 @@ func Build(from, into *lsm.DB) error {
 	}
 	if data[metaKey], err = encode(meta); err != nil {
 		return err
+	}
+	if model != nil {
+		if err := embedDocuments(data, documents, into, model); err != nil {
+			return err
+		}
 	}
 	return into.Replace(data)
 }

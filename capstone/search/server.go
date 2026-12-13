@@ -3,6 +3,7 @@ package search
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -46,7 +47,19 @@ func (ix *Index) Handler() http.Handler {
 		if !ok {
 			return
 		}
-		hits, total, err := ix.Search(q, results)
+		var hits []Hit
+		var total int
+		var err error
+		if r.URL.Query().Get("mode") == "meaning" {
+			hits, err = ix.Nearest(q, results)
+			total = len(hits)
+		} else {
+			hits, total, err = ix.Search(q, results)
+		}
+		if errors.Is(err, ErrNoModel) {
+			http.Error(w, err.Error(), http.StatusNotImplemented)
+			return
+		}
 		if err != nil {
 			http.Error(w, "search failed", http.StatusInternalServerError)
 			return
@@ -61,6 +74,22 @@ func (ix *Index) Handler() http.Handler {
 		}
 		reply(w, map[string]any{"total": total, "hits": hits})
 	})
+	mux.HandleFunc("GET /api/similar", func(w http.ResponseWriter, r *http.Request) {
+		hits, ok, err := ix.Similar(r.URL.Query().Get("url"), results)
+		switch {
+		case errors.Is(err, ErrNoModel):
+			http.Error(w, err.Error(), http.StatusNotImplemented)
+		case err != nil:
+			http.Error(w, "search failed", http.StatusInternalServerError)
+		case !ok:
+			http.Error(w, "no such page", http.StatusNotFound)
+		default:
+			if hits == nil {
+				hits = []Hit{}
+			}
+			reply(w, map[string]any{"total": len(hits), "hits": hits})
+		}
+	})
 	mux.HandleFunc("GET /api/suggest", func(w http.ResponseWriter, r *http.Request) {
 		q, ok := query(w, r)
 		if !ok {
@@ -73,7 +102,7 @@ func (ix *Index) Handler() http.Handler {
 		distinct := queries.Count()
 		mu.Unlock()
 		reply(w, map[string]any{"documents": ix.meta.Documents, "terms": len(ix.terms),
-			"links": ix.meta.Links, "distinctQueries": distinct})
+			"links": ix.meta.Links, "distinctQueries": distinct, "meaning": ix.model != nil})
 	})
 	return mux
 }

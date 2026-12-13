@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/muratcanozdemir/data_structures/capstone/heap"
+	"github.com/muratcanozdemir/data_structures/capstone/hnsw"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 	"github.com/muratcanozdemir/data_structures/capstone/trie"
 )
@@ -31,11 +32,18 @@ type Index struct {
 	docs  []docInfo
 	terms []string
 	words *trie.Trie // term -> its place in terms
+
+	model   Embedder    // nil if searching is by keyword only
+	vectors *hnsw.Index // of stretches of documents
+	stretch []int       // vector ID -> document
+	whole   [][]float32 // document -> the sum of its vectors
+	byURL   map[string]int
 }
 
-// Open loads document details and the vocabulary; postings stay in db.
-func Open(db *lsm.DB) (*Index, error) {
-	ix := &Index{db: db, words: &trie.Trie{}}
+// Open loads document details, the vocabulary and, given a model, the vectors
+// Build made with it; postings and text stay in db.
+func Open(db *lsm.DB, model Embedder) (*Index, error) {
+	ix := &Index{db: db, words: &trie.Trie{}, model: model}
 	if err := ix.load(metaKey, &ix.meta); err != nil {
 		return nil, err
 	}
@@ -49,7 +57,18 @@ func Open(db *lsm.DB) (*Index, error) {
 	for i, term := range ix.terms {
 		ix.words.Insert(term, i)
 	}
-	return ix, nil
+	if model == nil {
+		return ix, nil
+	}
+	texts := make([]string, len(ix.docs))
+	for i := range texts {
+		text, ok, err := db.Get(textKey + strconv.Itoa(i))
+		if err != nil || !ok {
+			return nil, errors.Join(err, errors.New("document text is missing"))
+		}
+		texts[i] = string(text)
+	}
+	return ix, ix.addVectors(texts)
 }
 
 func (ix *Index) load(key string, value any) error {
@@ -186,15 +205,23 @@ next:
 		hits[i], _ = best.Pop()
 	}
 	for i := range hits {
-		info := ix.docs[hits[i].doc]
-		text, ok, err := ix.db.Get(textKey + strconv.Itoa(hits[i].doc))
-		if err != nil || !ok {
-			return nil, 0, errors.Join(err, errors.New("document text is missing"))
+		if err := ix.fill(&hits[i], terms); err != nil {
+			return nil, 0, err
 		}
-		hits[i].URL, hits[i].Title, hits[i].Rank = info.URL, info.Title, info.Rank*n
-		hits[i].Snippet = snippet(string(text), terms)
 	}
 	return hits, total, nil
+}
+
+// fill adds to a hit what is shown of its document.
+func (ix *Index) fill(hit *Hit, terms []string) error {
+	info := ix.docs[hit.doc]
+	text, ok, err := ix.db.Get(textKey + strconv.Itoa(hit.doc))
+	if err != nil || !ok {
+		return errors.Join(err, errors.New("document text is missing"))
+	}
+	hit.URL, hit.Title, hit.Rank = info.URL, info.Title, info.Rank*float64(ix.meta.Documents)
+	hit.Snippet = snippet(string(text), terms)
+	return nil
 }
 
 // snippet picks the window of words holding the most different query terms.

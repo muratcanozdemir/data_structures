@@ -1,7 +1,7 @@
 # Capstone: search engine
 
 A crawler fetches pages, an indexer records which words each one holds and who
-links to it, and a web page answers queries.
+links to it, and a web page answers queries, by keyword or by meaning.
 
 ## Architecture
 
@@ -17,6 +17,8 @@ links to it, and a web page answers queries.
 | `sketch` | counts distinct addresses and queries in 4 KiB each | [HyperLogLog](hyperloglog.md) |
 | `lsm` | crawled pages and posting lists on disk | [LSM tree](lsm_tree.md) |
 | `trie` | completes the word being typed | [Trie](trie.md) |
+| `minilm` | turns text into a vector that stands for its meaning | [below](#searching-by-meaning) |
+| `hnsw` | finds the pages whose vectors are nearest | [below](#searching-by-meaning) |
 
 ## Run it
 
@@ -72,6 +74,118 @@ popularity adds a little.
 {{#include ../capstone/search/query.go:score}}
 ```
 
+## Searching by meaning
+
+A keyword search needs every word, so `car` never finds a page about an
+automobile, and it cannot say which pages are like this one. For both, each
+stretch of a page is also turned into a vector of 384 numbers by a small
+language model, [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2).
+Texts that mean alike get vectors pointing alike. The model was trained by
+others; what is written here runs it, with no library.
+
+```sh
+minilm/fetch.sh        # once: about 90 MB, at a pinned revision, checked
+go run ./cmd/search    # then tick "search by meaning"
+```
+
+Without the model the engine runs as before, by keyword only.
+
+### From text to a vector
+
+The text is cut into the pieces the model knows, an unknown word becoming
+several parts of words:
+
+```go
+{{#include ../capstone/minilm/tokenizer.go:wordpiece}}
+```
+
+Each piece starts as a fixed vector for itself and its place. Six times over,
+every piece then looks at every other and takes on some of what it finds there:
+
+```go
+{{#include ../capstone/minilm/encode.go:attention}}
+```
+
+```go
+{{#include ../capstone/minilm/encode.go:encode}}
+```
+
+The model reads at most 256 pieces at once, so a longer page is read in
+stretches, each with the title in front, and the graph holds them all:
+
+```go
+{{#include ../capstone/search/vectors.go:graph}}
+```
+
+A test compares the token numbers and vectors with those of the official
+implementation.
+
+### Is it worth having?
+
+One run of 50 queries over 237 crawled pages of the author's own sites, each
+query saying what a page is about in other words than the page uses:
+
+| | right page first | in the first five |
+|---|---|---|
+| keyword search, all words | 0 | 0 |
+| BM25 accepting any of the words | 14 | 30 |
+| hashed word counts as vectors | 3 | 9 |
+| the model | 31 | 45 |
+
+The queries were written to avoid the pages' words, which is where meaning
+helps most, so this says nothing about queries that use them: keyword search
+remains the default.
+
+### Finding the nearest without looking at all of them
+
+Comparing a query with every vector takes time in proportion to their number.
+HNSW keeps a graph instead, each vector linked to some near ones. A search
+starts somewhere and keeps moving to whatever is closest to the query:
+
+```go
+{{#include ../capstone/hnsw/hnsw.go:layer}}
+```
+
+On one layer that would take many short steps to cross the set, so there are
+several. Each holds about a sixteenth of the vectors of the layer below, and a
+search runs down from the top, where steps are long, like a
+[skip list](skip_list.md). A new vector is linked in by searching for it:
+
+```go
+{{#include ../capstone/hnsw/hnsw.go:add}}
+```
+
+Which neighbours to link matters. Taking only the closest would leave a tight
+cluster linked to itself alone, with no way in:
+
+```go
+{{#include ../capstone/hnsw/hnsw.go:choose}}
+```
+
+Equal vectors need separate care: they would fill each other's lists and cut
+the graph into pieces, so the graph holds only one of each.
+
+### What it costs in missed results
+
+`go run ./cmd/hnsw` asks for the ten nearest of 20,000 vectors of 64 numbers,
+and checks the answers against comparing with all of them. `ef` is how many
+candidates a search keeps. One run on an 18-thread machine, one search at a
+time:
+
+| | clustered: found | speed-up | uniform: found | speed-up |
+|---|---|---|---|---|
+| every vector | 100% | 1x | 100% | 1x |
+| ef 10 | 95.5% | 27x | 26.2% | 18x |
+| ef 40 | 100% | 14x | 61.3% | 6.9x |
+| ef 160 | 100% | 5.0x | 93.1% | 2.1x |
+| ef 640 | 100% | 1.1x | 99.9% | 0.6x |
+
+Clustered vectors gather around a hundred centres, as documents gather around
+topics, and the index does well. Uniform ones point every way alike: nothing
+is much nearer than anything else, the graph has little to follow, and finding
+nearly everything costs more than looking at all of it. The times depend on the
+machine; the shares found do not.
+
 ## Limitations
 
 - Every crawl starts over, and the index is rebuilt in memory, which suits
@@ -79,6 +193,15 @@ popularity adds a little.
 - A Bloom filter can mistake a new address for a seen one, so about one page in
   a thousand may be skipped on a large crawl.
 - No stemming: `lock` does not find `locks`.
+- The model reads English. It runs on the CPU at about a second and a half for
+  each stretch of text on one core, so the first indexing of a few hundred
+  pages takes minutes. Unchanged pages are not read again.
+- Accents are removed only from letters that have them built in, and no other
+  Unicode normalisation is done.
+- The graph is built in memory each time the index is opened, and no vector can
+  be removed; a new crawl builds it again.
+- The measurements above are of made-up vectors, not of crawled pages, and a
+  few thousand pages are few enough to compare with all of them.
 - No JavaScript is run, and the HTML scanner is not a full HTML5 parser.
 - Pages over 1 MiB are cut short.
 

@@ -44,8 +44,9 @@ go run ./cmd/objstore -id o9 -listen 127.0.0.1:8909
 ```
 
 Ten minutes after it stops (`-dead-after`, given to the eight), its shards are
-rebuilt elsewhere. While it runs, it can also
-[take over the metadata](#replacing-a-metadata-node) from one of the first five.
+rebuilt elsewhere. Another can
+[take over the metadata](#replacing-a-metadata-node) from one of the first five,
+by hand or, half an hour after one stops, by itself.
 
 ## Any four of six
 
@@ -151,7 +152,7 @@ object with five shards on disk could not be read.
 
 Who keeps the metadata can change while the store serves, one node at a time, as
 in the [key-value store](capstone.md#changing-members). To put `o9` in the place
-of `o1`:
+of `o1` by hand:
 
 ```sh
 curl -L -X POST localhost:8902/metadata/add/o9       # as a learner
@@ -167,6 +168,25 @@ curl -L localhost:8902/metadata                      # who keeps it now
 Every node has a replica of the metadata, empty and silent until it is added, so
 any node can take over. A replacement needs a name that was never used: a node
 that comes back with an empty disk under an old one has forgotten how it voted.
+
+The leader does the same by itself when a voter has been silent for half an hour
+(`-replace-after`, `0` for never). This is longer than for shards, since a wrong
+guess costs more than traffic: the node has to be put back by hand. Each scrub
+takes one step:
+
+```go
+{{#include ../capstone/objstore/replace.go:next}}
+```
+
+```go
+{{#include ../capstone/objstore/replace.go:replace}}
+```
+
+A wrong guess is safe, because a change commits only through a majority, and Raft
+allows one at a time. The number of voters never falls below what it was, and
+without a live spare nothing happens. If the silent node returns after the spare
+was added but before it was removed, it stays, and there is one voter more than
+before.
 
 The config still lists the first five, which may be gone. So each node writes
 down the addresses it has heard, and who kept the metadata at its last scrub:
@@ -223,14 +243,15 @@ go test ./lab -run TestObjectStore
 [correctness lab](correctness_lab.md) runs eight nodes under crashes,
 partitions and lost messages. It also empties disks, flips bits and kills nodes
 for good, one disk at a time, letting each loss be made up before the next. All
-the while it replaces the nodes that keep the metadata, dead or alive. It checks
+the while it swaps the nodes that keep the metadata, and leaves the dead ones for
+the leader to replace. It checks
 that what clients saw is linearizable, that four objects written once survive all
 of it, and, at the end, that two more disks can be emptied and everything still
-read. In forty seeds, disks were damaged 95 times, 39 of those by a node dying,
-365 shards were moved, and 22 dead metadata nodes were replaced.
+read. In forty seeds, disks were damaged 109 times, 39 of those by a node dying,
+333 shards were moved, and the leader replaced 13 dead metadata nodes.
 
-Nineteen bugs were planted, one at a time, and the lab run on forty seeds with
-each. Eleven are in storing and repair:
+Twenty-four bugs were planted, one at a time, and the lab run on forty seeds
+with each. Eleven are in storing and repair:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|
@@ -246,7 +267,7 @@ each. Eleven are in storing and repair:
 | A node is given up as soon as it is suspected | **no** | yes |
 | New shards go to nodes that seem down | **no** | yes |
 
-The other eight are in replacing metadata nodes:
+Eight are in replacing metadata nodes:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|
@@ -259,10 +280,20 @@ The other eight are in replacing metadata nodes:
 | A node removed untold goes by its own Raft log | **no** | yes |
 | Seeds in the config are ignored | **no** | yes |
 
-The lab notices the first of these only because nothing gets replaced: no client
-sees a wrong answer. Some show late: shards removed while still being written
-first at seed 17, the early acknowledgement at 26, and the third one here at 40.
-The four seeds that `go test` runs by default miss all three.
+And five are in the leader replacing them by itself:
+
+| Planted bug | Caught by the lab | Caught by a direct test |
+|---|---|---|
+| The silent voter is removed before a spare is in | **no** | yes |
+| A node is replaced as soon as it is suspected | **no** | yes |
+| A node named in the config is picked as a spare | **no** | yes |
+| A spare that is down is added | **no** | yes |
+| A dead learner is never removed | **no** | yes |
+
+The lab notices that Raft cannot find a node only because nothing gets replaced:
+no client sees a wrong answer. Some bugs show late: shards removed while still
+being written first at seed 24, and the early acknowledgement at 31. The four
+seeds that `go test` runs by default miss both.
 
 The first round of tests missed several of the eleven, and each got a test of its
 own. The lab's damage also had to be fixed twice: at first it changed a file's
@@ -273,9 +304,9 @@ for a shard, so forgetting where one was does less harm.
 
 ## Limitations
 
-- **Replacing a metadata node is done by hand.** A dead node's shards are moved
-  by themselves, but its vote is not, and nothing stops an operator removing
-  voters until only one is left.
+- A silent voter is replaced only by a running node that the config does not
+  name, so five nodes on their own keep their five votes.
+- Nothing stops an operator removing voters until only one is left.
 - A new node gets new objects and shards from dead ones. Nothing else moves to
   it, so disks stay uneven.
 - **Anyone who can reach the nodes can join**, and would be sent shards.

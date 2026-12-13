@@ -93,14 +93,18 @@ func (s *Server) address(id string) string {
 // alive is a guess that a node is running now.
 func (s *Server) alive(id string) bool { return s.detector.Alive(id) }
 
-// dead reports whether a node has been silent long enough to give up on. One
-// never heard of counts from when this node started.
-func (s *Server) dead(id string) bool {
+// dead reports whether a node has been silent long enough to give up on its
+// shards.
+func (s *Server) dead(id string) bool { return s.silentFor(id, s.options.DeadAfter) }
+
+// silentFor reports whether there has been no news of a node for longer than
+// that. One never heard of counts from when this node started.
+func (s *Server) silentFor(id string, limit time.Duration) bool {
 	silent, known := s.detector.Silent(id)
 	if !known {
 		silent = time.Since(s.began)
 	}
-	return id != s.id && silent > s.options.DeadAfter
+	return id != s.id && silent > limit
 }
 
 // upFirst sorts the nodes that seem to be down after the others.

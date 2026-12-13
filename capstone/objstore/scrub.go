@@ -15,6 +15,7 @@ type Scrubbed struct {
 	Repaired int // of which were rebuilt
 	Removed  int // files that belong to nothing, or to another node now
 	Moved    int // shards taken from dead nodes, by the leader
+	Changed  int // changes, by the leader, to who keeps the metadata
 }
 
 // catalog asks the leader what should exist. It goes through Raft, so the
@@ -130,6 +131,8 @@ func (s *Server) Scrub(ctx context.Context) (Scrubbed, error) {
 	if s.leader() == s.id {
 		moved, err := s.relocate(ctx, catalog.Objects)
 		out.Moved, failed = moved, append(failed, err)
+		changed, err := s.replaceVoters(ctx)
+		out.Changed, failed = changed, append(failed, err)
 	}
 	return out, errors.Join(failed...)
 }

@@ -71,6 +71,9 @@ type Options struct {
 	GossipEvery  time.Duration // negative: only when Gossip is called
 	SuspectAfter time.Duration // of silence, before new shards go elsewhere
 	DeadAfter    time.Duration // of silence, before its shards are moved
+	// ReplaceAfter is the silence before a node that keeps the metadata is
+	// replaced. Negative: only by hand.
+	ReplaceAfter time.Duration
 	NewVersion   func() string // hexadecimal, never repeating
 }
 
@@ -123,6 +126,9 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	}
 	if options.DeadAfter == 0 {
 		options.DeadAfter = 10 * time.Minute
+	}
+	if options.ReplaceAfter == 0 {
+		options.ReplaceAfter = 30 * time.Minute
 	}
 	if options.CallTimeout == 0 {
 		options.CallTimeout = 2 * time.Second

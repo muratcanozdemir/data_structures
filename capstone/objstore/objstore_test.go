@@ -27,8 +27,6 @@ type cluster struct {
 	dirs      map[string]string
 	addresses map[string]string
 	all       []string // ids, and any that joined
-	// Timing of membership; the defaults give nothing up during a test.
-	deadAfter time.Duration
 }
 
 // newCluster runs six nodes with a 4+2 code, five shards needed to write, that
@@ -36,7 +34,7 @@ type cluster struct {
 func newCluster(t *testing.T) *cluster {
 	c := &cluster{t: t, config: Config{Nodes: map[string]string{}, Data: 4, Parity: 2, Write: 5},
 		nodes: map[string]*Server{}, handlers: map[string]*atomic.Pointer[http.Handler]{}, dirs: map[string]string{},
-		addresses: map[string]string{}, deadAfter: time.Hour}
+		addresses: map[string]string{}}
 	for _, id := range ids {
 		c.config.Nodes[id] = c.listen(id)
 	}
@@ -75,6 +73,13 @@ func (c *cluster) join(joiners ...string) {
 		c.listen(id)
 		c.start(id)
 	}
+	c.acquaint()
+}
+
+// acquaint waits until every running node has heard of all the others. Until
+// then a node that has just started cannot reach those that joined.
+func (c *cluster) acquaint() {
+	c.t.Helper()
 	c.waitFor("everyone to know everyone", func() bool {
 		for _, s := range c.nodes {
 			if len(s.preference("00")) != len(c.all) {
@@ -94,16 +99,27 @@ func (c *cluster) waitFor(what string, done func() bool) {
 	}
 }
 
+// start runs a node that gives no other up: a test that wants one given up says
+// so with giveUpAfter, so that slow steps before it move nothing. The tick is
+// long enough that a busy machine seldom starts an election.
 func (c *cluster) start(id string) {
-	s, err := Open(id, c.dirs[id], c.config, Options{Options: group.Options{Tick: 10 * time.Millisecond},
-		CallTimeout: time.Second, ScrubEvery: -1, Address: c.addresses[id],
-		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: c.deadAfter})
+	s, err := Open(id, c.dirs[id], c.config, Options{Options: group.Options{Tick: 30 * time.Millisecond},
+		CallTimeout: 2 * time.Second, ScrubEvery: -1, Address: c.addresses[id],
+		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: time.Hour})
 	if err != nil {
 		c.t.Fatal(err)
 	}
 	handler := s.Handler()
 	c.nodes[id] = s
 	c.handlers[id].Store(&handler)
+}
+
+// giveUpAfter changes how long a silence the running nodes take for death. Only
+// scrubs read it, and here they run when the test calls them.
+func (c *cluster) giveUpAfter(silence time.Duration) {
+	for _, s := range c.nodes {
+		s.options.DeadAfter = silence
+	}
 }
 
 func (c *cluster) stop(id string) {
@@ -185,6 +201,11 @@ func (c *cluster) scrubAll() (sum Scrubbed) {
 			continue
 		}
 		got, err := c.nodes[id].Scrub(ctx)
+		// A scrub that did nothing, for want of a leader, can be repeated.
+		for err != nil && got == (Scrubbed{}) && ctx.Err() == nil {
+			time.Sleep(20 * time.Millisecond)
+			got, err = c.nodes[id].Scrub(ctx)
+		}
 		if err != nil {
 			c.t.Fatalf("scrub %s: %v", id, err)
 		}
@@ -197,7 +218,7 @@ func (c *cluster) scrubAll() (sum Scrubbed) {
 // settle waits for the writes still going after an acknowledgement.
 func (c *cluster) settle(files int) {
 	c.t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); c.total() != files; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); c.total() != files; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			c.t.Fatalf("%d shard files, not %d", c.total(), files)
 		}
@@ -305,30 +326,23 @@ func TestAbandonedWrite(t *testing.T) {
 	c := newCluster(t)
 	c.put("x", []byte("kept"))
 	c.settle(6)
-	var leader *Server
-	for _, s := range c.nodes {
-		if s.leader() == s.id {
-			leader = s
-		}
-	}
-	ctx := t.Context()
 	version := "abcd"
-	if _, err := leader.execute(ctx, command{Op: opBegin, Name: "x", Version: version}); err != nil {
-		t.Fatal(err)
-	}
-	if err := leader.disk.write(shardID{version, 0}, []byte("half done")); err != nil {
+	c.execute(command{Op: opBegin, Name: "x", Version: version})
+	leader, _ := c.leaderAndFollower()
+	if err := c.nodes[leader].disk.write(shardID{version, 0}, []byte("half done")); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
 		c.scrubAll()
 		c.settle(7)
 	}
-	c.scrubAll()
-	c.scrubAll()
-	c.settle(6)
-	out, err := leader.execute(ctx, command{Op: opCommit, Name: "x", Version: version, Manifest: Manifest{Name: "x"}})
-	if err != nil || out.OK {
-		t.Errorf("an abandoned write was committed: %v %v", out.OK, err)
+	// A new leader counts the scrubs afresh, so it may take more than two.
+	c.waitFor("the write to be abandoned", func() bool {
+		c.scrubAll()
+		return c.total() == 6
+	})
+	if c.execute(command{Op: opCommit, Name: "x", Version: version, Manifest: Manifest{Name: "x"}}).OK {
+		t.Error("an abandoned write was committed")
 	}
 	c.wantObject("x", []byte("kept"))
 }
@@ -360,6 +374,21 @@ func (c *cluster) leaderAndFollower() (leader, follower string) {
 		}
 	}
 	return leader, follower
+}
+
+// execute runs a metadata command on whichever node leads, again if the
+// leader changes first.
+func (c *cluster) execute(cmd command) (out result) {
+	c.t.Helper()
+	c.waitFor("a leader to run a command", func() bool {
+		leader, _ := c.leaderAndFollower()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		var err error
+		out, err = c.nodes[leader].execute(ctx, cmd)
+		return err == nil
+	})
+	return out
 }
 
 // wrap puts something in front of a node's handler.

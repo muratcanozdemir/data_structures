@@ -13,12 +13,7 @@ import (
 // manifests is what the leader says exists.
 func (c *cluster) manifests() []Manifest {
 	c.t.Helper()
-	leader, _ := c.leaderAndFollower()
-	out, err := c.nodes[leader].execute(context.Background(), command{Op: opList})
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	return out.Catalog.Objects
+	return c.execute(command{Op: opList}).Catalog.Objects
 }
 
 func (c *cluster) wipe(id string) {
@@ -45,6 +40,8 @@ func (c *cluster) storing(n int) map[string][]byte {
 func (c *cluster) move(dead string) {
 	c.t.Helper()
 	c.stop(dead)
+	c.giveUpAfter(2 * time.Second)
+	defer c.giveUpAfter(time.Hour)
 	c.waitFor("the dead node's shards to move", func() bool {
 		leader, _ := c.leaderAndFollower()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -64,11 +61,15 @@ func TestJoinedNodesTakeShards(t *testing.T) {
 		}
 	}
 	// A node that keeps only shards sends clients to one that knows.
-	response, err := http.Get("http://" + c.addresses["g1"] + "/objects/oa")
-	if err != nil {
-		t.Fatal(err)
-	}
-	response.Body.Close()
+	var response *http.Response
+	c.waitFor("a leader to send the client to", func() bool {
+		var err error
+		if response, err = http.Get("http://" + c.addresses["g1"] + "/objects/oa"); err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode != http.StatusServiceUnavailable
+	})
 	if response.StatusCode != http.StatusOK {
 		t.Errorf("asking a joined node: %s", response.Status)
 	}
@@ -85,11 +86,6 @@ func TestJoinedNodesTakeShards(t *testing.T) {
 
 func TestShardsOfADeadNodeMove(t *testing.T) {
 	c := newCluster(t)
-	c.deadAfter = 2 * time.Second
-	for _, id := range ids { // to take the shorter time
-		c.stop(id)
-		c.start(id)
-	}
 	c.join("g1", "g2")
 	objects := c.storing(8)
 	lost := len(c.files("g1"))
@@ -127,16 +123,12 @@ func TestShardsOfADeadNodeMove(t *testing.T) {
 // A node that comes back keeps its shard until the one it was given to has it.
 func TestReturningNode(t *testing.T) {
 	c := newCluster(t)
-	c.deadAfter = 2 * time.Second
-	for _, id := range ids {
-		c.stop(id)
-		c.start(id)
-	}
 	c.join("g1", "g2")
 	c.storing(8)
 	held := len(c.files("g1"))
 	c.move("g1") // only the leader has scrubbed: the new holders may have nothing
 	c.start("g1")
+	c.acquaint()
 	ctx := t.Context()
 	// Its shards whose new holders lack them must stay.
 	missing := 0
@@ -169,11 +161,6 @@ func TestReturningNode(t *testing.T) {
 // of where the remaining ones are.
 func TestNoMoveWithoutEnoughShards(t *testing.T) {
 	c := newCluster(t)
-	c.deadAfter = time.Second
-	for _, id := range ids {
-		c.stop(id)
-		c.start(id)
-	}
 	c.join("g1", "g2")
 	c.storing(1)
 	m := c.manifests()[0]
@@ -183,7 +170,9 @@ func TestNoMoveWithoutEnoughShards(t *testing.T) {
 	c.stop(others[0])
 	c.wipe(others[1])
 	c.wipe(others[2])
+	c.giveUpAfter(time.Second)
 	c.waitFor("the node to be given up", func() bool { return c.nodes[leader].dead(others[0]) })
+	leader, _ = c.leaderAndFollower()
 	got, err := c.nodes[leader].Scrub(t.Context())
 	if got.Moved != 0 || err == nil {
 		t.Errorf("moved %d, %v", got.Moved, err)

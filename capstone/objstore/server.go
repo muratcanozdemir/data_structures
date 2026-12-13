@@ -237,8 +237,12 @@ func (s *Server) leader() string { return s.host.Leader(metadata) }
 // Close stops the node. Everything acknowledged is already on disk.
 func (s *Server) Close() error {
 	s.mu.Lock()
+	again := s.closed
 	s.closed = true
 	s.mu.Unlock()
+	if again {
+		return nil
+	}
 	s.stop()
 	s.workers.Wait()
 	// A scrub may be running that someone else started. Wait for it to stop,

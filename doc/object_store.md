@@ -222,13 +222,15 @@ go test ./lab -run TestObjectStore
 `erasure` loses every possible set of shards for several shapes of code. The
 [correctness lab](correctness_lab.md) runs eight nodes under crashes,
 partitions and lost messages. It also empties disks, flips bits and kills nodes
-for good, one disk at a time, letting each loss be made up before the next. It
-checks that what clients saw is linearizable, that four objects written once
-survive all of it, and, at the end, that two more disks can be emptied and
-everything still read. In forty seeds, disks were damaged 89 times, 30 of those
-by a node dying, and 367 shards were moved.
+for good, one disk at a time, letting each loss be made up before the next. All
+the while it replaces the nodes that keep the metadata, dead or alive. It checks
+that what clients saw is linearizable, that four objects written once survive all
+of it, and, at the end, that two more disks can be emptied and everything still
+read. In forty seeds, disks were damaged 111 times, 30 of those by a node dying,
+293 shards were moved, and 19 dead metadata nodes were replaced.
 
-Eleven bugs were planted, one at a time:
+Eleven bugs were planted, one at a time, before metadata nodes could be
+replaced:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|

@@ -1,6 +1,10 @@
 package stark
 
-import "github.com/muratcanozdemir/data_structures/capstone/transcript"
+import (
+	"slices"
+
+	"github.com/muratcanozdemir/data_structures/capstone/transcript"
+)
 
 // ANCHOR: composition
 
@@ -58,8 +62,8 @@ type point struct {
 // at is the value at x of the polynomial with these coefficients.
 func at(coefficients []Elem, x Elem) Elem {
 	sum := Elem(0)
-	for i := len(coefficients) - 1; i >= 0; i-- {
-		sum = sum.Mul(x).Add(coefficients[i])
+	for _, coefficient := range slices.Backward(coefficients) {
+		sum = sum.Mul(x).Add(coefficient)
 	}
 	return sum
 }

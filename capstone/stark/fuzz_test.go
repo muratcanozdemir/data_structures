@@ -30,8 +30,8 @@ func numbers(v reflect.Value, out *[]reflect.Value) {
 	case reflect.Pointer:
 		numbers(v.Elem(), out)
 	case reflect.Struct:
-		for i := range v.NumField() {
-			numbers(v.Field(i), out)
+		for _, field := range v.Fields() {
+			numbers(field, out)
 		}
 	case reflect.Slice, reflect.Array:
 		for i := range v.Len() {

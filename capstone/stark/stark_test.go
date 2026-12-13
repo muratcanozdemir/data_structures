@@ -82,8 +82,8 @@ func TestExtendEvaluatesThePolynomial(t *testing.T) {
 	coefficients := interpolate(values)
 	for i, got := range extend(coefficients, 64, generator) {
 		x, want := generator.Mul(rootOfUnity(64).Exp(uint64(i))), Elem(0)
-		for j := len(coefficients) - 1; j >= 0; j-- {
-			want = want.Mul(x).Add(coefficients[j])
+		for _, coefficient := range slices.Backward(coefficients) {
+			want = want.Mul(x).Add(coefficient)
 		}
 		if got != want {
 			t.Fatalf("point %d is %d, want %d", i, got, want)

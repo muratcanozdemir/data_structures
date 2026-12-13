@@ -74,7 +74,7 @@ func DemoSites(bases [3]string) [3]http.Handler {
 				continue
 			}
 			var related strings.Builder
-			for _, slug := range strings.Fields(a.related) {
+			for slug := range strings.FieldsSeq(a.related) {
 				fmt.Fprintf(&related, `<li><a href="%s">%s</a></li>`, address[slug], slug)
 			}
 			fmt.Fprintf(&index, `<li><a href="/%s">%s</a></li>`, a.slug, a.title)
@@ -86,16 +86,16 @@ func DemoSites(bases [3]string) [3]http.Handler {
 				fmt.Fprint(&index, `<li><a href="/print/raft">Raft, to print</a></li><li><a href="/consensus">Consensus</a></li>`)
 			}
 		}
-		others := ""
+		var others strings.Builder
 		for other, base := range bases {
 			if other != site {
-				others += fmt.Sprintf(`<li><a href="%s/">%s</a></li>`, base, siteNames[other])
+				fmt.Fprintf(&others, `<li><a href="%s/">%s</a></li>`, base, siteNames[other])
 			}
 		}
 		pages["/"] = demoPage(siteNames[site], fmt.Sprintf(
 			`<h1>%s</h1><ul>%s</ul><p>Elsewhere:</p><ul>%s</ul>`+
 				`<a href="/private/notes">notes</a> <a href="/missing">missing</a>`,
-			siteNames[site], index.String(), others))
+			siteNames[site], index.String(), others.String()))
 		pages["/private/notes"] = demoPage("Private notes", "A crawler that obeys robots.txt never reads this.")
 
 		out[site] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

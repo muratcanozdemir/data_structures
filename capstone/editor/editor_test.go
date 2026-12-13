@@ -169,8 +169,7 @@ func TestSequenceCRDT(t *testing.T) {
 
 func TestBrowsersThroughDifferentServers(t *testing.T) {
 	nodes, urls := cluster(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	for _, n := range nodes {
 		go n.Run(ctx, 10*time.Millisecond)
 	}

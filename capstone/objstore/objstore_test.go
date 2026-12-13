@@ -13,8 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/muratcanozdemir/data_structures/capstone/group"
 )
 
 var ids = []string{"o1", "o2", "o3", "o4", "o5", "o6"}
@@ -103,7 +101,7 @@ func (c *cluster) waitFor(what string, done func() bool) {
 // so with giveUpAfter, so that slow steps before it move nothing. The tick is
 // long enough that a busy machine seldom starts an election.
 func (c *cluster) start(id string) {
-	s, err := Open(id, c.dirs[id], c.config, Options{Options: group.Options{Tick: 30 * time.Millisecond},
+	s, err := Open(id, c.dirs[id], c.config, Options{Tick: 30 * time.Millisecond,
 		CallTimeout: 2 * time.Second, ScrubEvery: -1, Address: c.addresses[id],
 		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: time.Hour})
 	if err != nil {

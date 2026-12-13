@@ -52,7 +52,7 @@ the standard library. Fifteen capstones, written in Go, put them to work:
 
 ## Running the code
 
-You need Python 3.10 or newer, Go 1.26 or newer for the capstones, and Node.js 22
+You need Python 3.10 or newer, Go 1.27 or newer for the capstones, and Node.js 22
 or newer for the tests of the editor. From the
 repository root:
 

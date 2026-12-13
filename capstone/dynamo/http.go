@@ -8,11 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
-	"github.com/muratcanozdemir/data_structures/capstone/merkle"
+	"github.com/muratcanozdemir/data_structures/capstone/reconcile"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
 )
 
@@ -28,16 +27,16 @@ type recordMessage struct {
 	Record             Record
 }
 
-type treeRequest struct {
-	From  string
-	Nodes []int
+// syncMessage is one side's turn in a round of anti-entropy: ranges to compare,
+// records the other side needs, and keys whose records the sender needs.
+type syncMessage struct {
+	From    string
+	Ranges  []reconcile.Range
+	Records map[string]Record
+	Want    []string
 }
 
-type syncRequest struct {
-	From    string
-	Buckets []int
-	Records map[string]Record
-}
+func (m syncMessage) empty() bool { return len(m.Ranges)+len(m.Records)+len(m.Want) == 0 }
 
 type gossipMessage struct {
 	From  string
@@ -62,44 +61,10 @@ func (n *Node) Handler() http.Handler {
 	mux.HandleFunc("POST /internal/gossip", peer(n, func(m gossipMessage) (gossip.Heartbeats, error) {
 		return n.detector.Merge(m.Beats), nil
 	}, func(m gossipMessage) string { return m.From }))
-	mux.HandleFunc("POST /internal/tree", peer(n, n.treeHashes,
-		func(m treeRequest) string { return m.From }))
-	mux.HandleFunc("POST /internal/sync", peer(n, n.exchange,
-		func(m syncRequest) string { return m.From }))
+	mux.HandleFunc("POST /internal/sync", peer(n, func(m syncMessage) (syncMessage, error) {
+		return n.answer(m.From, m)
+	}, func(m syncMessage) string { return m.From }))
 	return mux
-}
-
-func (n *Node) treeHashes(m treeRequest) ([]merkle.Hash, error) {
-	records, err := n.shared(m.From)
-	if err != nil {
-		return nil, err
-	}
-	t := tree(records)
-	hashes := make([]merkle.Hash, len(m.Nodes))
-	for i, node := range m.Nodes {
-		if node < 1 || node >= len(t) {
-			return nil, errors.New("no such tree node")
-		}
-		hashes[i] = t[node]
-	}
-	return hashes, nil
-}
-
-// exchange merges the caller's records and returns this node's, for the same
-// buckets.
-func (n *Node) exchange(m syncRequest) (map[string]Record, error) {
-	for key, r := range m.Records {
-		if err := n.store(key, r, ""); err != nil {
-			return nil, err
-		}
-	}
-	mine, err := n.shared(m.From)
-	for key := range mine {
-		if !slices.Contains(m.Buckets, merkle.Bucket(key)) {
-			delete(mine, key)
-		}
-	}
-	return mine, err
 }
 
 // peer decodes a message from another member, refusing it if the link is cut.

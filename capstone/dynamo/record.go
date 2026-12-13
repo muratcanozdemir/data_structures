@@ -87,6 +87,18 @@ func Merge(a, b Record) Record {
 	return out
 }
 
+// size is roughly the number of bytes the record takes in a message.
+func (r Record) size() int {
+	size := 0
+	for _, v := range r.Versions {
+		size += len(v.Value) + 16*len(v.Past) + 32
+	}
+	if r.Counter != nil {
+		size += 16 * (len(r.Counter.Up) + len(r.Counter.Down))
+	}
+	return size
+}
+
 // digest is the same for equal records. Gob orders maps randomly, so the fields
 // are written out in a fixed order instead.
 func (r Record) digest() [sha256.Size]byte {

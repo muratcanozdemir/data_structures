@@ -42,42 +42,13 @@ func TestAntiEntropyBytes(t *testing.T) {
 	const keys = 20000
 	name := func(i int) string { return fmt.Sprintf("key-%06d", i) }
 	for _, differing := range []int{0, 1, 10, 100, 1000} {
-		config := Config{Nodes: map[string]string{}, N: 2, R: 1, W: 1}
-		listeners := map[string]net.Listener{}
-		for _, id := range []string{"a", "b"} {
-			l, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
+		nodes, count := pair(t, keys, func(id string, i int) (string, Record) {
+			version := Version{Dot: vclock.Dot{Node: "a", Counter: 1}, Value: fmt.Appendf(nil, "%0100d", i)}
+			if id == "b" && differing > 0 && i%(keys/differing) == 0 {
+				version.Dot.Counter, version.Past = 2, vclock.Clock{"a": 1}
 			}
-			listeners[id], config.Nodes[id] = l, l.Addr().String()
-		}
-		var count traffic
-		nodes := map[string]*Node{}
-		for id, l := range listeners {
-			dir := t.TempDir()
-			fill(t, dir, keys, func(i int) (string, Record) {
-				version := Version{Dot: vclock.Dot{Node: "a", Counter: 1}, Value: fmt.Appendf(nil, "%0100d", i)}
-				if id == "b" && differing > 0 && i%(keys/differing) == 0 {
-					version.Dot.Counter, version.Past = 2, vclock.Clock{"a": 1}
-				}
-				return name(i), Record{Versions: []Version{version}}
-			})
-			node, err := Open(id, dir, config, Options{GossipEvery: time.Hour, SyncEvery: time.Hour})
-			if err != nil {
-				t.Fatal(err)
-			}
-			node.client.Timeout = time.Minute // a whole round may be slow under -race
-			handler := node.Handler()
-			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				count.requests++
-				r.Body = countingBody{r.Body, &count}
-				handler.ServeHTTP(countingWriter{w, &count}, r)
-			})}
-			go server.Serve(l)
-			nodes[id] = node
-			defer node.Close()
-			defer server.Close()
-		}
+			return name(i), Record{Versions: []Version{version}}
+		})
 
 		if err := nodes["a"].Sync("b"); err != nil {
 			t.Fatal(err)
@@ -92,6 +63,83 @@ func TestAntiEntropyBytes(t *testing.T) {
 				t.Fatalf("%d differ: replicas of %s disagree: %v %v", differing, name(i), errA, errB)
 			}
 		}
+	}
+}
+
+// pair runs two nodes, a and b, that both hold every key, starting from the
+// records given. It counts the anti-entropy traffic that reaches them.
+func pair(t *testing.T, keys int, record func(id string, i int) (string, Record)) (map[string]*Node, *traffic) {
+	t.Helper()
+	config := Config{Nodes: map[string]string{}, N: 2, R: 1, W: 1}
+	listeners := map[string]net.Listener{}
+	for _, id := range []string{"a", "b"} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listeners[id], config.Nodes[id] = l, l.Addr().String()
+	}
+	count := &traffic{}
+	nodes := map[string]*Node{}
+	for id, l := range listeners {
+		dir := t.TempDir()
+		fill(t, dir, keys, func(i int) (string, Record) { return record(id, i) })
+		node, err := Open(id, dir, config, Options{GossipEvery: time.Hour, SyncEvery: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		node.client.Timeout = time.Minute // a whole round may be slow under -race
+		handler := node.Handler()
+		server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			count.requests++
+			r.Body = countingBody{r.Body, count}
+			handler.ServeHTTP(countingWriter{w, count}, r)
+		})}
+		go server.Serve(l)
+		nodes[id] = node
+		t.Cleanup(func() {
+			server.Close()
+			node.Close()
+		})
+	}
+	return nodes, count
+}
+
+// More than fits in one message is carried over to later rounds.
+func TestSyncSendsInBatches(t *testing.T) {
+	const keys = 20
+	nodes, _ := pair(t, keys, func(id string, i int) (string, Record) {
+		version := Version{Dot: vclock.Dot{Node: "a", Counter: 1}}
+		if id == "a" {
+			version.Value, version.Past = make([]byte, maxValue), vclock.Clock{"b": 1}
+		} else {
+			// b's copies are older, so everything has to travel from a to b.
+			version.Dot = vclock.Dot{Node: "b", Counter: 1}
+		}
+		return fmt.Sprintf("big-%02d", i), Record{Versions: []Version{version}}
+	})
+	arrived := func() int {
+		count := 0
+		for i := range keys {
+			r, err := nodes["b"].held(fmt.Sprintf("big-%02d", i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Values()) == 1 && len(r.Values()[0]) == maxValue {
+				count++
+			}
+		}
+		return count
+	}
+	for round, last := 1, 0; last < keys; round++ {
+		if err := nodes["a"].Sync("b"); err != nil {
+			t.Fatal(err)
+		}
+		now := arrived()
+		if now <= last || now-last > maxBatch/maxValue+1 {
+			t.Fatalf("round %d: %d records arrived, after %d", round, now, last)
+		}
+		last = now
 	}
 }
 

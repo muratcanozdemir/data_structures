@@ -30,9 +30,11 @@ type recordMessage struct {
 // syncMessage is one side's turn in a round of anti-entropy: ranges to compare,
 // records the other side needs, and keys whose records the sender needs.
 type syncMessage struct {
-	From    string
-	Ranges  []reconcile.Range
-	Records map[string]Record
+	From   string
+	Ranges []reconcile.Range
+	// Records is an encoded map[string]Record. As a field of that type, gob
+	// would describe it in every message, including those that carry none.
+	Records []byte
 	Want    []string
 }
 

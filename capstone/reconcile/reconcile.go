@@ -158,7 +158,10 @@ func (s *Set) span(r Range) (first, end int, total sum) {
 	if r.Hi != "" {
 		end, upTo = s.below(r.Hi)
 	}
-	return first, max(first, end), upTo.sub(before)
+	if end <= first { // empty, or Hi is below Lo
+		return first, first, sum{}
+	}
+	return first, end, upTo.sub(before)
 }
 
 // walk visits the items of a range in order.

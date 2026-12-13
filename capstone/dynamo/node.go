@@ -473,14 +473,21 @@ func (n *Node) Sync(peer string) error {
 // answer takes in one message from peer and returns what to say back. Both sides
 // of a round use it.
 func (n *Node) answer(peer string, m syncMessage) (syncMessage, error) {
-	out := syncMessage{From: n.id, Records: map[string]Record{}}
+	out := syncMessage{From: n.id}
+	records := map[string]Record{}
 	size := 0
 	add := func(key string, r Record) {
 		if size < maxBatch {
-			out.Records[key], size = r, size+len(key)+r.size()
+			records[key], size = r, size+len(key)+r.size()
 		}
 	}
-	for key, theirs := range m.Records {
+	incoming := map[string]Record{}
+	if len(m.Records) > 0 {
+		if err := decode(m.Records, &incoming); err != nil {
+			return out, err
+		}
+	}
+	for key, theirs := range incoming {
 		merged, err := n.update(dataPrefix+key, func(old Record) Record { return Merge(old, theirs) })
 		if err != nil {
 			return out, err
@@ -508,5 +515,9 @@ func (n *Node) answer(peer string, m syncMessage) (syncMessage, error) {
 		}
 		add(key, record)
 	}
-	return out, nil
+	var err error
+	if len(records) > 0 {
+		out.Records, err = encode(records)
+	}
+	return out, err
 }

@@ -50,6 +50,11 @@ type Options struct {
 	// Resolve gives the address of a node that was not in New's list, or "" if
 	// it is not known. It is called from many goroutines.
 	Resolve func(id string) string
+	// Wake, if set, is given the waking of each caller of Execute or Change in
+	// place of its being done at once. One commit can free several callers, which
+	// would then run side by side; a simulator lets them go one at a time. It is
+	// called with the group locked, so it must only put wake aside.
+	Wake func(wake func())
 }
 
 type waiter struct {
@@ -260,7 +265,7 @@ func (h *Host) replicate(ctx context.Context, name string, propose func(*raft.No
 			return
 		}
 		if old, taken := r.pending[index]; taken { // from an earlier term
-			old.done <- outcome{err: ErrNotLeader}
+			h.wake(old, outcome{err: ErrNotLeader})
 		}
 		r.pending[index] = waiter{term, done}
 	})
@@ -273,6 +278,16 @@ func (h *Host) replicate(ctx context.Context, name string, propose func(*raft.No
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// wake gives a waiting caller its outcome. The channel has room for it, so this
+// never blocks.
+func (h *Host) wake(w waiter, o outcome) {
+	if h.options.Wake == nil {
+		w.done <- o
+		return
+	}
+	h.options.Wake(func() { w.done <- o })
 }
 
 // locked runs act on the replica and then carries out what its node asks for. A
@@ -302,9 +317,9 @@ func (h *Host) locked(name string, r *replica, act func()) {
 		if w, ok := r.pending[e.Index]; ok {
 			delete(r.pending, e.Index)
 			if w.term == e.Term {
-				w.done <- outcome{result: result}
+				h.wake(w, outcome{result: result})
 			} else { // another leader's entry took this place
-				w.done <- outcome{err: ErrNotLeader}
+				h.wake(w, outcome{err: ErrNotLeader})
 			}
 		}
 	}

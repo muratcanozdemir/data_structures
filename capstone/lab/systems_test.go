@@ -29,7 +29,7 @@ var (
 func raftOptions(s *sim, id string) group.Options {
 	// A small SnapshotEvery makes recovery go through snapshots too.
 	return group.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id),
-		Disk: s.disks[id]}
+		Disk: s.disks[id], Wake: s.waker(id)}
 }
 
 // kvSystem: reads, writes and deletes of three keys in one Raft group.

@@ -50,7 +50,7 @@ seeds.
 
 ## Making failures repeatable
 
-A distributed bug that appears once in a thousand runs is not much use. Three
+A distributed bug that appears once in a thousand runs is not much use. Four
 things here remove the chance:
 
 - **Time is fake.** The servers run unchanged inside Go's `testing/synctest`,
@@ -60,6 +60,14 @@ things here remove the chance:
   waiting after each until the servers go quiet. Calls between shards, and
   their replies, cross it too, so only one transaction moves at a time.
 - **Randomness is seeded:** the faults, the clients and the election timeouts.
+- **Callers wake one at a time.** One commit can free several requests waiting on
+  a Raft group, which would then run side by side and append to the log in
+  whatever order the scheduler chose. The simulator takes over the waking.
+
+The last came late: about one object store seed in seventeen did not replay.
+Two more causes hid behind it, both in the store and not the lab. `Close` neither
+stopped a scrub that was under way nor kept requests in progress from proposing
+commands, so whether these reached the log depended on how far closing had got.
 
 So one seed is one run, and a test checks that two runs of a seed take the same
 steps. These are the real HTTP handlers and the real Raft, Paxos and storage

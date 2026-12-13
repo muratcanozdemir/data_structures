@@ -1,7 +1,9 @@
 import os
 import random
+import struct
 import tempfile
 import unittest
+import zlib
 
 from bplus_tree import BPlusTree
 from lsm_tree import LSMTree
@@ -48,12 +50,70 @@ class WalTest(unittest.TestCase):
     def test_damage_in_the_middle_is_reported(self):
         self.write(b"one", b"two")
         with open(self.path, "r+b") as file:
-            file.seek(8)
+            file.seek(12)
             file.write(b"X")
         self.assertRaises(CorruptLogError, WriteAheadLog, self.path)
 
 
+    def test_every_flipped_bit_is_noticed(self):
+        self.write(b"one", b"two")
+        with open(self.path, "rb") as file:
+            good = file.read()
+        for bit in range(len(good) * 8):
+            bad = bytearray(good)
+            bad[bit // 8] ^= 1 << (bit % 8)
+            with open(self.path, "wb") as file:
+                file.write(bad)
+            with self.assertRaises(CorruptLogError, msg=f"bit {bit}"):
+                WriteAheadLog(self.path)
+
+    def test_torn_write_that_left_zeros_is_dropped(self):
+        self.write(b"one", b"two")
+        with open(self.path, "rb") as file:
+            good = file.read()
+        first = len(good) // 2
+        for kept in range(first, len(good)):
+            with open(self.path, "wb") as file:
+                file.write(good[:kept] + bytes(len(good) - kept))
+            log = WriteAheadLog(self.path)
+            log.close()
+            self.assertEqual(log.replay(), [b"one"], msg=f"zeros from {kept}")
+
+    def test_old_log_is_converted(self):
+        with open(self.path, "wb") as file:
+            for payload in (b"one", b"two"):
+                file.write(struct.pack(">II", len(payload), zlib.crc32(payload)) + payload)
+        log = self.reopen()
+        self.assertEqual(log.replay(), [b"one", b"two"])
+        log.append(b"three")
+        self.assertEqual(self.reopen().replay(), [b"one", b"two", b"three"])
+
+
 class LsmTest(unittest.TestCase):
+    def test_damaged_files_are_noticed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tree = LSMTree(directory, memtable_limit=2)
+            tree.put("a", "1")
+            tree.put("b", "2")  # flushed: there is now a table and a manifest
+            tree.close()
+            names = sorted(n for n in os.listdir(directory) if n != "wal.log")
+            self.assertEqual(names, ["1.sst", "MANIFEST"])
+            for name in names:
+                path = os.path.join(directory, name)
+                with open(path, "rb") as file:
+                    good = file.read()
+                for bit in range(len(good) * 8):
+                    bad = bytearray(good)
+                    bad[bit // 8] ^= 1 << (bit % 8)
+                    with open(path, "wb") as file:
+                        file.write(bad)
+                    # A flip in the first bytes can make it look like an old,
+                    # unsealed file, which then fails to parse.
+                    with self.assertRaises((CorruptLogError, ValueError), msg=f"{name} bit {bit}"):
+                        LSMTree(directory)
+                with open(path, "wb") as file:
+                    file.write(good)
+
     def test_matches_a_dict_across_restarts(self):
         rng = random.Random(1)
         with tempfile.TemporaryDirectory() as directory:

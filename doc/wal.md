@@ -5,17 +5,31 @@ it is on disk. After a crash, replay the log.
 
 ## How it works
 
-The log only ever grows at the end. Each record carries its length and a CRC32
-checksum. `append` returns after `fsync`, so an acknowledged record survives a
-power cut.
+The log only ever grows at the end. Each record is stored with its length, a
+CRC32 of the length, a CRC32 of the payload and a final marker byte. `append`
+returns after `fsync`, so an acknowledged record survives a power cut.
 
 A crash can leave a half-written record at the end. It was never acknowledged,
-so it is cut off on the next open. A bad record with *more data after it* cannot
-be a torn write, and raises an error instead of silently losing what follows.
+so it is cut off on the next open. Damage is different: the record may have been
+acknowledged, and dropping it would lose it silently. So the log has to tell the
+two apart:
 
-A power cut can also leave zeros at the end of the file. Eight zero bytes read as
-an empty record whose checksum is correct, so empty records are never written and
-a tail of zeros is cut off like any other torn write.
+| What is found | Verdict |
+|---|---|
+| the file ends inside a record whose length checks out | unfinished write |
+| zeros where the header or the marker should be, and only zeros after | unfinished write |
+| anything else that does not match its checksum | damage: refuse to open |
+
+The length needs its own checksum. Without one, a single bad bit in a length
+makes a record seem to run past the end of the file, and everything after it
+is thrown away as "unfinished".
+
+A disk that writes the sectors of one record out of order could leave a shape
+this calls damage after a mere power cut. The log then refuses to open, which is
+the safe mistake. A file that has lost its tail altogether cannot be told from
+one that was never that long.
+
+Logs written before records had this shape are converted when first opened.
 
 ## Example
 

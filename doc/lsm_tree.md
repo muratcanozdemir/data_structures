@@ -16,6 +16,9 @@ Cassandra. It makes writes cheap by never updating data in place.
 A manifest lists the live SSTables and is replaced atomically, so a crash during
 a flush or compaction leaves either the old set or the new one.
 
+SSTables and the manifest carry a checksum, so a damaged one stops the store
+from opening instead of answering with wrong data.
+
 ## Example
 
 ```python

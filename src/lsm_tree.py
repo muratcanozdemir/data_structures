@@ -10,22 +10,13 @@ import json
 import os
 
 from simple_bloom_filter import BloomFilter
-from wal import WriteAheadLog
-
-
-def _write_atomically(path, data):
-    """After a crash, `path` holds either the old content or all of the new."""
-    temporary = path + ".tmp"
-    with open(temporary, "wb") as file:
-        file.write(data)
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(temporary, path)
-    directory = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+from wal import (
+    WriteAheadLog,
+    seal,
+    sync_directory,
+    unseal,
+    write_atomically,
+)
 
 
 class SSTable:
@@ -34,7 +25,7 @@ class SSTable:
     def __init__(self, path):
         self.path = path
         with open(path, "rb") as file:
-            pairs = json.loads(file.read())
+            pairs = json.loads(unseal(file.read()))
         # Real engines keep a sparse index and read blocks on demand.
         self.keys = [key for key, _ in pairs]
         self.values = [value for _, value in pairs]
@@ -44,7 +35,7 @@ class SSTable:
 
     @classmethod
     def write(cls, path, pairs):
-        _write_atomically(path, json.dumps(sorted(pairs.items())).encode())
+        write_atomically(path, seal(json.dumps(sorted(pairs.items())).encode()))
         return cls(path)
 
     def get(self, key):
@@ -64,10 +55,11 @@ class LSMTree:
         self.memtable_limit = memtable_limit
         self.max_tables = max_tables
         os.makedirs(directory, exist_ok=True)
+        sync_directory(os.path.dirname(os.path.abspath(directory)))
         self._manifest = os.path.join(directory, "MANIFEST")
         try:
             with open(self._manifest, "rb") as file:
-                names = json.loads(file.read())
+                names = json.loads(unseal(file.read()))
         except FileNotFoundError:
             names = []
         self.tables = [SSTable(os.path.join(directory, n)) for n in names]  # oldest first
@@ -137,4 +129,4 @@ class LSMTree:
 
     def _save_manifest(self):
         names = [os.path.basename(t.path) for t in self.tables]
-        _write_atomically(self._manifest, json.dumps(names).encode())
+        write_atomically(self._manifest, seal(json.dumps(names).encode()))

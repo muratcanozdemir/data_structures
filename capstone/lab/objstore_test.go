@@ -260,12 +260,24 @@ func (o *objects) fault(s *sim) {
 }
 
 // final repairs everything, with the network mended, before the last reads.
-// Within a few rounds every node's scrub must come to find nothing to do:
-// nothing may be beyond repair, and nothing left lying about. A message can still straggle, so one round that
+// Within a few rounds every node's scrub must come to find nothing wrong:
+// nothing may be beyond repair. A message can still straggle, so one round that
 // fails proves nothing.
 func (o *objects) final(s *sim) []request {
+	// damaged lists the spoiled files that are still as they were spoiled.
+	damaged := func() (out []string) {
+		for _, file := range slices.Sorted(maps.Keys(o.spoiled)) {
+			id := filepath.Base(filepath.Dir(filepath.Dir(file)))
+			if data, err := os.ReadFile(file); err == nil && !o.dead[id] && string(data) == o.spoiled[file] {
+				out = append(out, file)
+			}
+		}
+		return out
+	}
+	// A node keeps a bad copy of a shard it has given away until it hears that
+	// the new holder has a good one, which a slow reply can delay.
 	clean := false
-	for round := 0; round < 8 && !clean; round++ {
+	for round := 0; round < 8 && !(clean && len(damaged()) == 0); round++ {
 		clean = true
 		for _, id := range s.ids {
 			if o.dead[id] {
@@ -279,8 +291,7 @@ func (o *objects) final(s *sim) []request {
 					o.repaired += r.got.Repaired
 					o.moved += r.got.Moved
 					s.note("round %d, scrub of %s: %+v %v", round, id, r.got, r.err)
-					clean = clean && r.err == nil && r.got.Repaired == 0 && r.got.Moved == 0 &&
-						r.got.Removed == 0
+					clean = clean && r.err == nil && r.got.Repaired == 0 && r.got.Moved == 0
 				default:
 					s.deliver()
 					s.collect()
@@ -295,11 +306,9 @@ func (o *objects) final(s *sim) []request {
 	// Repair must have restored all six shards of everything, so that any two
 	// disks can go again, and the last reads still find it all.
 	// No damaged file may have passed for a good one.
-	for _, file := range slices.Sorted(maps.Keys(o.spoiled)) {
+	for _, file := range damaged() {
 		id := filepath.Base(filepath.Dir(filepath.Dir(file)))
-		if data, err := os.ReadFile(file); err == nil && !o.dead[id] && string(data) == o.spoiled[file] {
-			s.t.Errorf("seed %d: %s on %s is still damaged", s.seed, filepath.Base(file), id)
-		}
+		s.t.Errorf("seed %d: %s on %s is still damaged", s.seed, filepath.Base(file), id)
 	}
 	var left []string
 	for _, id := range s.ids {

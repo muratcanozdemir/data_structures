@@ -13,6 +13,10 @@ A crash can leave a half-written record at the end. It was never acknowledged,
 so it is cut off on the next open. A bad record with *more data after it* cannot
 be a torn write, and raises an error instead of silently losing what follows.
 
+A power cut can also leave zeros at the end of the file. Eight zero bytes read as
+an empty record whose checksum is correct, so empty records are never written and
+a tail of zeros is cut off like any other torn write.
+
 ## Example
 
 ```python

@@ -330,3 +330,17 @@ func TestQuorumCountsOnlyKnownWitnesses(t *testing.T) {
 		t.Fatal("one signature was counted more than once")
 	}
 }
+
+// An empty record would look like the zeros a power cut leaves.
+func TestEmptyEntryRefused(t *testing.T) {
+	l, err := OpenLog(t.TempDir(), Trust{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	w := httptest.NewRecorder()
+	l.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/add", nil))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("adding nothing: %d %s", w.Code, w.Body)
+	}
+}

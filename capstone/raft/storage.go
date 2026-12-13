@@ -105,6 +105,8 @@ func (f *FileStorage) Load() (state HardState, snapshot Snapshot, entries []Entr
 		return
 	}
 	log.Close()
+	// A new variable, so that what was read can be compared with what is kept.
+	var read []Entry
 	for _, payload := range records {
 		var r logRecord
 		if err = decode(payload, &r); err != nil {
@@ -113,11 +115,18 @@ func (f *FileStorage) Load() (state HardState, snapshot Snapshot, entries []Entr
 		if r.State != nil {
 			state = *r.State
 		}
-		if entries, err = splice(entries, r.Entries); err != nil {
+		if read, err = splice(read, r.Entries); err != nil {
 			return
 		}
 	}
-	entries, err = afterSnapshot(entries, snapshot)
+	if entries, err = afterSnapshot(read, snapshot); err != nil {
+		return
+	}
+	// Entries dropped here must leave the file too, or those appended next
+	// would follow them: after a gap, or a term that gets them dropped as well.
+	if len(entries) != len(read) {
+		err = f.rewrite(state, entries)
+	}
 	return
 }
 
@@ -163,7 +172,12 @@ func (f *FileStorage) SaveSnapshot(snapshot Snapshot, state HardState, suffix []
 	if err := record.WriteFile(filepath.Join(f.dir, "snapshot"), data); err != nil {
 		return err
 	}
-	rest, err := encode(logRecord{State: &state, Entries: suffix})
+	return f.rewrite(state, suffix)
+}
+
+// rewrite atomically replaces the log with one holding state and entries.
+func (f *FileStorage) rewrite(state HardState, entries []Entry) error {
+	rest, err := encode(logRecord{State: &state, Entries: entries})
 	if err != nil {
 		return err
 	}

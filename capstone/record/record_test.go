@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-var written = [][]byte{[]byte("first"), {}, []byte("third")}
+var written = [][]byte{[]byte("first"), []byte("2"), []byte("third")}
 
 // filled returns a closed log holding written, and its bytes.
 func filled(t *testing.T) (string, []byte) {
@@ -72,6 +72,34 @@ func TestTornAnywhere(t *testing.T) {
 			t.Fatalf("cut at %d, then appended: %q", length, records)
 		}
 	}
+}
+
+func TestZeroTail(t *testing.T) {
+	path, data := filled(t)
+	for _, zeros := range []int{1, headerSize, 3*headerSize + 1} {
+		os.WriteFile(path, append(slices.Clip(data), make([]byte, zeros)...), 0o600)
+		log, records := open(t, path)
+		log.Close()
+		if !same(records, written) {
+			t.Fatalf("%d zeros: %q", zeros, records)
+		}
+		if after, _ := os.ReadFile(path); !bytes.Equal(after, data) {
+			t.Fatalf("%d zeros were not cut off", zeros)
+		}
+	}
+}
+
+func TestEmptyRecordRefused(t *testing.T) {
+	path, _ := filled(t)
+	log, _ := open(t, path)
+	if log.Append(nil) == nil {
+		t.Error("appended an empty record")
+	}
+	// Refusing it does not break the log.
+	if err := log.Append([]byte("next")); err != nil {
+		t.Error(err)
+	}
+	log.Close()
 }
 
 func TestDamage(t *testing.T) {

@@ -17,6 +17,8 @@ import (
 
 const maxEntry = 64 << 10
 
+var errEmpty = errors.New("empty entry")
+
 // Log is the operator's side.
 type Log struct {
 	trust     Trust
@@ -55,6 +57,9 @@ func (l *Log) Close() error { return l.store.Close() }
 // Add stores an entry and returns its index. It is on disk before any head that
 // covers it is signed: a signed entry that got lost would look like a rewrite.
 func (l *Log) Add(entry []byte) (uint64, error) {
+	if len(entry) == 0 {
+		return 0, errEmpty
+	}
 	if len(entry) > maxEntry {
 		return 0, errors.New("entry too large")
 	}
@@ -192,6 +197,10 @@ func (l *Log) Handler() http.Handler {
 			return
 		}
 		index, err := l.Add(entry)
+		if errors.Is(err, errEmpty) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		if err != nil {
 			http.Error(w, "storing failed", http.StatusInternalServerError)
 			return

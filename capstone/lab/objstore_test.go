@@ -2,9 +2,11 @@ package lab
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,9 +18,10 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/objstore"
 )
 
-// The object store: eight nodes, five of which keep the metadata, each object
-// cut into four shards and two of parity. On top of crashes, partitions and
-// lost messages, disks are emptied, files damaged, and nodes die for good.
+// The object store: eight nodes, five of which keep the metadata at first, each
+// object cut into four shards and two of parity. On top of crashes, partitions
+// and lost messages, disks are emptied, files damaged, nodes die for good, and
+// those that keep the metadata are replaced.
 
 const (
 	metadataNodes = 5
@@ -43,12 +46,16 @@ type objects struct {
 
 	// A node that dies never returns. That too is a lost disk, until its
 	// shards have been rebuilt elsewhere and a round of scrubs finds nothing.
-	dead  map[string]bool
-	round []scrub // the one being watched, after a death
-	clean bool
+	dead map[string]bool
+	// Who keeps the metadata, as a leader last said.
+	voters []string
+	round  []scrub // the one being watched, after a death
+	clean  bool
 
 	damages, repaired, moved, deaths int
 	spoiled                          map[string]string // files damaged, and with what
+
+	replaced int // dead nodes removed from those that vote, over all runs
 }
 
 type scrub struct {
@@ -65,7 +72,7 @@ type scrubbed struct {
 func (o *objects) start(s *sim, id string) node {
 	if o.s != s { // a new run
 		*o = objects{s: s, servers: map[string]*objstore.Server{}, dead: map[string]bool{},
-			spoiled: map[string]string{}}
+			spoiled: map[string]string{}, voters: slices.Clone(s.ids[:metadataNodes]), replaced: o.replaced}
 	}
 	if o.dead[id] { // the simulator may try to restart it
 		return node{http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -127,8 +134,9 @@ func (o *objects) collect(s *sim) {
 
 // damage empties a disk, or spoils one file on it.
 func (o *objects) damage(s *sim) {
-	// Now and then the node itself goes: at most two, and only one of those
-	// that keep the metadata, so that it can still be written.
+	// Now and then the node itself goes: at most two, and only one that votes
+	// on the metadata until it has been replaced, so that it can still be
+	// written.
 	if s.rng.IntN(3) == 0 && o.kill(s) {
 		return
 	}
@@ -180,7 +188,7 @@ func (o *objects) kill(s *sim) bool {
 		return false
 	}
 	for other := range o.dead {
-		if i < metadataNodes && slices.Index(s.ids, other) < metadataNodes {
+		if slices.Contains(o.voters, id) && slices.Contains(o.voters, other) {
 			return false
 		}
 	}
@@ -191,6 +199,82 @@ func (o *objects) kill(s *sim) bool {
 	o.damages++
 	o.deaths++
 	return true
+}
+
+// members is who keeps the metadata, according to a node that believes it leads.
+func (o *objects) members(s *sim) (objstore.Members, bool) {
+	for _, id := range s.ids {
+		if s.nodes[id] == nil || o.dead[id] {
+			continue
+		}
+		w := httptest.NewRecorder()
+		s.nodes[id].handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://"+s.address(id)+"/metadata", nil))
+		var m objstore.Members
+		if w.Code != http.StatusOK {
+			continue
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+			s.t.Fatal(err)
+		}
+		if m.Leader == id {
+			return m, true
+		}
+	}
+	return objstore.Members{}, false
+}
+
+// operate asks for the next step of replacing one of those that keep the
+// metadata: a dead one, or now and then any, to move the work about.
+func (o *objects) operate(s *sim) {
+	m, ok := o.members(s)
+	if !ok {
+		return
+	}
+	if !slices.Equal(m.Voters, o.voters) {
+		for _, id := range o.voters {
+			if o.dead[id] && !slices.Contains(m.Voters, id) {
+				o.replaced++
+			}
+		}
+		o.voters = m.Voters
+		s.note("voters %v", m.Voters)
+	}
+	var spares, gone []string
+	for _, id := range s.ids {
+		switch in := slices.Contains(m.Voters, id) || slices.Contains(m.Learners, id); {
+		case in && o.dead[id]:
+			gone = append(gone, id)
+		case !in && !o.dead[id]:
+			spares = append(spares, id)
+		}
+	}
+	pick := func(from []string) string { return from[s.rng.IntN(len(from))] }
+	var path string
+	switch {
+	case len(m.Learners) > 0 && o.dead[m.Learners[0]]:
+		path = "remove/" + m.Learners[0] // it will never catch up
+	case len(m.Learners) > 0:
+		path = "promote/" + m.Learners[0]
+	case len(m.Voters) > metadataNodes && len(gone) > 0:
+		path = "remove/" + gone[0]
+	case len(m.Voters) > metadataNodes:
+		path = "remove/" + pick(m.Voters)
+	case (len(gone) > 0 || s.rng.IntN(3) == 0) && len(spares) > 0:
+		path = "add/" + pick(spares)
+	default:
+		return
+	}
+	s.note("ask to %s", path)
+	// Every node is asked. Only a leader will act, and there may be two.
+	for _, id := range s.ids {
+		if s.nodes[id] == nil || o.dead[id] {
+			continue
+		}
+		handler := s.nodes[id].handler
+		r := httptest.NewRequest(http.MethodPost, "http://"+s.address(id)+"/metadata/"+path, nil)
+		go handler.ServeHTTP(httptest.NewRecorder(), r)
+		s.nudge()
+	}
 }
 
 // watch looks for a round of scrubs, of every node that is left, begun long
@@ -243,9 +327,11 @@ func (o *objects) fault(s *sim) {
 	if o.damaged != "" && !o.dead[o.damaged] && s.now > o.damagedAt+300 && s.nodes[o.damaged] != nil {
 		o.scrubs = append(o.scrubs, o.scrub(s, o.damaged))
 	}
-	switch s.rng.IntN(5) {
+	switch s.rng.IntN(7) {
 	case 0, 1:
 		s.fault()
+	case 5, 6:
+		o.operate(s)
 	case 2:
 		if o.damaged == "" {
 			o.damage(s)
@@ -336,8 +422,9 @@ func (o *objects) final(s *sim) []request {
 	return reads
 }
 
-func objectSystem() system {
-	o := &objects{}
+func objectSystem() system { return (&objects{}).system() }
+
+func (o *objects) system() system {
 	return system{
 		name: "object store", nodes: 8, ticks: 2400,
 		start: o.start,
@@ -382,6 +469,11 @@ func objectRead(key string) request {
 func TestObjectStore(t *testing.T) {
 	t.Parallel()
 	start := time.Now()
-	run(t, objectSystem())
+	o := &objects{}
+	run(t, o.system())
+	// The faults must not have stopped the replacements from happening.
+	if t.Log(o.replaced, "dead metadata nodes replaced"); o.replaced == 0 && *onlySeed == 0 {
+		t.Error("no dead metadata node was replaced")
+	}
 	t.Log(time.Since(start))
 }

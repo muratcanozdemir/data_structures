@@ -22,15 +22,25 @@ type Scrubbed struct {
 func (s *Server) catalog(ctx context.Context) (Catalog, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	ask := slices.Sorted(maps.Keys(s.config.Nodes))
+	var ask []string
 	if leader := s.leader(); leader == s.id {
-		out, err := s.execute(ctx, command{Op: opList})
-		return out.Catalog, err
+		return s.list(ctx)
 	} else if leader != "" {
 		ask = []string{leader}
+	} else {
+		// Those last heard to keep the metadata, then everyone else: all of
+		// them may have been replaced while this node was away.
+		ask = s.keepers()
+		rest := s.known()
+		slices.SortStableFunc(rest, s.upFirst)
+		for _, node := range rest {
+			if !slices.Contains(ask, node) {
+				ask = append(ask, node)
+			}
+		}
 	}
-	// A node that only keeps shards asks until it finds the one that knows,
-	// giving each a limited time: one may never answer.
+	// A node that does not lead asks until it finds the one that does, giving
+	// each a limited time: one may never answer.
 	err := errors.New("no leader yet")
 	for _, node := range ask {
 		if node != s.id {
@@ -39,11 +49,23 @@ func (s *Server) catalog(ctx context.Context) (Catalog, error) {
 			err = s.call(one, node, "/shard/catalog", struct{}{}, &out)
 			cancel()
 			if err == nil {
+				s.setKeepers(out.Keepers)
 				return out, nil
 			}
 		}
 	}
 	return Catalog{}, err
+}
+
+// list is the catalog, as the leader gives it.
+func (s *Server) list(ctx context.Context) (Catalog, error) {
+	out, err := s.execute(ctx, command{Op: opList})
+	if err != nil {
+		return Catalog{}, err
+	}
+	out.Catalog.Keepers = s.host.Members(metadata).Voters
+	s.setKeepers(out.Catalog.Keepers)
+	return out.Catalog, nil
 }
 
 // ANCHOR: scrub

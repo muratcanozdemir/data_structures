@@ -186,7 +186,9 @@ in turn, after each of which they must refuse to open or read as before:
 
 A server that refuses stays down. The others carry on while they are a majority.
 The key-value store can replace it by [changing
-members](capstone.md); the other systems have no way to yet.
+members](capstone.md), and so can the [object
+store](object_store.md#replacing-a-metadata-node); the other systems have no way
+to yet.
 
 The [object store](object_store.md#testing) has faults of its own: its disks are
 emptied, their files damaged, and nodes die for good.

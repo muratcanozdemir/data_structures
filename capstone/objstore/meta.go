@@ -23,6 +23,7 @@ type Manifest struct {
 type Catalog struct {
 	Objects []Manifest        `json:"objects"`
 	Pending map[string]string `json:"pending"` // version -> name, being written
+	Keepers []string          `json:"keepers"` // the nodes that vote on all this
 }
 
 const (

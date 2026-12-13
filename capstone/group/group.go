@@ -59,7 +59,6 @@ type outcome struct {
 
 type replica struct {
 	mu      sync.Mutex
-	members []string
 	node    *raft.Node
 	storage *raft.FileStorage
 	machine Machine
@@ -103,8 +102,10 @@ func New(id string, nodes map[string]string, options Options) (*Host, error) {
 	return h, nil
 }
 
-// Add joins a group, recovering its Raft state from dir. The host closes the
-// machine when it is closed.
+// Add gives this host a replica of a group, recovering its Raft state from dir.
+// members are the voters the group was first formed with. A host that is not
+// one of them waits until it is added by Change. The host closes the machine
+// when it is closed.
 func (h *Host) Add(name string, members []string, dir string, machine Machine) error {
 	for _, member := range members {
 		if _, ok := h.nodes[member]; !ok {
@@ -116,7 +117,7 @@ func (h *Host) Add(name string, members []string, dir string, machine Machine) e
 		return err
 	}
 	peers := slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == h.id })
-	config := raft.Config{ID: h.id, Peers: peers, Storage: storage}
+	config := raft.Config{ID: h.id, Peers: peers, Join: !slices.Contains(members, h.id), Storage: storage}
 	if h.options.Seed != 0 {
 		hash := fnv.New64a()
 		hash.Write([]byte(h.id + "/" + name))
@@ -126,7 +127,7 @@ func (h *Host) Add(name string, members []string, dir string, machine Machine) e
 	if err != nil {
 		return err
 	}
-	h.replicas[name] = &replica{members: members, node: node, storage: storage, machine: machine,
+	h.replicas[name] = &replica{node: node, storage: storage, machine: machine,
 		pending: map[uint64]waiter{}}
 	return nil
 }
@@ -171,10 +172,21 @@ func (h *Host) Close() error {
 	return errors.Join(errs...)
 }
 
-// Member reports whether this host belongs to the group.
-func (h *Host) Member(name string) bool { return h.replicas[name] != nil }
+// Member reports whether this host is now in the group, as far as it knows.
+func (h *Host) Member(name string) bool { return h.Members(name).Contains(h.id) }
 
-// Leader returns the leader of a group this host belongs to, or "".
+// Members returns who this host believes is in a group it has a replica of.
+func (h *Host) Members(name string) raft.Membership {
+	r := h.replicas[name]
+	if r == nil {
+		return raft.Membership{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.node.Members()
+}
+
+// Leader returns the leader of a group this host has a replica of, or "".
 func (h *Host) Leader(name string) string {
 	r := h.replicas[name]
 	if r == nil {
@@ -201,25 +213,52 @@ func (h *Host) Read(name string, read func(Machine)) bool {
 // Execute replicates a command and waits until it has been applied here. If ctx
 // ends first the outcome is unknown: the command may still commit.
 func (h *Host) Execute(ctx context.Context, name string, command []byte) (any, error) {
+	return h.replicate(ctx, name, func(node *raft.Node) (uint64, uint64, error) {
+		index, term, ok := node.Propose(command)
+		if !ok {
+			return 0, 0, ErrNotLeader
+		}
+		return index, term, nil
+	})
+}
+
+// Change adds or removes one member of a group and waits for that to commit.
+// The server being added must be running and listed in every host's nodes. An
+// error from raft means that nothing was changed.
+func (h *Host) Change(ctx context.Context, name string, change raft.Change) error {
+	if _, ok := h.nodes[change.ID]; !ok && change.Type != raft.Remove {
+		return fmt.Errorf("%w: unknown node %q", raft.ErrBadChange, change.ID)
+	}
+	_, err := h.replicate(ctx, name, func(node *raft.Node) (uint64, uint64, error) {
+		index, term, err := node.ProposeChange(change)
+		if errors.Is(err, raft.ErrNotLeader) {
+			err = ErrNotLeader
+		}
+		return index, term, err
+	})
+	return err
+}
+
+// replicate adds an entry to a group's log and waits until it is applied here.
+func (h *Host) replicate(ctx context.Context, name string, propose func(*raft.Node) (index, term uint64, err error)) (any, error) {
 	r := h.replicas[name]
 	if r == nil {
 		return nil, ErrNotLeader
 	}
 	done := make(chan outcome, 1)
-	accepted := false
+	refused := ErrNotLeader // unless the host is open and Raft accepts it
 	h.locked(name, r, func() {
-		index, term, ok := r.node.Propose(command)
-		if !ok {
+		index, term, err := propose(r.node)
+		if refused = err; err != nil {
 			return
 		}
 		if old, taken := r.pending[index]; taken { // from an earlier term
 			old.done <- outcome{err: ErrNotLeader}
 		}
 		r.pending[index] = waiter{term, done}
-		accepted = true
 	})
-	if !accepted {
-		return nil, ErrNotLeader
+	if refused != nil {
+		return nil, refused
 	}
 	select {
 	case o := <-done:
@@ -323,8 +362,9 @@ func (h *Host) ServeRaft(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	r := h.replicas[name]
-	if r == nil || m.To != h.id || m.From == h.id || !slices.Contains(r.members, m.From) {
-		http.Error(w, "not a member", http.StatusBadRequest)
+	// Who is in the group is Raft's business: this host may be behind.
+	if _, known := h.nodes[m.From]; r == nil || !known || m.To != h.id || m.From == h.id {
+		http.Error(w, "no such group or node", http.StatusBadRequest)
 		return
 	}
 	h.locked(name, r, func() { r.node.Step(m) })

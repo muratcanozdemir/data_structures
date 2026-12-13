@@ -62,6 +62,8 @@ func yesMan(s *sim, id string) node {
 			}
 			reply := raft.Message{From: id, To: m.From, Term: m.Term}
 			switch m.Type {
+			case raft.PreVoteRequest:
+				reply.Type = raft.PreVoteResponse
 			case raft.VoteRequest:
 				reply.Type = raft.VoteResponse
 			case raft.AppendRequest:

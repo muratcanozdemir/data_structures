@@ -226,19 +226,19 @@ for good, one disk at a time, letting each loss be made up before the next. All
 the while it replaces the nodes that keep the metadata, dead or alive. It checks
 that what clients saw is linearizable, that four objects written once survive all
 of it, and, at the end, that two more disks can be emptied and everything still
-read. In forty seeds, disks were damaged 111 times, 30 of those by a node dying,
-293 shards were moved, and 19 dead metadata nodes were replaced.
+read. In forty seeds, disks were damaged 95 times, 39 of those by a node dying,
+365 shards were moved, and 22 dead metadata nodes were replaced.
 
-Eleven bugs were planted, one at a time, before metadata nodes could be
-replaced:
+Nineteen bugs were planted, one at a time, and the lab run on forty seeds with
+each. Eleven are in storing and repair:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|
 | A rebuilt shard is never written | yes | yes |
 | Damaged files pass the scrub | yes | yes |
 | A scrub removes shards still being written | yes | yes |
-| Shards are moved without checking they can be rebuilt | yes | yes |
-| Acknowledged after three shards | **no** | yes |
+| Acknowledged after three shards | yes | yes |
+| Shards are moved without checking they can be rebuilt | **no** | yes |
 | Shards are not checked against their hashes | **no** | yes |
 | Files listed after the catalog | **no** | yes |
 | An abandoned write can still commit | **no** | yes |
@@ -246,10 +246,30 @@ replaced:
 | A node is given up as soon as it is suspected | **no** | yes |
 | New shards go to nodes that seem down | **no** | yes |
 
-The first round of tests missed several of these, and each got a test of its
+The other eight are in replacing metadata nodes:
+
+| Planted bug | Caught by the lab | Caught by a direct test |
+|---|---|---|
+| Raft cannot find a node that joined | yes | yes |
+| Clients are sent only to addresses in the config | yes | yes |
+| A node asks only those it remembers as keeping the metadata | yes | yes |
+| Heard addresses are forgotten on restart | **no** | yes |
+| Nodes never learn who keeps the metadata now | **no** | yes |
+| Clients are sent only to remembered keepers, up or down | **no** | yes |
+| A node removed untold goes by its own Raft log | **no** | yes |
+| Seeds in the config are ignored | **no** | yes |
+
+The lab notices the first of these only because nothing gets replaced: no client
+sees a wrong answer. Some show late: shards removed while still being written
+first at seed 17, the early acknowledgement at 26, and the third one here at 40.
+The four seeds that `go test` runs by default miss all three.
+
+The first round of tests missed several of the eleven, and each got a test of its
 own. The lab's damage also had to be fixed twice: at first it changed a file's
 length, which the decoder rejects anyway, and later it mostly hit objects that
-were overwritten before anything looked.
+were overwritten before anything looked. The lab also used to catch shards moved
+without a check. It no longer does, probably because a read now asks every node
+for a shard, so forgetting where one was does less harm.
 
 ## Limitations
 

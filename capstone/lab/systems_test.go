@@ -261,7 +261,7 @@ func TestBroker(t *testing.T) {
 
 func TestSameSeedSameRun(t *testing.T) {
 	t.Parallel()
-	for _, sys := range []system{kvSystem, lockSystem, brokerSystem, sqlSystem,
+	for _, sys := range []system{kvSystem, membershipSystem, lockSystem, brokerSystem, sqlSystem,
 		bftSystem, withLiar(bftSystem), withYesMan(kvSystem), objectSystem()} {
 		t.Run(sys.name, func(t *testing.T) {
 			t.Parallel()

@@ -60,7 +60,8 @@ A node that lies, rather than stops, can
 Nothing is written to disk, so crash recovery is not modelled (a partition
 stands in for an unreachable node). Snapshots, log compaction and membership
 changes are not implemented. The [capstone](capstone.md) has a Go version with
-persistence, crash recovery and snapshots.
+persistence, crash recovery, snapshots, [membership
+changes](capstone.md#changing-members) and [pre-vote](capstone.md#pre-vote).
 
 ## Source
 

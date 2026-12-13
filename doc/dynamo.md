@@ -17,13 +17,13 @@ two answers.
 | `vclock` | tells concurrent writes from newer ones | [Vector clocks](vector_clock.md) |
 | `crdt` | counters that merge without conflicts | [CRDTs](crdt.md) |
 | `gossip` | guesses which nodes are down | [Gossip](gossip.md) |
-| `merkle` | finds the keys on which replicas differ | [Merkle tree](merkle_tree.md) |
+| `reconcile` | finds the keys on which replicas differ | [below](#anti-entropy) |
 
 Replicas are repaired three ways:
 
 - **Hinted handoff:** a stand-in keeps a write and passes it on later.
 - **Read repair:** a read that notices a stale replica updates it.
-- **Anti-entropy:** nodes periodically compare Merkle trees.
+- **Anti-entropy:** pairs of nodes periodically reconcile the keys both hold.
 
 ## Run it
 
@@ -43,6 +43,41 @@ curl -X POST -d 1 localhost:8104/counter/visits
 A write that sends back the `X-Context` of a read replaces what was read. A
 write without it is treated as concurrent, and both values are kept.
 
+## Anti-entropy
+
+Two replicas mostly agree, so finding the difference should cost little. Each
+node keeps, for every peer, the keys both hold in a balanced tree, ordered, with
+the sum of their hashes on every subtree. The sum over any range of keys is then
+quick to find, and serves as the range's fingerprint.
+
+One side sends the fingerprint of everything. The other compares it with its own:
+if they are equal, they are done. If not, it splits the range into 16 parts and
+sends their fingerprints back, and so on, until a range holds 16 keys or fewer
+and is listed. This is
+[range-based set reconciliation](https://arxiv.org/abs/2212.13567).
+
+An earlier version compared [Merkle trees](merkle_tree.md) over 256 fixed
+buckets. It built them by reading the whole store, several times per round, and
+sent every record in a differing bucket. Bytes of message bodies for one round
+between two replicas of 20,000 keys with 100-byte values:
+
+| Keys that differ | Merkle, requests | Merkle, bytes | Ranges, requests | Ranges, bytes |
+|--:|--:|--:|--:|--:|
+| 0 | 1 | 159 | 1 | 593 |
+| 1 | 10 | 20,916 | 3 | 5,272 |
+| 10 | 10 | 200,492 | 3 | 26,478 |
+| 100 | 10 | 1,524,519 | 3 | 155,349 |
+| 1,000 | 10 | 4,818,683 | 3 | 657,165 |
+
+When nothing differs, the new round costs more: its message describes a richer
+structure than one tree node.
+
+The buckets are fixed in number, so what one differing key costs the old way
+grows with the store. A range is split until it is small, however large the
+store is. `TestAntiEntropyBytes` in
+[`capstone/dynamo`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/dynamo)
+prints these figures.
+
 ## Why not plain vector clocks
 
 Two clients can read the same value and both write through the same node. If the
@@ -59,7 +94,10 @@ write that made it, separate from what its writer had seen:
 - A successful write is **not** guaranteed to be visible to the next read.
   Stand-ins count towards the quorum, so a read may ask nodes that missed it.
 - A write that reports failure may still have been stored, and will spread.
-- Deletions leave tombstones for ever, and anti-entropy reads the whole store.
+- Deletions leave tombstones for ever.
+- The trees are kept in memory and rebuilt by reading the store when it opens.
+- A sum of hashes is not safe against a client who chooses keys or values to
+  make two different sets look equal.
 - Fixed membership, no authentication or TLS: **trusted networks only.**
 
 The source is in

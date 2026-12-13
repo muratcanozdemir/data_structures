@@ -327,11 +327,13 @@ func (o *objects) fault(s *sim) {
 	if o.damaged != "" && !o.dead[o.damaged] && s.now > o.damagedAt+300 && s.nodes[o.damaged] != nil {
 		o.scrubs = append(o.scrubs, o.scrub(s, o.damaged))
 	}
-	switch s.rng.IntN(7) {
+	// Apart from the other faults, so that there are no fewer of them.
+	if s.rng.IntN(3) == 0 {
+		o.operate(s)
+	}
+	switch s.rng.IntN(5) {
 	case 0, 1:
 		s.fault()
-	case 5, 6:
-		o.operate(s)
 	case 2:
 		if o.damaged == "" {
 			o.damage(s)

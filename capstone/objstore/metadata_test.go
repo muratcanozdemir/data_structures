@@ -69,10 +69,12 @@ func TestReplaceDeadMetadataNode(t *testing.T) {
 		t.Fatalf("voters %v, not %v", got, want)
 	}
 	// Four of the six voters are left, which is enough only with g1 one of them.
+	// Only what is written now is sure to be readable: x may have too many of
+	// its shards on the three that are down.
 	c.stop("o2")
 	c.stop("o3")
-	c.wantObject("x", data)
 	c.put("y", data)
+	c.wantObject("y", data)
 
 	c.start("o2")
 	c.start("o3")
@@ -153,6 +155,29 @@ func (c *cluster) joinLate(id string) {
 		}
 		return true
 	})
+}
+
+// A node that was away while every node it remembers as keeping the metadata
+// was replaced asks the others it knows of.
+func TestAwayThroughReplacement(t *testing.T) {
+	c := newCluster(t)
+	joiners := []string{"g1", "g2", "g3", "g4", "g5", "g6"}
+	c.join(append(joiners, "away")...)
+	c.stop("away")
+	for i, old := range ids {
+		c.replace(old, joiners[i])
+		c.stop(old)
+	}
+	c.start("away")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	c.waitFor("the node to find the leader", func() bool {
+		_, err := c.nodes["away"].catalog(ctx)
+		return err == nil
+	})
+	if got := c.nodes["away"].keepers(); !slices.Equal(got, joiners) {
+		t.Errorf("it thinks %v keep the metadata", got)
+	}
 }
 
 func TestBadChanges(t *testing.T) {

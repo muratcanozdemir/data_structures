@@ -105,7 +105,9 @@ jobs:
         working-directory: capstone
         env:
           SELECT: ${{ matrix.select }}
-        run: go test -race ./lab "$SELECT" '^TestSameSeedSameRun$'
+        # One processor: with more, Go 1.26 can crash the race detector when two
+        # timers of a synctest bubble run at once (golang/go#76691, fixed in 1.27).
+        run: go test -race -cpu 1 ./lab "$SELECT" '^TestSameSeedSameRun$'
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

@@ -17,6 +17,9 @@ var sqlSystem = system{
 	name:  "distributed SQL",
 	rots:  true,
 	ticks: 8 * chaosTicks, // a transfer is many round trips
+	// Once a bad disk has stopped one node, cutting off either of the others
+	// stops everything until the network heals, so some runs do little.
+	least: 10,
 	start: func(s *sim, id string) node {
 		config := distsql.Config{Nodes: s.addresses(), Shards: map[string][]string{"a": s.ids, "b": s.ids, "c": s.ids}}
 		server, err := distsql.Open(id, filepath.Join(s.dir, id), config, raftOptions(s, id))

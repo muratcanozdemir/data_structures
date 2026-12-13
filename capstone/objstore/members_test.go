@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -155,6 +156,32 @@ func TestReturningNode(t *testing.T) {
 	c.scrubAll()
 	c.scrubAll()
 	c.settle(48)
+}
+
+// A shard that has been given away is still read from where it was, until its
+// new holder has it. Otherwise two moves and one lost disk would lose an object
+// of which five shards are left.
+func TestMovedShardsAreStillRead(t *testing.T) {
+	c := newCluster(t)
+	c.join("g1", "g2")
+	objects := c.storing(1)
+	m := c.manifests()[0]
+	spare := slices.DeleteFunc(slices.Clone(c.all), func(id string) bool { return slices.Contains(m.Nodes, id) })
+	for i, to := range spare {
+		if !c.execute(command{Op: opMove, Name: m.Name, Version: m.Version, Index: i, From: m.Nodes[i], To: to}).OK {
+			t.Fatalf("shard %d was not moved", i)
+		}
+	}
+	c.wipe(m.Nodes[2]) // the new holders have rebuilt nothing yet
+	for name, data := range objects {
+		c.wantObject(name, data)
+	}
+	c.scrubAll()
+	for i, node := range c.manifests()[0].Nodes {
+		if _, err := os.Stat(filepath.Join(c.dirs[node], "shards", m.Version+"."+strconv.Itoa(i))); err != nil {
+			t.Errorf("shard %d is not on %s", i, node)
+		}
+	}
 }
 
 // With too few shards to rebuild from, moving the list would only lose track

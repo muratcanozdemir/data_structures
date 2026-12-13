@@ -44,8 +44,9 @@ go run ./cmd/objstore -id o9 -listen 127.0.0.1:8909
 ```
 
 Ten minutes after it stops (`-dead-after`, given to the eight), its shards are
-rebuilt elsewhere. While it runs, it can also
-[take over the metadata](#replacing-a-metadata-node) from one of the first five.
+rebuilt elsewhere. Another can
+[take over the metadata](#replacing-a-metadata-node) from one of the first five,
+by hand or, half an hour after one stops, by itself.
 
 ## Any four of six
 
@@ -151,7 +152,7 @@ object with five shards on disk could not be read.
 
 Who keeps the metadata can change while the store serves, one node at a time, as
 in the [key-value store](capstone.md#changing-members). To put `o9` in the place
-of `o1`:
+of `o1` by hand:
 
 ```sh
 curl -L -X POST localhost:8902/metadata/add/o9       # as a learner
@@ -167,6 +168,25 @@ curl -L localhost:8902/metadata                      # who keeps it now
 Every node has a replica of the metadata, empty and silent until it is added, so
 any node can take over. A replacement needs a name that was never used: a node
 that comes back with an empty disk under an old one has forgotten how it voted.
+
+The leader does the same by itself when a voter has been silent for half an hour
+(`-replace-after`, `0` for never). This is longer than for shards, since a wrong
+guess costs more than traffic: the node has to be put back by hand. Each scrub
+takes one step:
+
+```go
+{{#include ../capstone/objstore/replace.go:next}}
+```
+
+```go
+{{#include ../capstone/objstore/replace.go:replace}}
+```
+
+A wrong guess is safe, because a change commits only through a majority, and Raft
+allows one at a time. The number of voters never falls below what it was, and
+without a live spare nothing happens. If the silent node returns after the spare
+was added but before it was removed, it stays, and there is one voter more than
+before.
 
 The config still lists the first five, which may be gone. So each node writes
 down the addresses it has heard, and who kept the metadata at its last scrub:
@@ -273,9 +293,9 @@ for a shard, so forgetting where one was does less harm.
 
 ## Limitations
 
-- **Replacing a metadata node is done by hand.** A dead node's shards are moved
-  by themselves, but its vote is not, and nothing stops an operator removing
-  voters until only one is left.
+- A silent voter is replaced only by a running node that the config does not
+  name, so five nodes on their own keep their five votes.
+- Nothing stops an operator removing voters until only one is left.
 - A new node gets new objects and shards from dead ones. Nothing else moves to
   it, so disks stay uneven.
 - **Anyone who can reach the nodes can join**, and would be sent shards.

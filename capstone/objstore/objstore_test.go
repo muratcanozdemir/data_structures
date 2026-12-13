@@ -103,7 +103,8 @@ func (c *cluster) waitFor(what string, done func() bool) {
 func (c *cluster) start(id string) {
 	s, err := Open(id, c.dirs[id], c.config, Options{Tick: 30 * time.Millisecond,
 		CallTimeout: 2 * time.Second, ScrubEvery: -1, Address: c.addresses[id],
-		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: time.Hour})
+		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: time.Hour,
+		ReplaceAfter: time.Hour})
 	if err != nil {
 		c.t.Fatal(err)
 	}

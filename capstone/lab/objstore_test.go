@@ -27,6 +27,7 @@ const (
 	metadataNodes = 5
 	suspectAfter  = 50  // ticks of silence before new shards go elsewhere
 	deadAfter     = 200 // and before a node's shards are moved
+	replaceAfter  = 300 // and before the leader replaces it, if it votes
 )
 
 // Besides the keys that clients keep changing there are objects written once,
@@ -81,6 +82,7 @@ func (o *objects) start(s *sim, id string) node {
 	}
 	options := objstore.Options{Options: raftOptions(s, id), CallTimeout: 15 * tick, ScrubEvery: -1,
 		Address: s.address(id), SuspectAfter: suspectAfter * tick, DeadAfter: deadAfter * tick,
+		ReplaceAfter: replaceAfter * tick,
 		// Off the beat of the other timers, so that they do not race.
 		GossipEvery: 5*tick + 3*time.Millisecond,
 		NewVersion: func() string {
@@ -223,8 +225,9 @@ func (o *objects) members(s *sim) (objstore.Members, bool) {
 	return objstore.Members{}, false
 }
 
-// operate asks for the next step of replacing one of those that keep the
-// metadata: a dead one, or now and then any, to move the work about.
+// operate asks, now and then, for the next step of swapping one of those that
+// keep the metadata for another, to move the work about. The dead are left to
+// the leader to replace.
 func (o *objects) operate(s *sim) {
 	m, ok := o.members(s)
 	if !ok {
@@ -239,27 +242,24 @@ func (o *objects) operate(s *sim) {
 		o.voters = m.Voters
 		s.note("voters %v", m.Voters)
 	}
-	var spares, gone []string
+	var spares []string
 	for _, id := range s.ids {
-		switch in := slices.Contains(m.Voters, id) || slices.Contains(m.Learners, id); {
-		case in && o.dead[id]:
-			gone = append(gone, id)
-		case !in && !o.dead[id]:
+		in := slices.Contains(m.Voters, id) || slices.Contains(m.Learners, id)
+		if in && o.dead[id] {
+			return
+		}
+		if !in && !o.dead[id] {
 			spares = append(spares, id)
 		}
 	}
 	pick := func(from []string) string { return from[s.rng.IntN(len(from))] }
 	var path string
 	switch {
-	case len(m.Learners) > 0 && o.dead[m.Learners[0]]:
-		path = "remove/" + m.Learners[0] // it will never catch up
 	case len(m.Learners) > 0:
 		path = "promote/" + m.Learners[0]
-	case len(m.Voters) > metadataNodes && len(gone) > 0:
-		path = "remove/" + gone[0]
 	case len(m.Voters) > metadataNodes:
 		path = "remove/" + pick(m.Voters)
-	case (len(gone) > 0 || s.rng.IntN(3) == 0) && len(spares) > 0:
+	case s.rng.IntN(3) == 0 && len(spares) > 0:
 		path = "add/" + pick(spares)
 	default:
 		return

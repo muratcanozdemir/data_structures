@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -74,24 +74,28 @@ type logRecord struct {
 
 // FileStorage keeps a record log and a snapshot file in one directory.
 type FileStorage struct {
-	dir string
-	log *record.Log
+	disk disk.FS
+	dir  string
+	log  *record.Log
 }
 
 // OpenFileStorage opens or creates storage in dir.
-func OpenFileStorage(dir string) (*FileStorage, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func OpenFileStorage(dir string) (*FileStorage, error) { return OpenFileStorageOn(disk.OS, dir) }
+
+// OpenFileStorageOn is OpenFileStorage on a given disk.
+func OpenFileStorageOn(d disk.FS, dir string) (*FileStorage, error) {
+	if err := d.MkdirAll(dir); err != nil {
 		return nil, err
 	}
-	log, _, err := record.Open(filepath.Join(dir, "log"))
+	log, _, err := record.OpenOn(d, filepath.Join(dir, "log"))
 	if err != nil {
 		return nil, err
 	}
-	return &FileStorage{dir: dir, log: log}, nil
+	return &FileStorage{disk: d, dir: dir, log: log}, nil
 }
 
 func (f *FileStorage) Load() (state HardState, snapshot Snapshot, entries []Entry, err error) {
-	data, err := os.ReadFile(filepath.Join(f.dir, "snapshot"))
+	data, err := record.ReadSealedOn(f.disk, filepath.Join(f.dir, "snapshot"))
 	if err == nil {
 		err = decode(data, &snapshot)
 	} else if errors.Is(err, fs.ErrNotExist) {
@@ -100,7 +104,7 @@ func (f *FileStorage) Load() (state HardState, snapshot Snapshot, entries []Entr
 	if err != nil {
 		return
 	}
-	log, records, err := record.Open(filepath.Join(f.dir, "log"))
+	log, records, err := record.OpenOn(f.disk, filepath.Join(f.dir, "log"))
 	if err != nil {
 		return
 	}
@@ -169,7 +173,7 @@ func (f *FileStorage) SaveSnapshot(snapshot Snapshot, state HardState, suffix []
 	if err != nil {
 		return err
 	}
-	if err := record.WriteFile(filepath.Join(f.dir, "snapshot"), data); err != nil {
+	if err := record.WriteSealedOn(f.disk, filepath.Join(f.dir, "snapshot"), data); err != nil {
 		return err
 	}
 	return f.rewrite(state, suffix)
@@ -182,11 +186,11 @@ func (f *FileStorage) rewrite(state HardState, entries []Entry) error {
 		return err
 	}
 	path := filepath.Join(f.dir, "log")
-	if err := record.WriteFile(path, record.Encode(rest)); err != nil {
+	if err := record.WriteFileOn(f.disk, path, record.Encode(rest)); err != nil {
 		return err
 	}
 	f.log.Close()
-	f.log, _, err = record.Open(path)
+	f.log, _, err = record.OpenOn(f.disk, path)
 	return err
 }
 

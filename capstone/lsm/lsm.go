@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -27,8 +27,9 @@ type Op struct {
 
 // Options tune when data moves to disk. Zero values select the defaults.
 type Options struct {
-	MemtableBytes int // flush once the in-memory table holds about this much
-	MaxTables     int // compact once there are more SSTables than this
+	MemtableBytes int     // flush once the in-memory table holds about this much
+	MaxTables     int     // compact once there are more SSTables than this
+	Disk          disk.FS // nil means the real one
 }
 
 type manifest struct {
@@ -56,12 +57,13 @@ func Open(dir string, options Options) (*DB, error) {
 	if options.MaxTables == 0 {
 		options.MaxTables = 4
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	options.Disk = disk.Or(options.Disk)
+	if err := options.Disk.MkdirAll(dir); err != nil {
 		return nil, err
 	}
 	db := &DB{dir: dir, options: options, memtable: map[string]Op{}, next: 1}
 	var m manifest
-	data, err := os.ReadFile(db.path("MANIFEST"))
+	data, err := record.ReadSealedOn(options.Disk, db.path("MANIFEST"))
 	if err == nil {
 		err = json.Unmarshal(data, &m)
 		db.next = m.Next
@@ -72,13 +74,13 @@ func Open(dir string, options Options) (*DB, error) {
 		return nil, err
 	}
 	for _, name := range m.Tables {
-		t, err := openTable(db.path(name), name)
+		t, err := openTable(options.Disk, db.path(name), name)
 		if err != nil {
 			return nil, err
 		}
 		db.tables = append(db.tables, t)
 	}
-	log, records, err := record.Open(db.path("wal.log"))
+	log, records, err := record.OpenOn(options.Disk, db.path("wal.log"))
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +258,7 @@ func (db *DB) swapTables(entries []Op) error {
 	old := db.tables
 	db.tables = []*table{t}
 	for _, t := range old {
-		if err := errors.Join(t.file.Close(), os.Remove(db.path(t.name))); err != nil {
+		if err := errors.Join(t.file.Close(), db.options.Disk.Remove(db.path(t.name))); err != nil {
 			return err
 		}
 	}
@@ -266,10 +268,10 @@ func (db *DB) swapTables(entries []Op) error {
 func (db *DB) newTable(entries []Op) (*table, error) {
 	name := fmt.Sprintf("%06d.sst", db.next)
 	db.next++
-	if err := writeTable(db.path(name), entries); err != nil {
+	if err := writeTable(db.options.Disk, db.path(name), entries); err != nil {
 		return nil, err
 	}
-	return openTable(db.path(name), name)
+	return openTable(db.options.Disk, db.path(name), name)
 }
 
 func (db *DB) saveManifest(tables []*table) error {
@@ -281,5 +283,5 @@ func (db *DB) saveManifest(tables []*table) error {
 	if err != nil {
 		return err
 	}
-	return record.WriteFile(db.path("MANIFEST"), data)
+	return record.WriteSealedOn(db.options.Disk, db.path("MANIFEST"), data)
 }

@@ -2,7 +2,7 @@
 
 Runs the [Raft store](capstone.md), the [lock service](lock_service.md), the
 [message broker](broker.md) and [distributed SQL](distributed_sql.md) on a network that loses and delays messages, cuts
-nodes off and crashes them, then checks whether what the clients saw could have
+nodes off, crashes them and cuts their power, then checks whether what the clients saw could have
 come from a single correct server.
 
 ## Run it
@@ -62,8 +62,8 @@ things here remove the chance:
 - **Randomness is seeded:** the faults, the clients and the election timeouts.
 
 So one seed is one run, and a test checks that two runs of a seed take the same
-steps. These are the real HTTP handlers, the real Raft and Paxos code and real
-files on disk.
+steps. These are the real HTTP handlers and the real Raft, Paxos and storage
+code, writing to a [disk in memory](#disks-that-fail).
 
 ## What it found
 
@@ -126,15 +126,81 @@ checks that [HotStuff](byzantine.md#the-same-attack) withstands one.
 
 ## Disks that fail
 
-The [object store](object_store.md#testing) is tested with one more kind of
-fault: its disks are emptied, their files damaged, and nodes die for good.
+A crash stops a server but keeps everything it wrote, synced or not. A power cut
+does not. To have one, the storage code writes through a small interface,
+`disk.FS`, and the lab gives each node a filesystem in memory that remembers what
+has been synced. After a cut, only that much is certain:
+
+```go
+{{#include ../capstone/disk/mem.go:cut}}
+```
+
+The power can go just after any write, so between writing a record and syncing
+it, or between renaming a file and syncing its directory. It can also go on every
+node at once, so that no other copy makes up for what one had not synced.
+Nothing the node does after the cut is kept, and nothing it then says arrives.
+
+The code as it was had one fault of this kind. It created data directories
+without syncing their parents, so a power cut could take a whole directory, and
+everything synced inside it. `MkdirAll` now syncs them.
+
+To check the check, syncs were removed one at a time. The lab, at 20 seeds,
+caught each:
+
+| Removed | What showed it |
+|---|---|
+| syncing an appended record | histories no server could produce |
+| syncing a new file before renaming it | a node cannot start: its snapshot is damaged |
+| syncing the directory after a rename | an SSTable is missing |
+| syncing the directory of a new log | histories no server could produce |
+| syncing the parent of a new directory | the directory is missing |
+
+## Disks that lie
+
+A disk can also hand back something other than what was written. The lab flips
+one bit in one file of a server that is down, on one node in a run. That server
+may refuse to start. What it may not do is start and answer wrongly, or quietly
+forget what it had acknowledged.
+
+Refusing takes a checksum on everything. Three things had none, or not enough:
+
+| File | What a flipped bit did |
+|---|---|
+| Raft's snapshot, the LSM tree's manifest, a witness's memory | read as different data, without complaint |
+| a record's length, in any [log](wal.md) | made the record seem cut short, so it and all after it were thrown away |
+| the last record of a log | looked like an unfinished write, and was thrown away |
+| an SSTable block, after the table was opened | read as different data |
+
+Logs now check each record's length separately and end it with a marker, whole
+files are sealed with a CRC32, and SSTables check each block as they read it.
+Logs written in the old format are converted when first opened, and the other
+old files are still read.
+
+A lab run damages one file in one place, so it says little about the places it
+missed. The stores are therefore also tested by flipping every bit of every file
+in turn, after each of which they must refuse to open or read as before:
+
+```go
+{{#include ../capstone/record/damage/damage.go:everybit}}
+```
+
+A server that refuses stays down. The others carry on while they are a majority.
+The key-value store can replace it by [changing
+members](capstone.md); the other systems have no way to yet.
+
+The [object store](object_store.md#testing) has faults of its own: its disks are
+emptied, their files damaged, and nodes die for good.
 
 ## Limitations
 
 - **Passing is not proof.** It means these runs, with these faults, showed no
   violation.
-- A crash closes the server cleanly. Writes that were never synced are not lost.
-  Disks fail and corrupt only for the object store, and only its shards.
+- No read, write or sync returns an error.
+- Checksums notice damage, not tampering. A file that is missing, has lost its
+  tail, or is an old but intact copy is not noticed.
+- The lab damages only the files of a server that is down.
+- The object store's shards and the [HotStuff](byzantine.md) logs stay on the
+  real disk, so power cuts do not reach them.
 - No clock skew, and no cuts between a client and a server.
 - Leases never expire during a run, producers never retry, and consumer groups
   have one member, so those paths are tested only by the unit tests.

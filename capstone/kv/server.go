@@ -65,7 +65,7 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	s := &Server{id: id, config: config, host: host,
 		ring: ring.New(slices.Sorted(maps.Keys(config.Shards)), virtualNodes)}
 	for shard, members := range config.Shards {
-		machine, err := openMachine(filepath.Join(dir, shard, "data"))
+		machine, err := openMachine(options.Disk, filepath.Join(dir, shard, "data"))
 		if err == nil {
 			err = host.Add(shard, members, filepath.Join(dir, shard), machine)
 		}

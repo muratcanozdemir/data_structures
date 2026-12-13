@@ -17,6 +17,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -95,6 +96,7 @@ type Node struct {
 	id    string
 	peers []string
 	path  string
+	disk  disk.FS
 	log   *record.Log
 
 	snapshot Snapshot
@@ -117,11 +119,16 @@ type Node struct {
 
 // Open recovers a node's promises and accepted values from path.
 func Open(id string, peers []string, path string) (*Node, error) {
-	log, records, err := record.Open(path)
+	return OpenOn(disk.OS, id, peers, path)
+}
+
+// OpenOn is Open on a given disk.
+func OpenOn(d disk.FS, id string, peers []string, path string) (*Node, error) {
+	log, records, err := record.OpenOn(d, path)
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{id: id, peers: peers, path: path, log: log, slots: map[uint64]Entry{}}
+	n := &Node{id: id, peers: peers, disk: d, path: path, log: log, slots: map[uint64]Entry{}}
 	for _, payload := range records {
 		var d durable
 		if err := gob.NewDecoder(bytes.NewReader(payload)).Decode(&d); err != nil {
@@ -233,10 +240,10 @@ func (n *Node) replace(s Snapshot) error {
 		}
 		out = append(out, record.Encode(buffer.Bytes())...)
 	}
-	if err := errors.Join(n.log.Close(), record.WriteFile(n.path, out)); err != nil {
+	if err := errors.Join(n.log.Close(), record.WriteFileOn(n.disk, n.path, out)); err != nil {
 		return err
 	}
-	log, _, err := record.Open(n.path)
+	log, _, err := record.OpenOn(n.disk, n.path)
 	n.log = log
 	return err
 }

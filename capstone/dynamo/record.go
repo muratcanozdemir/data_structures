@@ -110,7 +110,9 @@ func (r Record) digest() [sha256.Size]byte {
 		b.WriteByte(';')
 	}
 	for _, v := range r.Versions {
-		fmt.Fprintf(&b, "%q:%d:%t:%q;", v.Dot.Node, v.Dot.Counter, v.Deleted, v.Value)
+		// The length keeps the value, written as it is, from running into what follows.
+		fmt.Fprintf(&b, "%q:%d:%t:%d:", v.Dot.Node, v.Dot.Counter, v.Deleted, len(v.Value))
+		b.Write(v.Value)
 		clock(v.Past)
 	}
 	if r.Counter != nil {

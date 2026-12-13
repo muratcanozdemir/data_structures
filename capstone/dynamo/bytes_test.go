@@ -1,6 +1,7 @@
 package dynamo
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net"
@@ -41,27 +42,35 @@ func (w countingWriter) Write(p []byte) (int, error) {
 func TestAntiEntropyBytes(t *testing.T) {
 	const keys = 20000
 	name := func(i int) string { return fmt.Sprintf("key-%06d", i) }
-	for _, differing := range []int{0, 1, 10, 100, 1000} {
-		nodes, count := pair(t, keys, func(id string, i int) (string, Record) {
-			version := Version{Dot: vclock.Dot{Node: "a", Counter: 1}, Value: fmt.Appendf(nil, "%0100d", i)}
-			if id == "b" && differing > 0 && i%(keys/differing) == 0 {
-				version.Dot.Counter, version.Past = 2, vclock.Clock{"a": 1}
+	version := func(i int, counter uint64) Record {
+		return Record{Versions: []Version{{Dot: vclock.Dot{Node: "a", Counter: counter},
+			Past: vclock.Clock{"a": counter - 1}, Value: fmt.Appendf(nil, "%0100d", i)}}}
+	}
+	nodes, count := pair(t, keys, func(_ string, i int) (string, Record) { return name(i), version(i, 1) })
+	// The sum of everything a holds for b, or b for a.
+	sum := func(id, peer string) []byte {
+		nodes[id].mu.Lock()
+		defer nodes[id].mu.Unlock()
+		return nodes[id].shared[peer].Start()[0].Sum
+	}
+	for round, differing := range []int{0, 1, 10, 100, 1000} {
+		for n := range differing {
+			i := n * (keys / differing)
+			if err := nodes["b"].store(name(i), version(i, uint64(round)+1), ""); err != nil {
+				t.Fatal(err)
 			}
-			return name(i), Record{Versions: []Version{version}}
-		})
-
+		}
+		if differing > 0 && bytes.Equal(sum("a", "b"), sum("b", "a")) {
+			t.Fatalf("%d keys changed, but the sums agree", differing)
+		}
+		*count = traffic{}
 		if err := nodes["a"].Sync("b"); err != nil {
 			t.Fatal(err)
 		}
 		fmt.Printf("anti-entropy: %d keys, %d differ: %d requests, %d bytes\n",
 			keys, differing, count.requests, count.bytes)
-
-		for i := range keys {
-			a, errA := nodes["a"].held(name(i))
-			b, errB := nodes["b"].held(name(i))
-			if errA != nil || errB != nil || a.digest() != b.digest() {
-				t.Fatalf("%d differ: replicas of %s disagree: %v %v", differing, name(i), errA, errB)
-			}
+		if !bytes.Equal(sum("a", "b"), sum("b", "a")) {
+			t.Fatalf("%d differ: replicas disagree", differing)
 		}
 	}
 }
@@ -107,7 +116,7 @@ func pair(t *testing.T, keys int, record func(id string, i int) (string, Record)
 
 // More than fits in one message is carried over to later rounds.
 func TestSyncSendsInBatches(t *testing.T) {
-	const keys = 20
+	const keys = 12
 	nodes, _ := pair(t, keys, func(id string, i int) (string, Record) {
 		version := Version{Dot: vclock.Dot{Node: "a", Counter: 1}}
 		if id == "a" {

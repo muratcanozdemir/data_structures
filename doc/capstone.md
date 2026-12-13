@@ -46,6 +46,54 @@ curl -L -X DELETE localhost:8002/kv/greeting
 There are three shards, each on three nodes, so any one node can fail without
 losing availability. Stop one and try again.
 
+## Changing members
+
+The nodes that hold a shard can be changed while it serves. To move shard `s1`
+from `n1` to `n4`:
+
+```sh
+curl -L -X POST localhost:8001/shards/s1/add/n4       # as a learner
+curl -L -X POST localhost:8001/shards/s1/promote/n4   # 409 until it has caught up
+curl -L -X POST localhost:8001/shards/s1/remove/n1
+curl localhost:8002/shards/s1                         # who is in it now
+```
+
+Every node listed in the configuration has a replica of every shard, empty and
+silent until it is added, so a spare only needs to be listed.
+
+The danger is that old and new members each form their own majority and commit
+different things. Changing **one voter at a time** prevents it, since any
+majority before and any majority after then share a server:
+
+```go
+{{#include ../capstone/raft/members.go:change}}
+```
+
+The membership is an entry in the log, used as soon as it is appended, and kept
+in snapshots. Three further details matter:
+
+- A new server starts as a **learner**, which receives the log but has no vote,
+  so that a group waiting for it to catch up cannot lose availability.
+- A leader that removes itself leads until that commits, without counting its
+  own copy, then steps down.
+- A server whose removal is **not yet committed** still stands for election. It
+  may hold entries that the others lack, and then only it can win.
+
+## Pre-vote
+
+A server cut off from the rest keeps timing out. In plain Raft it raises its
+term each time, and on return forces the healthy leader to step down. So it
+first asks whether it could win, which changes nobody's state:
+
+```go
+{{#include ../capstone/raft/raft.go:prevote}}
+```
+
+Refusing while there is a leader also silences a removed server that never
+learned it was removed. It needs a partner: a leader that hears from no quorum
+for an election timeout steps down. Otherwise one whose messages get out, but
+whose replies do not get back, would hold the group forever.
+
 ## What it guarantees
 
 - A write answered with `204` is on disk on a majority of its shard.
@@ -81,10 +129,14 @@ and checks that nothing acknowledged is lost.
 
 ## Not implemented
 
-- Changing membership or the number of shards while running.
+- Changing the number of shards, or listing a new node without restarting each
+  one with the new configuration.
+- Choosing where shards go: every change is asked for by hand, and nothing stops
+  an operator removing members until only one is left.
 - Authentication and TLS: **use it only on a trusted network.**
 - Transactions or scans across shards.
-- Batching of disk writes, pre-vote and snapshot streaming. A snapshot is sent
+- Joint consensus, so two members cannot be swapped in one step.
+- Batching of disk writes and snapshot streaming. A snapshot is sent
   as one message, which limits how large a shard can be.
 
 ## The state machine

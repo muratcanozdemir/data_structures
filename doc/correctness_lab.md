@@ -90,6 +90,34 @@ without a leader forever after a partition healed. No history was wrong, so this
 was not the checker's doing: each run ends by mending everything and requiring
 that every object can still be read.
 
+## Changing members
+
+The store is also run on five nodes while its shard moves between them. Servers
+are added as learners, promoted and removed, leaders included, on top of the
+usual faults, and each client's view must still be linearizable.
+
+To see what this is worth, nine bugs were planted in the Raft code, one at a
+time. The lab, at 20 seeds, caught three:
+
+| Planted bug | Lab | [Raft tests](capstone.md#testing) |
+|---|---|---|
+| two changes at once | missed | caught |
+| changing before committing in the new term | missed | caught |
+| learners counted in the quorum | missed | caught |
+| membership adopted only on restart | missed | caught |
+| snapshot forgets the members | caught | caught |
+| removed leader goes on leading | caught | caught |
+| removed server stops campaigning too soon | missed | caught |
+| pre-votes granted despite a leader | caught | caught |
+| no quorum check | missed | caught |
+
+The misses need a particular partition at a particular moment, which a few
+dozen faults on real servers seldom produce. The Raft tests have no servers,
+disks or clock, so they can run thousands of schedules and check agreement
+after every message. Even they do not stumble on the second bug: 20,000 random
+schedules missed it, and only a test written for it fails. A passing lab says
+little about rules like these.
+
 ## Nodes that lie
 
 Everything above assumes servers that may stop but never lie. The lab also runs

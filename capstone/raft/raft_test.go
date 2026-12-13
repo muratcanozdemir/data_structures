@@ -20,8 +20,10 @@ type cluster struct {
 	t     *testing.T
 	rng   *rand.Rand
 	ids   []string
+	first int // how many of them formed the group
 	peers map[string]*peer
-	side  map[string]int // nodes talk only within a side
+	side  map[string]int     // nodes talk only within a side
+	cut   map[[2]string]bool // single links, in one direction
 	loss  float64
 	queue []Message
 	// committed records every command seen at each position, by anyone.
@@ -30,9 +32,14 @@ type cluster struct {
 }
 
 func newCluster(t *testing.T, size int, seed uint64) *cluster {
-	c := &cluster{t: t, rng: rand.New(rand.NewPCG(seed, 7)), peers: map[string]*peer{},
-		side: map[string]int{}, leaders: map[uint64]string{}}
-	for i := range size {
+	return newClusterWithSpares(t, size, 0, seed)
+}
+
+// newClusterWithSpares also runs servers that are not yet members.
+func newClusterWithSpares(t *testing.T, size, spares int, seed uint64) *cluster {
+	c := &cluster{t: t, first: size, rng: rand.New(rand.NewPCG(seed, 7)), peers: map[string]*peer{},
+		side: map[string]int{}, cut: map[[2]string]bool{}, leaders: map[uint64]string{}}
+	for i := range size + spares {
 		id := fmt.Sprintf("n%d", i)
 		c.ids = append(c.ids, id)
 		c.peers[id] = &peer{storage: &MemoryStorage{}}
@@ -47,7 +54,11 @@ func newCluster(t *testing.T, size int, seed uint64) *cluster {
 func (c *cluster) start(id string) {
 	p := c.peers[id]
 	others := slices.DeleteFunc(slices.Clone(c.ids), func(o string) bool { return o == id })
-	node, err := New(Config{ID: id, Peers: others, Rand: c.rng, Storage: p.storage})
+	join := !slices.Contains(c.ids[:c.first], id)
+	if !join {
+		others = slices.DeleteFunc(slices.Clone(c.ids[:c.first]), func(o string) bool { return o == id })
+	}
+	node, err := New(Config{ID: id, Peers: others, Join: join, Rand: c.rng, Storage: p.storage})
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -94,7 +105,7 @@ func (c *cluster) step() {
 		}
 		m := c.queue[0]
 		c.queue = c.queue[1:]
-		if c.peers[m.To].down || c.side[m.From] != c.side[m.To] || c.rng.Float64() < c.loss {
+		if c.peers[m.To].down || c.side[m.From] != c.side[m.To] || c.cut[[2]string{m.From, m.To}] || c.rng.Float64() < c.loss {
 			continue
 		}
 		c.peers[m.To].node.Step(m)
@@ -277,7 +288,7 @@ func TestFileStorageRecovers(t *testing.T) {
 		return f
 	}
 	f := open()
-	entries := []Entry{{1, 1, []byte("a")}, {2, 1, []byte("b")}, {3, 1, []byte("c")}}
+	entries := []Entry{{Index: 1, Term: 1, Command: []byte("a")}, {Index: 2, Term: 1, Command: []byte("b")}, {Index: 3, Term: 1, Command: []byte("c")}}
 	must := func(err error) {
 		if err != nil {
 			t.Fatal(err)
@@ -285,10 +296,10 @@ func TestFileStorageRecovers(t *testing.T) {
 	}
 	must(f.SetHardState(HardState{Term: 2, Vote: "n1"}))
 	must(f.Append(entries))
-	must(f.Append([]Entry{{3, 2, []byte("C")}}))
+	must(f.Append([]Entry{{Index: 3, Term: 2, Command: []byte("C")}}))
 	must(f.SaveSnapshot(Snapshot{Index: 2, Term: 1, Data: []byte("ab")}, HardState{Term: 2, Vote: "n1"},
-		[]Entry{{3, 2, []byte("C")}}))
-	must(f.Append([]Entry{{4, 2, []byte("d")}}))
+		[]Entry{{Index: 3, Term: 2, Command: []byte("C")}}))
+	must(f.Append([]Entry{{Index: 4, Term: 2, Command: []byte("d")}}))
 	f.Close()
 
 	f = open()
@@ -307,7 +318,7 @@ func TestFileStorageRecovers(t *testing.T) {
 // leader's commit index is higher. Random schedules rarely hit this.
 func TestUnverifiedEntriesAreNotCommitted(t *testing.T) {
 	storage := &MemoryStorage{}
-	storage.Append([]Entry{{1, 1, []byte("a")}, {2, 1, []byte("stale")}})
+	storage.Append([]Entry{{Index: 1, Term: 1, Command: []byte("a")}, {Index: 2, Term: 1, Command: []byte("stale")}})
 	node, err := New(Config{ID: "f", Peers: []string{"l", "x"}, Storage: storage})
 	if err != nil {
 		t.Fatal(err)

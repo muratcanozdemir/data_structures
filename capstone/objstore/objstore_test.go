@@ -462,3 +462,35 @@ func TestWriteDuringScrub(t *testing.T) {
 		t.Errorf("%d shards of six are left", n)
 	}
 }
+
+// Close cuts short a scrub that someone else began, and does not return while it
+// is still at work on the disk.
+func TestCloseStopsScrub(t *testing.T) {
+	c := newCluster(t)
+	leader, follower := c.leaderAndFollower()
+	asked, release := make(chan struct{}, 1), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	c.wrap(leader, func(next http.Handler, w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/shard/catalog" {
+			asked <- struct{}{}
+			<-release
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+	server, done := c.nodes[follower], make(chan error, 1)
+	go func() {
+		_, err := server.Scrub(context.Background())
+		done <- err
+	}()
+	<-asked
+	c.stop(follower)
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a scrub cut short reported success")
+		}
+	case <-time.After(time.Second): // it has given up its place, so is all but done
+		t.Error("the scrub went on after Close")
+	}
+}

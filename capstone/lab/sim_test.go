@@ -133,6 +133,7 @@ type sim struct {
 	lives   map[string]int   // how often each has been stopped
 	disks   map[string]*disk.Mem
 	failing []failure // nodes whose power has gone during this event
+	wakes   []wake    // callers that a commit has freed, not yet let go
 	rotten  string    // the node with a damaged disk, if any
 	lost    string    // the same, once it has refused to start
 	serving []call
@@ -220,11 +221,45 @@ func (s *sim) note(format string, args ...any) {
 	s.trace = append(s.trace, fmt.Sprintf("tick %4d  ", s.now)+fmt.Sprintf(format, args...))
 }
 
+// wake is a caller of a node's Raft host, waiting to be let go.
+type wake struct {
+	node string
+	run  func()
+}
+
+func (s *sim) waker(id string) func(func()) {
+	return func(run func()) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.wakes = append(s.wakes, wake{id, run})
+	}
+}
+
+// release lets the freed callers go one at a time, each running until it is
+// stuck again, so that what they do next happens in a set order: by node, then
+// as each node's log has them.
+func (s *sim) release() {
+	for {
+		synctest.Wait()
+		s.mu.Lock()
+		if len(s.wakes) == 0 {
+			s.mu.Unlock()
+			return
+		}
+		slices.SortStableFunc(s.wakes, func(a, b wake) int { return strings.Compare(a.node, b.node) })
+		next := s.wakes[0]
+		s.wakes = s.wakes[1:]
+		s.mu.Unlock()
+		next.run()
+		time.Sleep(time.Nanosecond) // so that no two set timeouts that race
+	}
+}
+
 // settle waits for the servers to go quiet, then puts what they sent on the
 // network. Senders run concurrently, so the batch is sorted. Raft messages keep
 // the order of their link; calls are told apart by their contents.
 func (s *sim) settle() {
-	synctest.Wait()
+	s.release()
 	s.bury()
 	s.mu.Lock()
 	batch := s.outbox

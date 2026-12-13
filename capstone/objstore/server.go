@@ -237,15 +237,35 @@ func (s *Server) leader() string { return s.host.Leader(metadata) }
 // Close stops the node. Everything acknowledged is already on disk.
 func (s *Server) Close() error {
 	s.mu.Lock()
+	again := s.closed
 	s.closed = true
 	s.mu.Unlock()
+	if again {
+		return nil
+	}
 	s.stop()
 	s.workers.Wait()
+	// A scrub may be running that someone else started. Wait for it to stop,
+	// and keep its place, so that no other begins.
+	s.scrubbing <- struct{}{}
 	return s.host.Close()
+}
+
+// closing refuses a proposal from a node that is being closed. Requests and
+// scrubs it was in the middle of may still be running, and what they proposed
+// would or would not reach the log according to how far Close had got.
+func (s *Server) closing() error {
+	if s.done.Err() != nil {
+		return fmt.Errorf("%w: %w", group.ErrNotLeader, errClosing)
+	}
+	return nil
 }
 
 // execute runs a metadata command through Raft. Only the leader can.
 func (s *Server) execute(ctx context.Context, c command) (result, error) {
+	if err := s.closing(); err != nil {
+		return result{}, err
+	}
 	var encoded bytes.Buffer
 	if err := gob.NewEncoder(&encoded).Encode(c); err != nil {
 		return result{}, err

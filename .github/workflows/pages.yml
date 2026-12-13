@@ -65,10 +65,16 @@ jobs:
         with:
           go-version-file: capstone/go.mod
           cache: false # no dependencies to cache
+      # Pinned to one revision and checked, so the model cannot change unseen.
+      - if: matrix.group == 'others'
+        name: Fetch the model
+        working-directory: capstone
+        run: minilm/fetch.sh
       - name: Test Go
         working-directory: capstone
         env:
           GROUP: ${{ matrix.group }}
+          MINILM_REQUIRED: ${{ matrix.group == 'others' && '1' || '' }}
         run: |
           ledger='/ledger$'
           proofs='/(stark|sigma|zkvm)$'

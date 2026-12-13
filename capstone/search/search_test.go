@@ -32,10 +32,10 @@ func build(t *testing.T, config CrawlConfig) (*Index, CrawlStats) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Build(pages, store); err != nil {
+	if err := Build(pages, store, nil); err != nil {
 		t.Fatal(err)
 	}
-	ix, err := Open(store)
+	ix, err := Open(store, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

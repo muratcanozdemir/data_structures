@@ -7,7 +7,8 @@
 <style>
   body { font: 15px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
   form { display: flex; gap: .5rem; }
-  input { flex: 1; padding: .5rem; font: inherit; }
+  form input { flex: 1; padding: .5rem; font: inherit; }
+  .like { border: 0; background: none; padding: 0; color: #06c; font: inherit; cursor: pointer; }
   ol { list-style: none; padding: 0; }
   li { margin: 1.2rem 0; overflow-wrap: anywhere; }
   .title { font-size: 1.1rem; }
@@ -23,12 +24,14 @@
   <datalist id="suggestions"></datalist>
   <button>Search</button>
 </form>
+<label class="meta" id="by-meaning" hidden><input type="checkbox" id="vector"> search by meaning (a result need not hold the words)</label>
 <p id="status" role="status" class="meta"></p>
 <ol id="results"></ol>
 <script>
 const input = document.getElementById("q");
 const status = document.getElementById("status");
 let asked = 0;
+let meaning = false; // whether the server has a model
 
 const getJSON = async url => {
   const response = await fetch(url);
@@ -44,28 +47,44 @@ function element(tag, text, className) {
   return out;
 }
 
-function result(hit) {
+function result(hit, vector) {
   const item = document.createElement("li");
   const link = element("a", hit.title || hit.url, "title");
   link.href = hit.url;
   const snippet = document.createElement("div");
   snippet.append(...(hit.snippet || []).map(s => element(s.match ? "mark" : "span", s.text)));
+  const like = element("button", "Similar pages", "like");
+  like.type = "button";
+  like.onclick = () => show("/api/similar?url=" + encodeURIComponent(hit.url),
+    total => `${total} page${total === 1 ? "" : "s"} like “${hit.title || hit.url}”`, true);
+  const score = `${vector ? "similarity" : "score"} ${hit.score.toFixed(2)}`;
   item.append(link, element("div", hit.url, "meta"), snippet,
-    element("div", `score ${hit.score.toFixed(2)} · PageRank ${hit.rank.toFixed(2)}× average`, "meta"));
+    element("div", `${score} · PageRank ${hit.rank.toFixed(2)}× average`, "meta"));
+  if (meaning) item.append(like);
   return item;
 }
 
-async function search(query) {
+async function show(url, describe, vector) {
   const mine = ++asked;
   try {
-    const found = await getJSON("/api/search?q=" + encodeURIComponent(query));
+    const found = await getJSON(url);
     if (mine !== asked) return; // a newer search has started
-    status.textContent = `${found.total} matching page${found.total === 1 ? "" : "s"}`;
-    document.getElementById("results").replaceChildren(...found.hits.map(result));
+    status.textContent = describe(found.total);
+    document.getElementById("results").replaceChildren(...found.hits.map(hit => result(hit, vector)));
   } catch (error) {
     status.textContent = error.message;
   }
 }
+
+const vector = document.getElementById("vector");
+
+function search(query) {
+  return show("/api/search?q=" + encodeURIComponent(query) + (vector.checked ? "&mode=meaning" : ""),
+    total => `${total} ${vector.checked ? "close" : "matching"} page${total === 1 ? "" : "s"}`,
+    vector.checked);
+}
+
+vector.onchange = () => { if (input.value) search(input.value); };
 
 document.getElementById("form").onsubmit = event => {
   event.preventDefault();
@@ -81,7 +100,11 @@ input.oninput = async () => {
 };
 
 input.value = new URLSearchParams(location.search).get("q") || "";
-if (input.value) search(input.value);
+getJSON("/api/stats").then(stats => {
+  meaning = stats.meaning;
+  document.getElementById("by-meaning").hidden = !meaning;
+  if (input.value) search(input.value);
+});
 </script>
 </body>
 </html>

@@ -251,6 +251,10 @@ var commands = map[string]func(t *testing.T, dir string){
 		url := "http://" + at["127.0.0.1:8201"] + "/topics/jobs/"
 		ask(t, "POST", url+"messages", `{"key": "k", "value": "aGVsbG8="}`, http.StatusOK)
 	},
+	"hnsw": func(t *testing.T, dir string) {
+		out := succeed(t, dir, "", "hnsw", "-n", "300", "-queries", "20", "-dim", "8")
+		wantIn(t, out, "clustered: 300 vectors", "uniform: 300 vectors", "ef 640")
+	},
 	"compare": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "compare", "-keys", "5"), "5 keys", "acknowledged writes lost")
 	},
@@ -346,9 +350,20 @@ var commands = map[string]func(t *testing.T, dir string){
 		// The demonstration sites need three ports in a row.
 		listen := free(t)
 		first := threePorts(t)
-		printed := serve(t, dir, "search", "-listen", listen, "-demo-port", first, "-max", "20")
+		// The model is used if minilm/fetch.sh has fetched it.
+		model, err := filepath.Abs("../data/minilm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, missing := os.Stat(filepath.Join(model, "model.safetensors"))
+		printed := serve(t, dir, "search", "-listen", listen, "-demo-port", first, "-max", "20", "-model", model)
 		wantIn(t, ask(t, "GET", "http://"+listen+"/", "", http.StatusOK), "<")
 		wantIn(t, printed.String(), "crawl:", "stored")
+		if missing == nil {
+			wantIn(t, ask(t, "GET", "http://"+listen+"/api/search?q=agreement&mode=meaning", "", http.StatusOK), "/")
+		} else {
+			wantIn(t, printed.String(), "keyword only")
+		}
 	},
 	"sqldb": func(t *testing.T, dir string) {
 		out := succeed(t, dir, strings.Join([]string{

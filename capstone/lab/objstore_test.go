@@ -260,8 +260,8 @@ func (o *objects) fault(s *sim) {
 }
 
 // final repairs everything, with the network mended, before the last reads.
-// Within a few rounds every node's scrub must come to find nothing wrong:
-// nothing may be beyond repair. A message can still straggle, so one round that
+// Within a few rounds every node's scrub must come to find nothing to do:
+// nothing may be beyond repair, and nothing left lying about. A message can still straggle, so one round that
 // fails proves nothing.
 func (o *objects) final(s *sim) []request {
 	clean := false
@@ -279,7 +279,8 @@ func (o *objects) final(s *sim) []request {
 					o.repaired += r.got.Repaired
 					o.moved += r.got.Moved
 					s.note("round %d, scrub of %s: %+v %v", round, id, r.got, r.err)
-					clean = clean && r.err == nil && r.got.Repaired == 0 && r.got.Moved == 0
+					clean = clean && r.err == nil && r.got.Repaired == 0 && r.got.Moved == 0 &&
+						r.got.Removed == 0
 				default:
 					s.deliver()
 					s.collect()

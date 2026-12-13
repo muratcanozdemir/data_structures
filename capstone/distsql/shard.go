@@ -117,7 +117,7 @@ func (s *shard) blocking(r span, ts uint64) *lock {
 
 func (s *shard) scan(r span, ts uint64) []bptree.Pair {
 	var out []bptree.Pair
-	for key := range s.state.Versions {
+	for _, key := range slices.Sorted(maps.Keys(s.state.Versions)) {
 		if r.holds(key) {
 			if value, ok := s.at(key, ts); ok {
 				out = append(out, bptree.Pair{Key: key, Value: value})

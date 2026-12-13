@@ -308,15 +308,18 @@ func (s *sim) handle(m message) {
 // nudge moves the clock a hair after each event, so that no two of the timeouts
 // they start can expire at the same instant and race, then collects the result.
 func (s *sim) nudge() {
-	time.Sleep(time.Microsecond)
+	time.Sleep(time.Nanosecond)
 	s.settle()
 }
 
 // pass lets one tick of fake time go by. Servers keep time on whole ticks and
-// the simulator acts about halfway between, so the two never coincide.
+// the simulator acts between them, so the two never coincide. Where between
+// them differs from tick to tick: with the same place every time, a timeout
+// begun in one tick and a shorter one begun later could expire together.
 func (s *sim) pass() {
 	s.now++
-	time.Sleep(time.Until(s.began.Add(time.Duration(s.now)*tick + tick/2)))
+	offset := tick/4 + time.Duration(s.now%1024)*8*time.Microsecond
+	time.Sleep(time.Until(s.began.Add(time.Duration(s.now)*tick + offset)))
 	s.settle()
 }
 

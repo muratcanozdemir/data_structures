@@ -1,0 +1,122 @@
+package dynamo
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/lsm"
+	"github.com/muratcanozdemir/data_structures/capstone/vclock"
+)
+
+// traffic counts what anti-entropy puts in request and response bodies.
+type traffic struct{ requests, bytes int }
+
+type countingBody struct {
+	io.ReadCloser
+	t *traffic
+}
+
+func (b countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.t.bytes += n
+	return n, err
+}
+
+type countingWriter struct {
+	http.ResponseWriter
+	t *traffic
+}
+
+func (w countingWriter) Write(p []byte) (int, error) {
+	w.t.bytes += len(p)
+	return w.ResponseWriter.Write(p)
+}
+
+// One round of anti-entropy between two replicas of 20,000 keys, of which b has
+// newer values for some. The figures are printed, to be compared across changes.
+func TestAntiEntropyBytes(t *testing.T) {
+	const keys = 20000
+	name := func(i int) string { return fmt.Sprintf("key-%06d", i) }
+	for _, differing := range []int{0, 1, 10, 100, 1000} {
+		config := Config{Nodes: map[string]string{}, N: 2, R: 1, W: 1}
+		listeners := map[string]net.Listener{}
+		for _, id := range []string{"a", "b"} {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			listeners[id], config.Nodes[id] = l, l.Addr().String()
+		}
+		var count traffic
+		nodes := map[string]*Node{}
+		for id, l := range listeners {
+			dir := t.TempDir()
+			fill(t, dir, keys, func(i int) (string, Record) {
+				version := Version{Dot: vclock.Dot{Node: "a", Counter: 1}, Value: fmt.Appendf(nil, "%0100d", i)}
+				if id == "b" && differing > 0 && i%(keys/differing) == 0 {
+					version.Dot.Counter, version.Past = 2, vclock.Clock{"a": 1}
+				}
+				return name(i), Record{Versions: []Version{version}}
+			})
+			node, err := Open(id, dir, config, Options{GossipEvery: time.Hour, SyncEvery: time.Hour})
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler := node.Handler()
+			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				count.requests++
+				r.Body = countingBody{r.Body, &count}
+				handler.ServeHTTP(countingWriter{w, &count}, r)
+			})}
+			go server.Serve(l)
+			nodes[id] = node
+			defer node.Close()
+			defer server.Close()
+		}
+
+		if err := nodes["a"].Sync("b"); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("anti-entropy: %d keys, %d differ: %d requests, %d bytes\n",
+			keys, differing, count.requests, count.bytes)
+
+		for i := range keys {
+			a, errA := nodes["a"].held(name(i))
+			b, errB := nodes["b"].held(name(i))
+			if errA != nil || errB != nil || a.digest() != b.digest() {
+				t.Fatalf("%d differ: replicas of %s disagree: %v %v", differing, name(i), errA, errB)
+			}
+		}
+	}
+}
+
+// fill writes records straight into a data directory, before a node opens it.
+func fill(t *testing.T, dir string, keys int, record func(int) (string, Record)) {
+	t.Helper()
+	db, err := lsm.Open(dir, lsm.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch []lsm.Op
+	for i := range keys {
+		key, r := record(i)
+		data, err := encode(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch = append(batch, lsm.Op{Key: dataPrefix + key, Value: data})
+		if len(batch) == 1000 || i == keys-1 {
+			if err := db.Write(batch...); err != nil {
+				t.Fatal(err)
+			}
+			batch = batch[:0]
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

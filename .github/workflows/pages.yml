@@ -29,12 +29,11 @@ jobs:
         with:
           go-version-file: capstone/go.mod
           cache: false # no dependencies to cache
-      - name: Test Go
+      - name: Check Go
         working-directory: capstone
         run: |
           test -z "$(gofmt -l .)"
           go vet ./...
-          go test -race $(go list ./... | grep -v '/lab$')
       - name: Install mdBook
         run: |
           curl -sSfL -o mdbook.tar.gz "https://github.com/rust-lang/mdBook/releases/download/$MDBOOK_VERSION/mdbook-$MDBOOK_VERSION-x86_64-unknown-linux-gnu.tar.gz"
@@ -50,10 +49,50 @@ jobs:
         with:
           path: book
 
-  # On its own runner, so that it runs at the same time as the rest, and its
-  # constant disk syncs do not make other tests time out.
+  # The slowest packages get runners of their own. "others" is whatever they do
+  # not name, so that a new package is tested without being listed here.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [ledger, proofs, others]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: capstone/go.mod
+          cache: false # no dependencies to cache
+      - name: Test Go
+        working-directory: capstone
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          ledger='/ledger$'
+          proofs='/(stark|sigma|zkvm)$'
+          all=$(go list ./... | grep -v '/lab$')
+          case $GROUP in
+            ledger) packages=$(grep -E "$ledger" <<<"$all") ;;
+            proofs) packages=$(grep -E "$proofs" <<<"$all") ;;
+            others) packages=$(grep -vE "$ledger|$proofs" <<<"$all") ;;
+          esac
+          go test -race $packages
+
+  # Apart from the other tests, so that its constant disk syncs do not make them
+  # time out. The replay test runs every system twice, so it has its own runner.
   lab:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: systems
+            select: -skip
+          - name: replay
+            select: -run
+    name: lab (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,11 +103,13 @@ jobs:
           cache: false # no dependencies to cache
       - name: Run the correctness lab
         working-directory: capstone
-        run: go test -race ./lab
+        env:
+          SELECT: ${{ matrix.select }}
+        run: go test -race ./lab "$SELECT" '^TestSameSeedSameRun$'
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, lab]
+    needs: [build, test, lab]
     runs-on: ubuntu-latest
     permissions:
       pages: write

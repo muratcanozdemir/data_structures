@@ -42,7 +42,7 @@ func nextChange(m raft.Membership, size int, gone func(string) bool, spare strin
 // too long to be waited for. Only the leader can, and it can commit only while
 // a majority answers it, so a node cut off from the others changes nothing.
 func (s *Server) replaceVoters(ctx context.Context) (changed int, err error) {
-	if s.options.ReplaceAfter < 0 {
+	if s.options.ReplaceAfter < 0 || s.closing() != nil {
 		return 0, nil
 	}
 	m := s.host.Members(metadata)

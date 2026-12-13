@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/muratcanozdemir/data_structures/capstone/record"
@@ -116,8 +118,8 @@ func (db *DB) Get(key string) ([]byte, bool, error) {
 	if op, ok := db.memtable[key]; ok {
 		return bytes.Clone(op.Value), !op.Delete, nil
 	}
-	for i := len(db.tables) - 1; i >= 0; i-- { // newest first
-		op, ok, err := db.tables[i].get(key)
+	for _, t := range slices.Backward(db.tables) { // newest first
+		op, ok, err := t.get(key)
 		if err != nil || ok {
 			return op.Value, ok && !op.Delete, err
 		}
@@ -238,9 +240,7 @@ func (db *DB) merged() (map[string]Op, error) {
 			merged[op.Key] = op
 		}
 	}
-	for key, op := range db.memtable {
-		merged[key] = op
-	}
+	maps.Copy(merged, db.memtable)
 	return merged, nil
 }
 

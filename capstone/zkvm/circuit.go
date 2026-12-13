@@ -3,6 +3,7 @@ package zkvm
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
 )
@@ -102,8 +103,8 @@ func (p Program) constraints(row, next, public []stark.Elem) []stark.Elem {
 	zero := func(x stark.Elem) { out = append(out, x) }
 	boolean := func(x stark.Elem) { zero(x.Mul(x.Sub(1))) }
 	number := func(columns []stark.Elem) (sum stark.Elem) {
-		for k := len(columns) - 1; k >= 0; k-- {
-			sum = sum.Add(sum).Add(columns[k])
+		for _, column := range slices.Backward(columns) {
+			sum = sum.Add(sum).Add(column)
 		}
 		return sum
 	}

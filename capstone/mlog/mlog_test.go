@@ -88,7 +88,7 @@ func TestConsistency(t *testing.T) {
 // A log that rewrites an old entry cannot link its old root to its new one.
 func TestRewrittenHistory(t *testing.T) {
 	honest := grow(20)
-	for changed := uint64(0); changed < 13; changed++ {
+	for changed := range uint64(13) {
 		forked := &Tree{}
 		for i := range uint64(20) {
 			if i == changed {

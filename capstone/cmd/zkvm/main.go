@@ -108,7 +108,7 @@ func numbers(list string) ([]uint32, error) {
 		return nil, nil
 	}
 	var out []uint32
-	for _, word := range strings.Split(list, ",") {
+	for word := range strings.SplitSeq(list, ",") {
 		n, err := strconv.ParseUint(strings.TrimSpace(word), 0, 32)
 		if err != nil {
 			return nil, fmt.Errorf("%q is not a 32-bit number", word)

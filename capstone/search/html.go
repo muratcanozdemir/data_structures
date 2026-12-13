@@ -85,7 +85,7 @@ var inline = map[string]bool{"a": true, "abbr": true, "b": true, "code": true, "
 func collapse(s string) string { return strings.Join(strings.Fields(html.UnescapeString(s)), " ") }
 
 func hasToken(list, want string) bool {
-	for _, token := range strings.Fields(list) {
+	for token := range strings.FieldsSeq(list) {
 		if strings.EqualFold(token, want) {
 			return true
 		}

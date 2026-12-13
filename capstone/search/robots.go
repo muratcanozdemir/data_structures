@@ -25,7 +25,7 @@ func parseRobots(text, agent string) robots {
 	foundNamed := false
 	var current []*robots // the groups the following rules belong to
 	inRules := true
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line, _, _ = strings.Cut(line, "#")
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {

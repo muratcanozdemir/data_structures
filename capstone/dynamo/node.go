@@ -2,7 +2,8 @@
 // Dynamo. It stays writable when nodes fail or the network splits, and repairs
 // the differences afterwards. Keys are placed by consistent hashing, replicas
 // are stored in LSM trees, writes are versioned with dotted version vectors,
-// and replicas converge through read repair, hinted handoff and Merkle trees.
+// and replicas converge through read repair, hinted handoff and range-based set
+// reconciliation.
 // Failures are detected by gossip.
 //
 // There is no authentication or TLS: run it only on a trusted network.
@@ -10,7 +11,6 @@ package dynamo
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -24,7 +24,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/crdt"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
-	"github.com/muratcanozdemir/data_structures/capstone/merkle"
+	"github.com/muratcanozdemir/data_structures/capstone/reconcile"
 	"github.com/muratcanozdemir/data_structures/capstone/ring"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
 )
@@ -55,6 +55,14 @@ const (
 	hintPrefix = "h/" // h/<intended node>/<key>
 )
 
+// Limits on one anti-entropy message. What is left out still differs, so a later
+// round finds it again.
+const (
+	maxBatch  = 8 << 20 // bytes of records
+	maxRanges = 4096
+	maxTurns  = 32 // request and reply pairs in one round
+)
+
 // Node is one member of the store.
 type Node struct {
 	id       string
@@ -66,6 +74,10 @@ type Node struct {
 
 	mu sync.Mutex // makes read-modify-write of a record atomic
 	db *lsm.DB
+	// What background repair needs to know of the store, kept up to date under
+	// mu so that it never has to read all of it.
+	shared map[string]*reconcile.Set // peer -> digests of the keys both hold
+	hints  map[string]bool           // stored keys of the records held for others
 
 	stop    context.CancelFunc
 	done    context.Context
@@ -100,6 +112,14 @@ func Open(id, dir string, config Config, options Options) (*Node, error) {
 		ring:     ring.New(names, 100),
 		detector: gossip.New(id, peers, 8*options.GossipEvery),
 		client:   &http.Client{Timeout: time.Second},
+	}
+	n.shared, n.hints = map[string]*reconcile.Set{}, map[string]bool{}
+	for _, peer := range peers {
+		n.shared[peer] = &reconcile.Set{}
+	}
+	if err := n.indexAll(); err != nil {
+		db.Close()
+		return nil, err
 	}
 	n.done, n.stop = context.WithCancel(context.Background())
 	n.every(options.GossipEvery, n.gossipOnce)
@@ -136,6 +156,46 @@ func (n *Node) Close() error {
 	return n.db.Close()
 }
 
+// indexAll reads the whole store, once, when it is opened.
+func (n *Node) indexAll() error {
+	all, err := n.db.Dump()
+	if err != nil {
+		return err
+	}
+	for stored, data := range all {
+		var r Record
+		if err := decode(data, &r); err != nil {
+			return err
+		}
+		n.index(stored, r)
+	}
+	return nil
+}
+
+// index notes that r is now stored under stored.
+func (n *Node) index(stored string, r Record) {
+	if strings.HasPrefix(stored, hintPrefix) {
+		n.hints[stored] = true
+		return
+	}
+	key, ok := strings.CutPrefix(stored, dataPrefix)
+	if !ok {
+		return
+	}
+	// A coordinator may keep a copy of a key it is not a replica of. Such a
+	// copy is shared with nobody.
+	holders := n.replicas(key)
+	if !slices.Contains(holders, n.id) {
+		return
+	}
+	digest := r.digest()
+	for _, holder := range holders {
+		if holder != n.id {
+			n.shared[holder].Put(key, digest[:])
+		}
+	}
+}
+
 // replicas returns the nodes that should hold key.
 func (n *Node) replicas(key string) []string {
 	return n.ring.Successors(key)[:n.config.N]
@@ -163,7 +223,11 @@ func (n *Node) update(key string, change func(Record) Record) (Record, error) {
 	if err != nil {
 		return r, err
 	}
-	return r, n.db.Write(lsm.Op{Key: key, Value: data})
+	if err := n.db.Write(lsm.Op{Key: key, Value: data}); err != nil {
+		return r, err
+	}
+	n.index(key, r)
+	return r, nil
 }
 
 // Put stores a new value that replaces what past covers. Concurrent writes are
@@ -352,106 +416,108 @@ func (n *Node) Get(key string) (Record, error) {
 func (n *Node) PendingHints() (int, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	all, err := n.db.Dump()
-	count := 0
-	for key := range all {
-		if strings.HasPrefix(key, hintPrefix) {
-			count++
-		}
-	}
-	return count, err
+	return len(n.hints), nil
 }
 
 // DeliverHints passes held records on to their intended replicas.
 func (n *Node) DeliverHints() {
 	n.mu.Lock()
-	all, err := n.db.Dump() // fine for a demo; a real store would index hints
+	held := slices.Sorted(maps.Keys(n.hints))
 	n.mu.Unlock()
-	if err != nil {
-		return
-	}
-	for stored, data := range all {
-		rest, ok := strings.CutPrefix(stored, hintPrefix)
-		if !ok {
-			continue
-		}
+	for _, stored := range held {
+		rest := strings.TrimPrefix(stored, hintPrefix)
 		target, key, _ := strings.Cut(rest, "/")
-		var record Record
-		if decode(data, &record) != nil || n.sendRecord(target, key, record, "") != nil {
+		n.mu.Lock()
+		record, err := n.load(stored)
+		n.mu.Unlock()
+		if err != nil || n.sendRecord(target, key, record, "") != nil {
 			continue
 		}
 		n.mu.Lock()
 		// Drop the hint unless it changed while it was being sent.
 		if current, err := n.load(stored); err == nil && current.digest() == record.digest() {
-			n.db.Write(lsm.Op{Key: stored, Delete: true})
+			if n.db.Write(lsm.Op{Key: stored, Delete: true}) == nil {
+				delete(n.hints, stored)
+			}
 		}
 		n.mu.Unlock()
 	}
 }
 
-// shared returns the records for the keys that both this node and peer hold.
-func (n *Node) shared(peer string) (map[string]Record, error) {
-	n.mu.Lock()
-	all, err := n.db.Dump()
-	n.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]Record{}
-	for stored, data := range all {
-		key, ok := strings.CutPrefix(stored, dataPrefix)
-		if !ok {
-			continue
-		}
-		holders := n.replicas(key)
-		if !slices.Contains(holders, n.id) || !slices.Contains(holders, peer) {
-			continue
-		}
-		var r Record
-		if err := decode(data, &r); err != nil {
-			return nil, err
-		}
-		out[key] = r
-	}
-	return out, nil
-}
-
-func tree(records map[string]Record) *merkle.Tree {
-	digests := map[string][sha256.Size]byte{}
-	for key, r := range records {
-		digests[key] = r.digest()
-	}
-	return merkle.Build(digests)
-}
-
-// Sync is one round of anti-entropy: compare Merkle trees with peer and
-// exchange the records in the buckets that differ.
+// Sync is one round of anti-entropy with peer: range-based set reconciliation of
+// the keys both hold, exchanging the records that differ.
 func (n *Node) Sync(peer string) error {
-	mine, err := n.shared(peer)
-	if err != nil {
-		return err
+	n.mu.Lock()
+	set := n.shared[peer]
+	var message syncMessage
+	if set != nil {
+		message = syncMessage{From: n.id, Ranges: set.Start()}
 	}
-	buckets, err := tree(mine).Diff(func(nodes []int) ([]merkle.Hash, error) {
-		var hashes []merkle.Hash
-		return hashes, n.call(peer, "/internal/tree", treeRequest{n.id, nodes}, &hashes)
-	})
-	if err != nil || len(buckets) == 0 {
-		return err
+	n.mu.Unlock()
+	if set == nil {
+		return fmt.Errorf("%q is not a peer", peer)
 	}
-	request := syncRequest{From: n.id, Buckets: buckets, Records: map[string]Record{}}
-	for key, r := range mine {
-		if slices.Contains(buckets, merkle.Bucket(key)) {
-			request.Records[key] = r
+	for range maxTurns {
+		var reply syncMessage
+		if err := n.call(peer, "/internal/sync", message, &reply); err != nil {
+			return err
 		}
-	}
-	var theirs map[string]Record
-	if err := n.call(peer, "/internal/sync", request, &theirs); err != nil {
-		return err
-	}
-	for key, r := range theirs {
-		if err := n.store(key, r, ""); err != nil {
+		var err error
+		if message, err = n.answer(peer, reply); err != nil || message.empty() {
 			return err
 		}
 	}
-	return nil
+	return nil // concurrent writes can keep a round going; the next one goes on
+}
+
+// answer takes in one message from peer and returns what to say back. Both sides
+// of a round use it.
+func (n *Node) answer(peer string, m syncMessage) (syncMessage, error) {
+	out := syncMessage{From: n.id}
+	records := map[string]Record{}
+	size := 0
+	add := func(key string, r Record) {
+		if size < maxBatch {
+			records[key], size = r, size+len(key)+r.size()
+		}
+	}
+	incoming := map[string]Record{}
+	if len(m.Records) > 0 {
+		if err := decode(m.Records, &incoming); err != nil {
+			return out, err
+		}
+	}
+	for key, theirs := range incoming {
+		merged, err := n.update(dataPrefix+key, func(old Record) Record { return Merge(old, theirs) })
+		if err != nil {
+			return out, err
+		}
+		if merged.digest() != theirs.digest() {
+			add(key, merged) // the sender is behind
+		}
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	set := n.shared[peer]
+	if set == nil {
+		return out, fmt.Errorf("%q is not a peer", peer)
+	}
+	ranges, send, want := set.Answer(m.Ranges[:min(len(m.Ranges), maxRanges)])
+	out.Ranges, out.Want = ranges, want
+	for _, key := range slices.Concat(send, m.Want) {
+		if size >= maxBatch {
+			break
+		}
+		record, err := n.load(dataPrefix + key)
+		if err != nil {
+			return out, err
+		}
+		add(key, record)
+	}
+	var err error
+	if len(records) > 0 {
+		out.Records, err = encode(records)
+	}
+	return out, err
 }

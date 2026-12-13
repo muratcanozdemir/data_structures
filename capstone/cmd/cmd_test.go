@@ -269,6 +269,13 @@ var commands = map[string]func(t *testing.T, dir string){
 		for _, id := range []string{"d1", "d2", "d3", "d4", "d5"} {
 			serve(t, dir, "dynamonode", "-config", config, "-id", id)
 		}
+		// Every node must be up before the first write: one that misses its
+		// quorum is still stored, so ask would add the number again.
+		for written, address := range at {
+			if strings.HasPrefix(written, "127.0.0.1:81") {
+				ask(t, "GET", "http://"+address+"/kv/nothing", "", http.StatusNotFound)
+			}
+		}
 		url := "http://" + at["127.0.0.1:8101"] + "/counter/visits"
 		ask(t, "POST", url, "3", http.StatusOK)
 		wantIn(t, ask(t, "GET", url, "", http.StatusOK), `"counter":3`)

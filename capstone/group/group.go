@@ -47,6 +47,9 @@ type Options struct {
 	Transport http.RoundTripper
 	Seed      uint64  // makes election timeouts repeatable; zero means random
 	Disk      disk.FS // where state is kept; nil means the real disk
+	// Resolve gives the address of a node that was not in New's list, or "" if
+	// it is not known. It is called from many goroutines.
+	Resolve func(id string) string
 }
 
 type waiter struct {
@@ -79,11 +82,13 @@ type Host struct {
 	nodes    map[string]string // ID -> host:port
 	options  Options
 	replicas map[string]*replica
-	queues   map[string]chan envelope
 	client   *http.Client
 	stop     context.CancelFunc
 	done     context.Context
 	workers  sync.WaitGroup
+
+	mu     sync.Mutex               // guards queues, and starting their workers
+	queues map[string]chan envelope // by the node they lead to
 }
 
 // New creates a host with no groups. Add them, then call Start.
@@ -136,11 +141,9 @@ func (h *Host) Add(name string, members []string, dir string, machine Machine) e
 
 // Start begins sending messages and keeping time.
 func (h *Host) Start() {
-	for id, address := range h.nodes {
+	for id := range h.nodes {
 		if id != h.id {
-			queue := make(chan envelope, 1024)
-			h.queues[id] = queue
-			h.workers.Go(func() { h.deliver(address, queue) })
+			h.queue(id)
 		}
 	}
 	for name, r := range h.replicas {
@@ -162,7 +165,9 @@ func (h *Host) Start() {
 
 // Close stops the host. Everything acknowledged is already on disk.
 func (h *Host) Close() error {
-	h.stop()
+	h.mu.Lock()
+	h.stop() // no queue is added from here on
+	h.mu.Unlock()
 	h.workers.Wait()
 	var errs []error
 	for _, r := range h.replicas {
@@ -225,10 +230,10 @@ func (h *Host) Execute(ctx context.Context, name string, command []byte) (any, e
 }
 
 // Change adds or removes one member of a group and waits for that to commit.
-// The server being added must be running and listed in every host's nodes. An
-// error from raft means that nothing was changed.
+// The server being added must be running, and every host must be able to find
+// its address. An error from raft means that nothing was changed.
 func (h *Host) Change(ctx context.Context, name string, change raft.Change) error {
-	if _, ok := h.nodes[change.ID]; !ok && change.Type != raft.Remove {
+	if h.address(change.ID) == "" && change.Type != raft.Remove {
 		return fmt.Errorf("%w: unknown node %q", raft.ErrBadChange, change.ID)
 	}
 	_, err := h.replicate(ctx, name, func(node *raft.Node) (uint64, uint64, error) {
@@ -326,17 +331,46 @@ func (h *Host) post(name string, m raft.Message) {
 		return
 	}
 	select {
-	case h.queues[m.To] <- envelope{name, m}:
-	default:
+	case h.queue(m.To) <- envelope{name, m}:
+	default: // full, or closing
 	}
 }
 
-func (h *Host) deliver(address string, queue <-chan envelope) {
+// queue holds the messages for one node, and is made when first needed. It is
+// nil once the host is closing.
+func (h *Host) queue(id string) chan<- envelope {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	queue := h.queues[id]
+	if queue == nil && h.done.Err() == nil {
+		queue = make(chan envelope, 1024)
+		h.queues[id] = queue
+		h.workers.Go(func() { h.deliver(id, queue) })
+	}
+	return queue
+}
+
+// address is where a node answers, or "" if nobody can say.
+func (h *Host) address(id string) string {
+	if a, ok := h.nodes[id]; ok {
+		return a
+	}
+	if h.options.Resolve != nil {
+		return h.options.Resolve(id)
+	}
+	return ""
+}
+
+func (h *Host) deliver(to string, queue <-chan envelope) {
 	for {
 		select {
 		case <-h.done.Done():
 			return
 		case e := <-queue:
+			address := h.address(to) // it may have moved
+			if address == "" {
+				continue
+			}
 			var body bytes.Buffer
 			if err := gob.NewEncoder(&body).Encode(e.message); err != nil {
 				continue
@@ -365,7 +399,7 @@ func (h *Host) ServeRaft(w http.ResponseWriter, request *http.Request) {
 	}
 	r := h.replicas[name]
 	// Who is in the group is Raft's business: this host may be behind.
-	if _, known := h.nodes[m.From]; r == nil || !known || m.To != h.id || m.From == h.id {
+	if r == nil || h.address(m.From) == "" || m.To != h.id || m.From == h.id {
 		http.Error(w, "no such group or node", http.StatusBadRequest)
 		return
 	}

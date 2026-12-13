@@ -9,7 +9,7 @@ times the space.
 
 ```text
  client ──HTTP──▶ leader ──┬─ 1. register the version    ┐ Raft, on five
-                           ├─ 2. send one shard to each  │ fixed nodes
+                           ├─ 2. send one shard to each  │ of the nodes
                            └─ 3. commit the manifest     ┘
 
  any number of other nodes keep shards too, and all find each other by gossip
@@ -44,7 +44,8 @@ go run ./cmd/objstore -id o9 -listen 127.0.0.1:8909
 ```
 
 Ten minutes after it stops (`-dead-after`, given to the eight), its shards are
-rebuilt elsewhere.
+rebuilt elsewhere. While it runs, it can also
+[take over the metadata](#replacing-a-metadata-node) from one of the first five.
 
 ## Any four of six
 
@@ -110,10 +111,9 @@ The other way round, a write finishing in between would look like rubbish.
 
 ## Nodes that come and go
 
-The five nodes in the config keep the metadata, and are fixed, since this
-[Raft](raft.md) cannot change its members. Any other node joins by telling them
-its name and address. Heartbeats spread by gossip, carrying addresses with
-them:
+The five nodes in the config keep the metadata at first. Any other node joins by
+telling them its name and address. Heartbeats spread by gossip, carrying
+addresses with them:
 
 ```go
 {{#include ../capstone/objstore/members.go:gossip}}
@@ -147,12 +147,48 @@ two shards were moved, a third holder died before either was rebuilt, and an
 object with five shards on disk could not be read.
 
 
+## Replacing a metadata node
+
+Who keeps the metadata can change while the store serves, one node at a time, as
+in the [key-value store](capstone.md#changing-members). To put `o9` in the place
+of `o1`:
+
+```sh
+curl -L -X POST localhost:8902/metadata/add/o9       # as a learner
+curl -L -X POST localhost:8902/metadata/promote/o9   # 409 until it has caught up
+curl -L -X POST localhost:8902/metadata/remove/o1
+curl -L localhost:8902/metadata                      # who keeps it now
+```
+
+```go
+{{#include ../capstone/objstore/metadata.go:change}}
+```
+
+Every node has a replica of the metadata, empty and silent until it is added, so
+any node can take over. A replacement needs a name that was never used: a node
+that comes back with an empty disk under an old one has forgotten how it voted.
+
+The config still lists the first five, which may be gone. So each node writes
+down the addresses it has heard, and who kept the metadata at its last scrub:
+
+```go
+{{#include ../capstone/objstore/metadata.go:book}}
+```
+
+A node that does not vote sends its clients to one that does. That covers a node
+removed while it was down, which may never be told: at its next scrub it learns
+who keeps the metadata now. A **new** node knows only the config, so once all of
+the first five are gone, list some running nodes there as `"seeds"`. Do not edit
+`"nodes"`: it says who started the group.
+
+## What survives
 
 A write is acknowledged once **five** of the six shards are on disk.
 
 - Right after the acknowledgement, the object survives losing **one** more disk.
 - Once repair has placed the sixth, it survives **two**.
-- Metadata is safe while three of the five nodes keep their Raft logs.
+- Metadata is safe while three of the five nodes that keep it keep their Raft
+  logs. Replacing a dead one restores the margin.
 - A node that stays dead is made up for, if six others are left. The count of
   disks that may be lost starts again once its shards are rebuilt.
 
@@ -186,21 +222,23 @@ go test ./lab -run TestObjectStore
 `erasure` loses every possible set of shards for several shapes of code. The
 [correctness lab](correctness_lab.md) runs eight nodes under crashes,
 partitions and lost messages. It also empties disks, flips bits and kills nodes
-for good, one disk at a time, letting each loss be made up before the next. It
-checks that what clients saw is linearizable, that four objects written once
-survive all of it, and, at the end, that two more disks can be emptied and
-everything still read. In forty seeds, disks were damaged 89 times, 30 of those
-by a node dying, and 367 shards were moved.
+for good, one disk at a time, letting each loss be made up before the next. All
+the while it replaces the nodes that keep the metadata, dead or alive. It checks
+that what clients saw is linearizable, that four objects written once survive all
+of it, and, at the end, that two more disks can be emptied and everything still
+read. In forty seeds, disks were damaged 95 times, 39 of those by a node dying,
+365 shards were moved, and 22 dead metadata nodes were replaced.
 
-Eleven bugs were planted, one at a time:
+Nineteen bugs were planted, one at a time, and the lab run on forty seeds with
+each. Eleven are in storing and repair:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|
 | A rebuilt shard is never written | yes | yes |
 | Damaged files pass the scrub | yes | yes |
 | A scrub removes shards still being written | yes | yes |
-| Shards are moved without checking they can be rebuilt | yes | yes |
-| Acknowledged after three shards | **no** | yes |
+| Acknowledged after three shards | yes | yes |
+| Shards are moved without checking they can be rebuilt | **no** | yes |
 | Shards are not checked against their hashes | **no** | yes |
 | Files listed after the catalog | **no** | yes |
 | An abandoned write can still commit | **no** | yes |
@@ -208,16 +246,36 @@ Eleven bugs were planted, one at a time:
 | A node is given up as soon as it is suspected | **no** | yes |
 | New shards go to nodes that seem down | **no** | yes |
 
-The first round of tests missed several of these, and each got a test of its
+The other eight are in replacing metadata nodes:
+
+| Planted bug | Caught by the lab | Caught by a direct test |
+|---|---|---|
+| Raft cannot find a node that joined | yes | yes |
+| Clients are sent only to addresses in the config | yes | yes |
+| A node asks only those it remembers as keeping the metadata | yes | yes |
+| Heard addresses are forgotten on restart | **no** | yes |
+| Nodes never learn who keeps the metadata now | **no** | yes |
+| Clients are sent only to remembered keepers, up or down | **no** | yes |
+| A node removed untold goes by its own Raft log | **no** | yes |
+| Seeds in the config are ignored | **no** | yes |
+
+The lab notices the first of these only because nothing gets replaced: no client
+sees a wrong answer. Some show late: shards removed while still being written
+first at seed 17, the early acknowledgement at 26, and the third one here at 40.
+The four seeds that `go test` runs by default miss all three.
+
+The first round of tests missed several of the eleven, and each got a test of its
 own. The lab's damage also had to be fixed twice: at first it changed a file's
 length, which the decoder rejects anyway, and later it mostly hit objects that
-were overwritten before anything looked.
+were overwritten before anything looked. The lab also used to catch shards moved
+without a check. It no longer does, probably because a read now asks every node
+for a shard, so forgetting where one was does less harm.
 
 ## Limitations
 
-- **The five metadata nodes are fixed.** A dead one is replaced by a new one of
-  the same name, and moving its shards elsewhere does not restore the metadata's
-  margin.
+- **Replacing a metadata node is done by hand.** A dead node's shards are moved
+  by themselves, but its vote is not, and nothing stops an operator removing
+  voters until only one is left.
 - A new node gets new objects and shards from dead ones. Nothing else moves to
   it, so disks stay uneven.
 - **Anyone who can reach the nodes can join**, and would be sent shards.

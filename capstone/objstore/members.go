@@ -3,7 +3,6 @@ package objstore
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -39,13 +38,17 @@ func (s *Server) learn(other news) news {
 		beats[id] = m.Beat
 	}
 	s.mu.Lock()
-	held := s.detector.Merge(nil)
+	held, changed := s.detector.Merge(nil), false
 	for id, m := range other {
 		if _, fixed := s.config.Nodes[id]; !fixed && id != s.id && m.Beat > held[id] {
+			changed = changed || s.addresses[id] != m.Address
 			s.addresses[id] = m.Address
 		}
 	}
 	s.mu.Unlock()
+	if changed {
+		s.saveBook()
+	}
 	return s.view(s.detector.Merge(beats))
 }
 
@@ -100,25 +103,24 @@ func (s *Server) dead(id string) bool {
 	return id != s.id && silent > s.options.DeadAfter
 }
 
+// upFirst sorts the nodes that seem to be down after the others.
+func (s *Server) upFirst(a, b string) int {
+	switch x, y := s.alive(a), s.alive(b); {
+	case x == y:
+		return 0
+	case x:
+		return -1
+	}
+	return 1
+}
+
 // ANCHOR: place
 
 // preference is every known node in the order a version's shards would go to
 // them: clockwise round the ring, with the ones that seem to be down last.
 func (s *Server) preference(version string) []string {
-	s.mu.Lock()
-	known := maps.Clone(s.addresses)
-	s.mu.Unlock()
-	maps.Copy(known, s.config.Nodes)
-	order := ring.New(slices.Sorted(maps.Keys(known)), virtualNodes).Successors(version)
-	slices.SortStableFunc(order, func(a, b string) int {
-		switch x, y := s.alive(a), s.alive(b); {
-		case x == y:
-			return 0
-		case x:
-			return -1
-		}
-		return 1
-	})
+	order := ring.New(s.known(), virtualNodes).Successors(version)
+	slices.SortStableFunc(order, s.upFirst)
 	return order
 }
 

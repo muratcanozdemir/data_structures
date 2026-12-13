@@ -4,9 +4,11 @@
 //	curl -L -T photo.jpg localhost:8901/objects/photo.jpg
 //	curl -L localhost:8902/objects/photo.jpg -o copy.jpg
 //
-// Another node can join a running store:
+// Another node can join a running store, and can then take the place of one of
+// those that keep the metadata:
 //
 //	objstore -id o9 -listen 127.0.0.1:8909
+//	curl -L -X POST localhost:8901/metadata/add/o9
 package main
 
 import (

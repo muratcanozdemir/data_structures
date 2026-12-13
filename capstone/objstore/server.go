@@ -1,7 +1,8 @@
 // Package objstore is an object store that survives lost disks without keeping
 // whole copies. Each object is cut into shards with a Reed-Solomon code and
 // spread over the nodes; which shards make up which object is replicated with
-// Raft among a few fixed nodes. Any number of others can join, found by gossip.
+// Raft among a few of them, which can be replaced. Any number of others can
+// join, found by gossip.
 // Every node checks its own shards and rebuilds what is missing, and the shards
 // of a node that stays silent are given to another.
 //
@@ -45,14 +46,18 @@ const (
 
 // Config is the same for every node.
 type Config struct {
-	// Nodes keep the metadata, as well as shards. They are fixed. Other nodes
-	// join by name and address, and keep only shards.
+	// Nodes keep the metadata at first, as well as shards, and are how others
+	// find the store. They must never be edited once it has started: who keeps
+	// the metadata now is in the Raft log. Other nodes join by name and address.
 	Nodes  map[string]string `json:"nodes"`  // node ID -> host:port
 	Data   int               `json:"data"`   // shards that hold the object
 	Parity int               `json:"parity"` // shards that may be lost
 	// Write is how many shards must be on disk before an object is
 	// acknowledged: at least Data, and at most Data+Parity.
 	Write int `json:"write"`
+	// Seeds are further nodes to find the store through, for when those in
+	// Nodes are gone. They may be changed at any time.
+	Seeds map[string]string `json:"seeds,omitempty"`
 }
 
 // Options tune timing and testing. Zero values select the defaults.
@@ -75,7 +80,7 @@ type Server struct {
 	config  Config
 	options Options
 	code    *erasure.Code
-	host    *group.Host // nil unless this node keeps the metadata
+	host    *group.Host // the node's part in the metadata, if it has one
 	began   time.Time
 	disk    disk
 	client  *http.Client
@@ -86,9 +91,13 @@ type Server struct {
 	detector *gossip.Detector
 	turn     atomic.Uint64 // for sending clients on, one node after another
 
-	mu        sync.Mutex        // guards the next two
+	bookPath string
+	saving   sync.Mutex // held while the book is written
+
+	mu        sync.Mutex        // guards the next three
 	closed    bool              // no work starts during Close
-	addresses map[string]string // of nodes that joined, as heard
+	addresses map[string]string // of nodes not in the config, as heard
+	heard     []string          // who keeps the metadata, as last heard
 	scrubbing chan struct{}     // holds one token: a scrub at a time
 	stale     map[string]int    // how many scrubs a pending version has lasted
 }
@@ -129,7 +138,7 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		}
 	}
 	s := &Server{id: id, config: config, options: options, code: code, began: time.Now(),
-		disk: disk{filepath.Join(dir, "shards")}, client: &http.Client{Transport: options.Transport},
+		disk: disk{filepath.Join(dir, "shards")}, bookPath: filepath.Join(dir, "meta", "book"), client: &http.Client{Transport: options.Transport},
 		stale: map[string]int{}, scrubbing: make(chan struct{}, 1), addresses: map[string]string{}}
 	s.done, s.stop = context.WithCancel(context.Background())
 	members := slices.Sorted(maps.Keys(config.Nodes))
@@ -141,15 +150,18 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		hash.Write([]byte(id))
 		s.detector.Rand = mathrand.New(mathrand.NewPCG(options.Seed, hash.Sum64()))
 	}
+	s.heard = members
+	if err := s.openBook(); err != nil {
+		return nil, err
+	}
 	if !member {
 		s.addresses[id] = options.Address
-	} else if s.host, err = openMetadata(id, filepath.Join(dir, "meta"), config, options); err != nil {
+	}
+	if s.host, err = s.openMetadata(filepath.Join(dir, "meta")); err != nil {
 		return nil, err
 	}
 	s.disk.clearTemporaries()
-	if s.host != nil {
-		s.host.Start()
-	}
+	s.host.Start()
 	if options.GossipEvery > 0 {
 		s.workers.Go(func() {
 			ticker := time.NewTicker(options.GossipEvery)
@@ -191,29 +203,30 @@ func (s *Server) spawn(work func()) bool {
 	return !s.closed
 }
 
-// openMetadata joins the Raft group. Metadata and shards are kept apart, as
+// openMetadata opens this node's replica of the metadata. One that is not in the
+// config stays silent until it is added. Metadata and shards are kept apart, as
 // they would be on separate disks: a node that lost its Raft log could not
 // safely come back.
-func openMetadata(id, dir string, config Config, options Options) (*group.Host, error) {
-	host, err := group.New(id, config.Nodes, options.Options)
+func (s *Server) openMetadata(dir string) (*group.Host, error) {
+	nodes := maps.Clone(s.config.Nodes)
+	if _, ok := nodes[s.id]; !ok {
+		nodes[s.id] = s.options.Address
+	}
+	options := s.options.Options
+	options.Resolve = s.address
+	host, err := group.New(s.id, nodes, options)
 	if err != nil {
 		return nil, err
 	}
-	if err := host.Add(metadata, slices.Sorted(maps.Keys(config.Nodes)), dir, newMachine()); err != nil {
+	if err := host.Add(metadata, slices.Sorted(maps.Keys(s.config.Nodes)), dir, newMachine()); err != nil {
 		host.Close()
 		return nil, err
 	}
 	return host, nil
 }
 
-// leader is the metadata leader as far as this node knows, if it is in a
-// position to know.
-func (s *Server) leader() string {
-	if s.host == nil {
-		return ""
-	}
-	return s.host.Leader(metadata)
-}
+// leader is the metadata leader as far as this node knows, or "".
+func (s *Server) leader() string { return s.host.Leader(metadata) }
 
 // Close stops the node. Everything acknowledged is already on disk.
 func (s *Server) Close() error {
@@ -222,17 +235,11 @@ func (s *Server) Close() error {
 	s.mu.Unlock()
 	s.stop()
 	s.workers.Wait()
-	if s.host == nil {
-		return nil
-	}
 	return s.host.Close()
 }
 
 // execute runs a metadata command through Raft. Only the leader can.
 func (s *Server) execute(ctx context.Context, c command) (result, error) {
-	if s.host == nil {
-		return result{}, group.ErrNotLeader
-	}
 	var encoded bytes.Buffer
 	if err := gob.NewEncoder(&encoded).Encode(c); err != nil {
 		return result{}, err
@@ -467,9 +474,7 @@ func (s *Server) call(ctx context.Context, node, path string, in, out any) error
 // Handler serves clients under /objects/, and other nodes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	if s.host != nil {
-		mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
-	}
+	mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
 	mux.HandleFunc("POST /shard/gossip", s.serveGossip)
 	mux.HandleFunc("POST /shard/put", func(w http.ResponseWriter, r *http.Request) {
 		var in stored
@@ -492,16 +497,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /shard/catalog", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()
-		out, err := s.execute(ctx, command{Op: opList})
+		out, err := s.list(ctx)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		json.NewEncoder(w).Encode(out.Catalog)
+		json.NewEncoder(w).Encode(out)
 	})
 	mux.HandleFunc("PUT /objects/{key...}", s.onLeader(s.servePut))
 	mux.HandleFunc("GET /objects/{key...}", s.onLeader(s.serveGet))
 	mux.HandleFunc("DELETE /objects/{key...}", s.onLeader(s.serveDelete))
+	mux.HandleFunc("GET /metadata", s.atLeader(s.serveMembers))
+	mux.HandleFunc("POST /metadata/{change}/{node}", s.atLeader(s.serveChange))
 	return mux
 }
 
@@ -509,29 +516,41 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCall)).Decode(into) == nil
 }
 
-// onLeader sends a client's request to the leader, which coordinates them all.
+// onLeader serves a request for an object at the leader, which coordinates them
+// all.
 func (s *Server) onLeader(serve func(context.Context, http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+	leading := s.atLeader(func(w http.ResponseWriter, r *http.Request) {
+		serve(r.Context(), w, r, r.PathValue("key"))
+	})
 	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("key")
-		if name == "" || len(name) > maxName {
+		if name := r.PathValue("key"); name == "" || len(name) > maxName {
 			http.Error(w, "bad object name", http.StatusBadRequest)
 			return
 		}
-		leader := s.leader()
-		if s.host == nil { // one of those that does know will send it on
-			members := slices.Sorted(maps.Keys(s.config.Nodes))
-			leader = members[s.turn.Add(1)%uint64(len(members))]
+		leading(w, r)
+	}
+}
+
+// atLeader serves a request if this node leads, and otherwise sends the client
+// on towards the one that does.
+func (s *Server) atLeader(serve http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		to := s.leader()
+		// A node that is not one of those that vote does not hear from the
+		// leader, but one of them will send the client on.
+		if keepers := s.keepers(); to == "" && !slices.Contains(keepers, s.id) {
+			to = s.forward(keepers)
 		}
-		switch leader {
-		case s.id:
+		switch {
+		case to == s.id:
 			ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 			defer cancel()
-			serve(ctx, w, r, name)
-		case "":
+			serve(w, r.WithContext(ctx))
+		case to == "" || s.address(to) == "":
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "no leader yet", http.StatusServiceUnavailable)
 		default: // 307 keeps the method and body
-			http.Redirect(w, r, "http://"+s.config.Nodes[leader]+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+			http.Redirect(w, r, "http://"+s.address(to)+r.URL.RequestURI(), http.StatusTemporaryRedirect)
 		}
 	}
 }

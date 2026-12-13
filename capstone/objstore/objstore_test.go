@@ -135,11 +135,11 @@ func (c *cluster) stop(id string) {
 func (c *cluster) do(method, name string, body []byte) (int, []byte) {
 	c.t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		for _, id := range ids {
+		for _, id := range c.all {
 			if c.nodes[id] == nil {
 				continue
 			}
-			request, err := http.NewRequest(method, "http://"+c.config.Nodes[id]+"/objects/"+name, bytes.NewReader(body))
+			request, err := http.NewRequest(method, "http://"+c.addresses[id]+"/objects/"+name, bytes.NewReader(body))
 			if err != nil {
 				c.t.Fatal(err)
 			}
@@ -357,7 +357,7 @@ func TestShardNamesStayInTheDirectory(t *testing.T) {
 func (c *cluster) leaderAndFollower() (leader, follower string) {
 	c.t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); leader == ""; time.Sleep(10 * time.Millisecond) {
-		for _, id := range ids {
+		for _, id := range c.all {
 			if c.nodes[id] != nil && c.nodes[id].leader() == id {
 				leader = id
 			}
@@ -367,7 +367,7 @@ func (c *cluster) leaderAndFollower() (leader, follower string) {
 		}
 	}
 	for _, id := range ids {
-		if id != leader {
+		if id != leader && c.nodes[id] != nil {
 			follower = id
 		}
 	}

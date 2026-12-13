@@ -3,6 +3,7 @@
 package record
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -40,6 +41,11 @@ func Open(path string) (*Log, [][]byte, error) {
 		if end > len(data) {
 			break
 		}
+		// A power cut can leave zeros where a write was going. They would read
+		// as empty records with good checksums, which is why none are written.
+		if length == 0 && len(bytes.TrimLeft(data[offset:], "\x00")) == 0 {
+			break
+		}
 		payload := data[offset+headerSize : end]
 		if crc32.ChecksumIEEE(payload) != binary.BigEndian.Uint32(data[offset+4:]) {
 			if end < len(data) {
@@ -69,10 +75,13 @@ func Encode(payload []byte) []byte {
 	return append(out, payload...)
 }
 
-// Append returns once the record is on disk.
+// Append returns once the record is on disk. The payload must not be empty.
 func (l *Log) Append(payload []byte) error {
 	if l.broken != nil {
 		return l.broken
+	}
+	if len(payload) == 0 {
+		return errors.New("empty record")
 	}
 	if _, err := l.file.Write(Encode(payload)); err != nil {
 		l.broken = err

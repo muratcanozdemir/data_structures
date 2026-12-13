@@ -33,6 +33,18 @@ class WalTest(unittest.TestCase):
         log.append(b"three")
         self.assertEqual(self.reopen().replay(), [b"one", b"three"])
 
+    def test_zero_tail_is_dropped(self):
+        self.write(b"one")
+        with open(self.path, "ab") as file:
+            file.write(bytes(17))
+        log = self.reopen()
+        self.assertEqual(log.replay(), [b"one"])
+        log.append(b"two")
+        self.assertEqual(self.reopen().replay(), [b"one", b"two"])
+
+    def test_empty_record_is_refused(self):
+        self.assertRaises(ValueError, self.reopen().append, b"")
+
     def test_damage_in_the_middle_is_reported(self):
         self.write(b"one", b"two")
         with open(self.path, "r+b") as file:

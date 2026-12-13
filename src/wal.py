@@ -20,6 +20,8 @@ class WriteAheadLog:
 
     def append(self, payload):
         """Add a record and return only once it is on disk."""
+        if not payload:
+            raise ValueError("a record must not be empty")
         self._file.write(_HEADER.pack(len(payload), zlib.crc32(payload)) + payload)
         self._file.flush()
         os.fsync(self._file.fileno())
@@ -51,6 +53,9 @@ class WriteAheadLog:
             end = offset + _HEADER.size + length
             if end > len(data):
                 break  # torn: the payload never fully arrived
+            # A power cut can leave zeros, which would read as empty records.
+            if not length and not data[offset:].strip(b"\0"):
+                break
             payload = data[offset + _HEADER.size:end]
             if zlib.crc32(payload) != checksum:
                 if end < len(data):

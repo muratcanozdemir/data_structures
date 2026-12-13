@@ -3,9 +3,12 @@ package raft
 import (
 	"fmt"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
 // peer is a node plus a trivial state machine: the list of commands applied.
@@ -311,6 +314,53 @@ func TestFileStorageRecovers(t *testing.T) {
 	}
 	if len(got) != 2 || string(got[0].Command) != "C" || got[1].Index != 4 {
 		t.Fatalf("entries %+v", got)
+	}
+}
+
+// A crash in SaveSnapshot can leave the new snapshot beside the old log, whose
+// entries must then be gone for good, not only ignored.
+func TestCrashBetweenSnapshotAndLog(t *testing.T) {
+	for name, snapshot := range map[string]Snapshot{
+		"log ends before the snapshot": {Index: 100, Term: 2},
+		"log disagrees with it":        {Index: 2, Term: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			var f *FileStorage
+			restart := func() []Entry {
+				t.Helper()
+				if f != nil {
+					must(f.Close())
+				}
+				var err error
+				f, err = OpenFileStorage(dir)
+				must(err)
+				_, _, entries, err := f.Load()
+				must(err)
+				return entries
+			}
+			restart()
+			must(f.Append([]Entry{{Index: 1, Term: 1}, {Index: 2, Term: 1}, {Index: 3, Term: 1}}))
+			data, err := encode(snapshot)
+			must(err)
+			must(record.WriteFile(filepath.Join(dir, "snapshot"), data))
+
+			if got := restart(); len(got) != 0 {
+				t.Fatalf("kept %+v", got)
+			}
+			next := snapshot.Index + 1
+			must(f.Append([]Entry{{Index: next, Term: 2}}))
+			if got := restart(); len(got) != 1 || got[0].Index != next {
+				t.Fatalf("entries %+v", got)
+			}
+			must(f.Close())
+		})
 	}
 }
 

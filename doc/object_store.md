@@ -140,6 +140,12 @@ missing at its next scrub and rebuilds it, by the same repair as before. If the
 old holder returns meanwhile, it keeps its copy until it sees that the new
 holder has a good one.
 
+Until then the old copy may be the only one, so it has to be readable. A read
+or a repair first asks the nodes the manifest names, and if they cannot give
+four good shards, asks all the others. The lab found what happens otherwise:
+two shards were moved, a third holder died before either was rebuilt, and an
+object with five shards on disk could not be read.
+
 
 
 A write is acknowledged once **five** of the six shards are on disk.

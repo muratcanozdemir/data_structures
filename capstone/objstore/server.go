@@ -338,45 +338,74 @@ func (s *Server) get(ctx context.Context, name string) ([]byte, error) {
 
 // gather fetches shards until there are enough to rebuild from, leaving out the
 // one at index skip. A shard that does not match its hash counts as lost.
+//
+// It asks the nodes the manifest names. If they do not have enough, it asks all
+// the others: a shard given to a new holder may still be only with an old one.
 func (s *Server) gather(ctx context.Context, m Manifest, skip int) ([][]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // the stragglers are not needed
-	type fetched struct {
+	shards, found := make([][]byte, len(m.Nodes)), 0
+	type source struct {
 		index int
-		data  []byte
+		node  string
 	}
-	replies := make(chan fetched, len(m.Nodes))
-	asked := 0
-	for i, node := range m.Nodes {
-		if i != skip {
-			asked++
+	// ask fetches from all the sources at once, until there are enough shards
+	// or all have answered.
+	ask := func(sources []source) error {
+		type fetched struct {
+			index int
+			data  []byte
+		}
+		replies := make(chan fetched, len(sources))
+		for _, from := range sources {
 			started := s.spawn(func() {
-				data, err := s.fetch(ctx, node, shardID{m.Version, i})
-				if err != nil || sha256.Sum256(data) != m.Shards[i] {
+				data, err := s.fetch(ctx, from.node, shardID{m.Version, from.index})
+				if err != nil || sha256.Sum256(data) != m.Shards[from.index] {
 					data = nil
 				}
-				replies <- fetched{i, data}
+				replies <- fetched{from.index, data}
 			})
 			if !started {
-				return nil, errClosing
+				return errClosing
 			}
+		}
+		for asked := len(sources); asked > 0 && found < s.config.Data; asked-- {
+			select {
+			case r := <-replies:
+				if r.data != nil && shards[r.index] == nil {
+					shards[r.index] = r.data
+					found++
+				}
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	var assigned []source
+	for i, node := range m.Nodes {
+		if i != skip {
+			assigned = append(assigned, source{i, node})
 		}
 	}
-	shards := make([][]byte, len(m.Nodes))
-	for found := 0; found < s.config.Data; {
-		if asked == 0 {
-			return nil, erasure.ErrTooFew
-		}
-		select {
-		case r := <-replies:
-			asked--
-			if r.data != nil {
-				shards[r.index] = r.data
-				found++
+	if err := ask(assigned); err != nil {
+		return nil, err
+	}
+	if found < s.config.Data {
+		var elsewhere []source
+		for _, node := range s.preference(m.Version) {
+			for i := range m.Nodes {
+				if shards[i] == nil && node != m.Nodes[i] {
+					elsewhere = append(elsewhere, source{i, node})
+				}
 			}
-		case <-ctx.Done():
-			return nil, ctx.Err()
 		}
+		if err := ask(elsewhere); err != nil {
+			return nil, err
+		}
+	}
+	if found < s.config.Data {
+		return nil, erasure.ErrTooFew
 	}
 	return shards, nil
 }

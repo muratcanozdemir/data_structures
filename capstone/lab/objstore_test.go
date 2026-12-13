@@ -264,8 +264,20 @@ func (o *objects) fault(s *sim) {
 // nothing may be beyond repair. A message can still straggle, so one round that
 // fails proves nothing.
 func (o *objects) final(s *sim) []request {
+	// damaged lists the spoiled files that are still as they were spoiled.
+	damaged := func() (out []string) {
+		for _, file := range slices.Sorted(maps.Keys(o.spoiled)) {
+			id := filepath.Base(filepath.Dir(filepath.Dir(file)))
+			if data, err := os.ReadFile(file); err == nil && !o.dead[id] && string(data) == o.spoiled[file] {
+				out = append(out, file)
+			}
+		}
+		return out
+	}
+	// A node keeps a bad copy of a shard it has given away until it hears that
+	// the new holder has a good one, which a slow reply can delay.
 	clean := false
-	for round := 0; round < 8 && !clean; round++ {
+	for round := 0; round < 8 && !(clean && len(damaged()) == 0); round++ {
 		clean = true
 		for _, id := range s.ids {
 			if o.dead[id] {
@@ -294,11 +306,9 @@ func (o *objects) final(s *sim) []request {
 	// Repair must have restored all six shards of everything, so that any two
 	// disks can go again, and the last reads still find it all.
 	// No damaged file may have passed for a good one.
-	for _, file := range slices.Sorted(maps.Keys(o.spoiled)) {
+	for _, file := range damaged() {
 		id := filepath.Base(filepath.Dir(filepath.Dir(file)))
-		if data, err := os.ReadFile(file); err == nil && !o.dead[id] && string(data) == o.spoiled[file] {
-			s.t.Errorf("seed %d: %s on %s is still damaged", s.seed, filepath.Base(file), id)
-		}
+		s.t.Errorf("seed %d: %s on %s is still damaged", s.seed, filepath.Base(file), id)
 	}
 	var left []string
 	for _, id := range s.ids {

@@ -270,7 +270,8 @@ func TestSameSeedSameRun(t *testing.T) {
 		bftSystem, withLiar(bftSystem), withYesMan(kvSystem), objectSystem()} {
 		t.Run(sys.name, func(t *testing.T) {
 			t.Parallel()
-			a, b := simulate(t, sys, 7), simulate(t, sys, 7)
+			seed := cmp.Or(*onlySeed, 7)
+			a, b := simulate(t, sys, seed), simulate(t, sys, seed)
 			for i := range max(len(a.trace), len(b.trace)) {
 				if i >= len(a.trace) || i >= len(b.trace) || a.trace[i] != b.trace[i] {
 					t.Fatalf("%s: runs differ at step %d of %d and %d:\n%s\n%s", sys.name, i, len(a.trace), len(b.trace),

@@ -66,6 +66,7 @@ func TestAntiEntropyBytes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			node.client.Timeout = time.Minute // a whole round may be slow under -race
 			handler := node.Handler()
 			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				count.requests++

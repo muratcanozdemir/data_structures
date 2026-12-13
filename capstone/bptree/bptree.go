@@ -63,7 +63,9 @@ func Write(path string, pairs []Pair, meta uint64) error {
 	emit := func(value any) span {
 		var encoded bytes.Buffer
 		failed = errors.Join(failed, gob.NewEncoder(&encoded).Encode(value))
-		framed := record.Encode(encoded.Bytes())
+		framed := binary.BigEndian.AppendUint32(nil, uint32(encoded.Len()))
+		framed = binary.BigEndian.AppendUint32(framed, crc32.ChecksumIEEE(encoded.Bytes()))
+		framed = append(framed, encoded.Bytes()...)
 		at := span{data.Len(), len(framed)}
 		data.Write(framed)
 		return at

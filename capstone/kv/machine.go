@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/gob"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 )
 
@@ -47,8 +48,8 @@ type Machine struct {
 	applied uint64
 }
 
-func openMachine(dir string) (*Machine, error) {
-	db, err := lsm.Open(dir, lsm.Options{})
+func openMachine(d disk.FS, dir string) (*Machine, error) {
+	db, err := lsm.Open(dir, lsm.Options{Disk: d})
 	if err != nil {
 		return nil, err
 	}

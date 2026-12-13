@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/merkle"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
@@ -54,7 +55,7 @@ func digest(data []byte) string {
 }
 
 func (c cache) load(kind, name string, into any) bool {
-	data, err := os.ReadFile(filepath.Join(c.dir, kind, name))
+	data, err := record.ReadSealedOn(disk.OS, filepath.Join(c.dir, kind, name))
 	return err == nil && json.Unmarshal(data, into) == nil
 }
 
@@ -63,7 +64,7 @@ func (c cache) store(kind, name string, value any) error {
 	if err != nil {
 		return err
 	}
-	return record.WriteFile(filepath.Join(c.dir, kind, name), data)
+	return record.WriteSealedOn(disk.OS, filepath.Join(c.dir, kind, name), data)
 }
 
 // save copies a task's outputs into the cache.

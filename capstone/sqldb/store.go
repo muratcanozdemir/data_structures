@@ -20,6 +20,7 @@ import (
 	"syscall"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 	"github.com/muratcanozdemir/data_structures/capstone/skiplist"
 )
@@ -95,7 +96,7 @@ func Open(dir string) (_ *DB, err error) {
 		}
 	}()
 	db := &DB{lock: lock, dir: dir, recent: skiplist.New[[]version]()}
-	name, err := os.ReadFile(filepath.Join(dir, "CURRENT"))
+	name, err := record.ReadSealedOn(disk.OS, filepath.Join(dir, "CURRENT"))
 	if err == nil {
 		if db.tree, err = bptree.Open(filepath.Join(dir, filepath.Base(string(name)))); err != nil {
 			return nil, err
@@ -363,7 +364,7 @@ func (db *DB) checkpoint() error {
 	if err != nil {
 		return err
 	}
-	if err := record.WriteFile(filepath.Join(db.dir, "CURRENT"), []byte(name)); err != nil {
+	if err := record.WriteSealedOn(disk.OS, filepath.Join(db.dir, "CURRENT"), []byte(name)); err != nil {
 		tree.Close()
 		return err
 	}

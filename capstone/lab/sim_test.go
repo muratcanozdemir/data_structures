@@ -16,6 +16,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
 // Everything happens in a synctest bubble, where time is fake and Wait returns
@@ -113,6 +116,8 @@ type system struct {
 	ticks int
 	// setup, if set, runs before any fault.
 	setup func(s *sim) []request
+	// rots lets a bit of one node's disk go bad.
+	rots bool
 	// final returns reads that show the end state of everything.
 	final func(s *sim) []request
 }
@@ -126,6 +131,10 @@ type sim struct {
 	ids     []string
 	nodes   map[string]*node // nil while down
 	lives   map[string]int   // how often each has been stopped
+	disks   map[string]*disk.Mem
+	failing []failure // nodes whose power has gone during this event
+	rotten  string    // the node with a damaged disk, if any
+	lost    string    // the same, once it has refused to start
 	serving []call
 	cut     map[[2]string]bool
 	loss    float64
@@ -161,6 +170,7 @@ func (s *sim) value() string {
 // call is a request one node is handling for another.
 type call struct {
 	m    message
+	life int // of the node handling it
 	done chan answer
 }
 
@@ -215,12 +225,18 @@ func (s *sim) note(format string, args ...any) {
 // the order of their link; calls are told apart by their contents.
 func (s *sim) settle() {
 	synctest.Wait()
+	s.bury()
 	s.mu.Lock()
 	batch := s.outbox
 	s.outbox = nil
 	s.mu.Unlock()
 	waiting := s.serving[:0]
 	for _, c := range s.serving {
+		if s.lives[c.m.to] != c.life { // the connection died with the node
+			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply,
+				response: &answer{err: syscall.ECONNRESET}})
+			continue
+		}
 		select {
 		case a := <-c.done:
 			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, response: &a})
@@ -282,7 +298,7 @@ func (s *sim) handle(m message) {
 		return
 	}
 	done := make(chan answer, 1)
-	s.serving = append(s.serving, call{m, done})
+	s.serving = append(s.serving, call{m, s.lives[m.to], done})
 	go func() {
 		handler.ServeHTTP(w, r)
 		done <- answer{status: w.Code, body: w.Body.Bytes()}
@@ -304,12 +320,33 @@ func (s *sim) pass() {
 	s.settle()
 }
 
+// cannotStart deals with a node that could not open what it had saved. It stays
+// down. Unless its disk was damaged and it says so, that fails the test.
+func (s *sim) cannotStart(id string, err error) node {
+	if id == s.rotten && errors.Is(err, record.ErrCorrupt) { // as it should
+		s.lost = id
+		s.note("%s refuses to start", id)
+		return node{}
+	}
+	s.note("%s cannot start: %v", id, err)
+	s.t.Errorf("%s, seed %d: %s cannot start: %v\nreplay with: -args -seed=%d -trace",
+		s.system.name, s.seed, id, err, s.seed)
+	return node{}
+}
+
 // start opens a node on a tick boundary, where its own timers will then fire.
 func (s *sim) start(id string) {
+	if s.disks[id] == nil {
+		s.disks[id] = disk.NewMem()
+		if err := s.disks[id].MkdirAll(s.dir); err != nil {
+			s.t.Fatal(err)
+		}
+	}
 	s.now++
 	time.Sleep(time.Until(s.began.Add(time.Duration(s.now) * tick)))
-	n := s.system.start(s, id)
-	s.nodes[id] = &n
+	if n := s.system.start(s, id); n.handler != nil {
+		s.nodes[id] = &n
+	}
 	s.pass()
 }
 
@@ -317,6 +354,7 @@ func (s *sim) stop(id string) {
 	s.mu.Lock()
 	s.lives[id]++ // from here on it is cut off from everyone
 	s.mu.Unlock()
+	s.disks[id].After(0, nil) // any power cut still to come no longer will
 	if err := s.nodes[id].close(); err != nil {
 		s.t.Fatal(err)
 	}
@@ -324,11 +362,109 @@ func (s *sim) stop(id string) {
 	s.settle()
 }
 
+// failure is a node that lost power in the middle of writing, and its disk as
+// the cut left it.
+type failure struct {
+	id    string
+	after *disk.Mem
+}
+
+// powerOff cuts a node's power as things stand. Whatever it does from now on,
+// writing included, is lost: it says nothing more and its disk is what survived.
+func (s *sim) powerOff(id string, after *disk.Mem) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lives[id]++
+	s.disks[id] = after
+}
+
+// bury stops the nodes that lost power. Such a node runs on until the servers
+// go quiet, writing to a disk already thrown away, so everything it sent in the
+// meantime is discarded. That includes what it sent before the cut, which the
+// network might have lost anyway, and keeps the run independent of the order in
+// which its goroutines ran.
+func (s *sim) bury() {
+	s.mu.Lock()
+	failing := s.failing
+	s.failing = nil
+	s.mu.Unlock()
+	slices.SortFunc(failing, func(a, b failure) int { return strings.Compare(a.id, b.id) })
+	for _, f := range failing {
+		s.powerOff(f.id, f.after)
+		s.mu.Lock()
+		s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == f.id })
+		s.mu.Unlock()
+	}
+	for _, f := range failing {
+		s.note("%s is without power", f.id)
+		s.stop(f.id)
+	}
+}
+
+// failPower cuts a node's power after a few more writes to its disk, so that it
+// can strike between any two steps of saving something.
+func (s *sim) failPower(id string) {
+	writes := s.rng.IntN(12)
+	rng := rand.New(rand.NewPCG(s.seed, s.rng.Uint64()))
+	if writes == 0 {
+		s.note("cut the power of %s", id)
+		s.powerOff(id, s.disks[id].Cut(rng))
+		s.stop(id)
+		return
+	}
+	s.note("cut the power of %s after %d more writes", id, writes)
+	d := s.disks[id]
+	d.After(writes, func() {
+		f := failure{id, d.Cut(rng)}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.failing = append(s.failing, f)
+	})
+}
+
+// blackout cuts the power of every node at once, so that no other copy makes up
+// for what one of them had not synced. Then the power comes back.
+func (s *sim) blackout() {
+	var up []string
+	for _, id := range s.ids {
+		if s.nodes[id] != nil {
+			up = append(up, id)
+			s.powerOff(id, s.disks[id].Cut(rand.New(rand.NewPCG(s.seed, s.rng.Uint64()))))
+		}
+	}
+	for _, id := range up {
+		s.stop(id)
+	}
+	for _, id := range s.ids {
+		s.start(id)
+	}
+}
+
+// rot damages the disk of a node that is down, stopping one if all are up. Only
+// one node of a run is treated so, since a majority must be left.
+func (s *sim) rot(id string, down int) {
+	if !s.system.rots || s.rotten != "" {
+		return
+	}
+	if down >= 0 {
+		id = s.ids[down]
+	} else {
+		s.note("crash %s", id)
+		s.stop(id)
+	}
+	rng := rand.New(rand.NewPCG(s.seed, s.rng.Uint64()))
+	if file := s.disks[id].Rot(rng); file != "" {
+		s.rotten = id
+		s.note("a bit goes bad in %s of %s", strings.TrimPrefix(file, s.dir+"/"), id)
+	}
+}
+
 // fault breaks or mends something.
 func (s *sim) fault() {
 	id := s.ids[s.rng.IntN(len(s.ids))]
 	down := slices.IndexFunc(s.ids, func(id string) bool { return s.nodes[id] == nil })
-	switch s.rng.IntN(7) {
+	back := slices.IndexFunc(s.ids, func(id string) bool { return s.nodes[id] == nil && id != s.lost })
+	switch s.rng.IntN(11) {
 	case 0, 1: // cut one node off from the others; clients still reach it
 		clear(s.cut)
 		for _, other := range s.ids {
@@ -346,11 +482,20 @@ func (s *sim) fault() {
 			s.note("crash %s", id)
 			s.stop(id)
 		}
-	case 4, 6: // twice as likely as a crash, or little gets done
-		if down >= 0 {
-			s.note("restart %s", s.ids[down])
-			s.start(s.ids[down])
+	case 7:
+		if down < 0 {
+			s.failPower(id)
 		}
+	case 8:
+		s.note("power fails everywhere")
+		s.blackout()
+	case 4, 6, 9: // likelier than a crash, or little gets done
+		if back >= 0 {
+			s.note("restart %s", s.ids[back])
+			s.start(s.ids[back])
+		}
+	case 10:
+		s.rot(id, down)
 	case 5:
 		s.loss = s.rng.Float64() * 0.2
 		s.note("lose %.0f%% of messages", s.loss*100)
@@ -444,7 +589,7 @@ func (s *sim) collect() {
 				case w = <-s.clients[c].reply:
 				default:
 				}
-				if w != nil && s.lives[s.clients[c].node] != s.clients[c].life {
+				if s.lives[s.clients[c].node] != s.clients[c].life {
 					w = &httptest.ResponseRecorder{} // the connection died with the node
 				}
 			}
@@ -478,7 +623,10 @@ func (s *sim) collect() {
 				}
 			}
 			output, result := p.answer(w.Code, w.Body.String())
-			s.note("client %d <- %d %s", c, w.Code, strings.TrimSpace(w.Body.String()))
+			// Go words a timed-out call one of two ways, depending on which of
+			// two goroutines got there first.
+			said, _, _ := strings.Cut(strings.TrimSpace(w.Body.String()), " (Client.Timeout")
+			s.note("client %d <- %d %s", c, w.Code, said)
 			s.record(c, output, result)
 		}
 	}
@@ -519,7 +667,7 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 	synctest.Test(t, func(t *testing.T) {
 		s = &sim{t: t, system: sys, seed: seed, rng: rand.New(rand.NewPCG(seed, 17)), dir: t.TempDir(),
 			nodes: map[string]*node{}, cut: map[[2]string]bool{},
-			lives: map[string]int{}, began: time.Now(),
+			lives: map[string]int{}, disks: map[string]*disk.Mem{}, began: time.Now(),
 			clients: make([]client, clientCount), history: map[string][]Op{}, models: map[string]Model{}}
 		for i := range cmp.Or(sys.nodes, 3) {
 			s.ids = append(s.ids, fmt.Sprint("n", i+1))
@@ -584,6 +732,9 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		clear(s.cut)
 		s.loss = 0
 		s.note("mend all")
+		for _, id := range s.ids {
+			s.disks[id].After(0, nil) // a power cut still to come would undo it
+		}
 		for _, id := range s.ids {
 			if s.nodes[id] == nil {
 				s.start(id)

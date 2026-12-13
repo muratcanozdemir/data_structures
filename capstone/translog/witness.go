@@ -9,12 +9,12 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/mlog"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
@@ -56,7 +56,7 @@ func OpenWitness(dir, name string, trust Trust, key ed25519.PrivateKey, log stri
 		client:   newClient(),
 	}
 	w.memory.Latest.Head = Head{Origin: trust.Origin, Root: mlog.EmptyRoot()}
-	data, err := os.ReadFile(w.path)
+	data, err := record.ReadSealedOn(disk.OS, w.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return w, nil
 	}
@@ -73,7 +73,7 @@ func (w *Witness) save(m memory) error {
 	if err != nil {
 		return err
 	}
-	if err := record.WriteFile(w.path, data); err != nil {
+	if err := record.WriteSealedOn(disk.OS, w.path, data); err != nil {
 		return err
 	}
 	w.memory = m

@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/gob"
-	"errors"
+	"fmt"
 	"hash/crc32"
 	"hash/fnv"
 	"io"
-	"os"
 	"sort"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -26,27 +26,29 @@ const (
 type blockStart struct {
 	Key    string
 	Offset int
+	Sum    uint32 // CRC32 of the block
 }
 
 type tableMeta struct {
-	Index []blockStart
-	Bloom []byte
+	Index  []blockStart
+	Bloom  []byte
+	Summed bool // tables written before blocks had checksums have none
 }
 
 type table struct {
 	name    string
-	file    *os.File
+	file    disk.File
 	meta    tableMeta
 	dataEnd int
 }
 
-func writeTable(path string, entries []Op) error {
+func writeTable(d disk.FS, path string, entries []Op) error {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Key < entries[j].Key })
 	var data []byte
 	meta := tableMeta{Bloom: make([]byte, max(8, len(entries)*10/8))}
 	for i, entry := range entries {
 		if i%indexInterval == 0 {
-			meta.Index = append(meta.Index, blockStart{entry.Key, len(data)})
+			meta.Index = append(meta.Index, blockStart{Key: entry.Key, Offset: len(data)})
 		}
 		bloomPositions(entry.Key, len(meta.Bloom)*8, func(bit int) bool {
 			meta.Bloom[bit/8] |= 1 << (bit % 8)
@@ -60,6 +62,14 @@ func writeTable(path string, entries []Op) error {
 		}
 		data = appendBytes(data, entry.Value)
 	}
+	meta.Summed = true
+	for i := range meta.Index {
+		end := len(data)
+		if i+1 < len(meta.Index) {
+			end = meta.Index[i+1].Offset
+		}
+		meta.Index[i].Sum = crc32.ChecksumIEEE(data[meta.Index[i].Offset:end])
+	}
 	buffer := bytes.NewBuffer(data)
 	metaOffset := buffer.Len()
 	if err := gob.NewEncoder(buffer).Encode(meta); err != nil {
@@ -67,15 +77,15 @@ func writeTable(path string, entries []Op) error {
 	}
 	out := binary.BigEndian.AppendUint64(buffer.Bytes(), uint64(metaOffset))
 	out = binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(out))
-	return record.WriteFile(path, out)
+	return record.WriteFileOn(d, path, out)
 }
 
-func openTable(path, name string) (*table, error) {
-	data, err := os.ReadFile(path)
+func openTable(d disk.FS, path, name string) (*table, error) {
+	data, err := d.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	corrupt := errors.New("corrupt table " + path)
+	corrupt := fmt.Errorf("%w: table %s", record.ErrCorrupt, path)
 	if len(data) < footerSize {
 		return nil, corrupt
 	}
@@ -88,7 +98,7 @@ func openTable(path, name string) (*table, error) {
 	if err := gob.NewDecoder(bytes.NewReader(body[metaOffset : len(body)-8])).Decode(&t.meta); err != nil {
 		return nil, err
 	}
-	t.file, err = os.Open(path)
+	t.file, err = d.Open(path)
 	return t, err
 }
 
@@ -126,6 +136,9 @@ func (t *table) read(from, to int) ([]Op, error) {
 	if _, err := t.file.ReadAt(data, int64(from)); err != nil {
 		return nil, err
 	}
+	if err := t.check(data, from); err != nil {
+		return nil, err
+	}
 	reader := bytes.NewReader(data)
 	var entries []Op
 	for reader.Len() > 0 {
@@ -144,6 +157,27 @@ func (t *table) read(from, to int) ([]Op, error) {
 		entries = append(entries, Op{Key: string(key), Value: value, Delete: flag == 1})
 	}
 	return entries, nil
+}
+
+// check compares the blocks in data, which starts at offset from, with their
+// checksums: the disk may have changed under an open table.
+func (t *table) check(data []byte, from int) error {
+	if !t.meta.Summed {
+		return nil
+	}
+	for i, block := range t.meta.Index {
+		end := t.dataEnd
+		if i+1 < len(t.meta.Index) {
+			end = t.meta.Index[i+1].Offset
+		}
+		if block.Offset < from || end > from+len(data) {
+			continue
+		}
+		if crc32.ChecksumIEEE(data[block.Offset-from:end-from]) != block.Sum {
+			return fmt.Errorf("%w: table %s, block at %d", record.ErrCorrupt, t.name, block.Offset)
+		}
+	}
+	return nil
 }
 
 func appendBytes(out, value []byte) []byte {

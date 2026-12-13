@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/paxos"
 )
@@ -48,6 +49,7 @@ type Options struct {
 	Blocked       func(from, to string) bool // simulates a partition
 	Transport     http.RoundTripper          // nil means real HTTP
 	Seed          uint64                     // makes gossip repeatable; zero means random
+	Disk          disk.FS                    // nil means the real disk
 }
 
 type outcome struct {
@@ -101,7 +103,7 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 		options.Now = time.Now
 	}
 	peers := slices.DeleteFunc(slices.Sorted(maps.Keys(config.Nodes)), func(n string) bool { return n == id })
-	node, err := paxos.Open(id, peers, path)
+	node, err := paxos.OpenOn(disk.Or(options.Disk), id, peers, path)
 	if err != nil {
 		return nil, err
 	}

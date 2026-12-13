@@ -51,10 +51,10 @@ func TestTornAnywhere(t *testing.T) {
 	for length := range len(data) + 1 {
 		whole, end := 0, 0
 		for _, r := range written {
-			if end+headerSize+len(r) > length {
+			if end+overhead+len(r) > length {
 				break
 			}
-			end += headerSize + len(r)
+			end += overhead + len(r)
 			whole++
 		}
 		os.WriteFile(path, data[:length], 0o600)
@@ -104,16 +104,14 @@ func TestEmptyRecordRefused(t *testing.T) {
 
 func TestDamage(t *testing.T) {
 	path, data := filled(t)
-	// In the last record it could be a torn write, and is dropped.
+	// Damage is refused in the last record too: a torn write looks otherwise.
 	bad := slices.Clone(data)
-	bad[len(bad)-1] ^= 1
+	bad[len(bad)-2] ^= 1
 	os.WriteFile(path, bad, 0o600)
-	log, records := open(t, path)
-	log.Close()
-	if !same(records, written[:2]) {
-		t.Errorf("%q", records)
+	if _, _, err := Open(path); !errors.Is(err, ErrCorrupt) {
+		t.Errorf("opening a log with a damaged last record: %v", err)
 	}
-	// Before other records it cannot, and nothing is thrown away.
+	// Before other records likewise, and nothing is thrown away.
 	bad = slices.Clone(data)
 	bad[headerSize] ^= 1
 	os.WriteFile(path, bad, 0o600)

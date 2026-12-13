@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
 // Config reads a JSON file into value.
@@ -42,7 +44,7 @@ func Key(dir, name string) (ed25519.PrivateKey, error) {
 			return nil, err
 		}
 		defer os.Remove(temporary.Name())
-		_, writeErr := temporary.Write(seed)
+		_, writeErr := temporary.Write(record.Seal(seed))
 		if err = errors.Join(writeErr, temporary.Sync(), temporary.Close()); err != nil {
 			return nil, err
 		}
@@ -51,8 +53,11 @@ func Key(dir, name string) (ed25519.PrivateKey, error) {
 		}
 		seed, err = os.ReadFile(path)
 	}
+	if err == nil {
+		seed, err = record.Unseal(seed)
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if len(seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("%s is not a key", path)

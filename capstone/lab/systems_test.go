@@ -28,17 +28,19 @@ var (
 
 func raftOptions(s *sim, id string) group.Options {
 	// A small SnapshotEvery makes recovery go through snapshots too.
-	return group.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id)}
+	return group.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id),
+		Disk: s.disks[id]}
 }
 
 // kvSystem: reads, writes and deletes of three keys in one Raft group.
 var kvSystem = system{
 	name: "key-value store",
+	rots: true,
 	start: func(s *sim, id string) node {
 		config := kv.Config{Nodes: s.addresses(), Shards: map[string][]string{"s": s.ids}}
 		server, err := kv.Open(id, filepath.Join(s.dir, id), config, raftOptions(s, id))
 		if err != nil {
-			s.t.Fatal(err)
+			return s.cannotStart(id, err)
 		}
 		return node{server.Handler(), server.Close}
 	},
@@ -88,12 +90,14 @@ func judge(status int, success ...int) outcome {
 // lockSystem: clients competing for one Multi-Paxos lock.
 var lockSystem = system{
 	name: "lock service",
+	rots: true,
 	start: func(s *sim, id string) node {
 		path := filepath.Join(s.dir, id)
 		server, err := lockd.Open(id, path, lockd.Config{Nodes: s.addresses()},
-			lockd.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id)})
+			lockd.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id),
+				Disk: s.disks[id]})
 		if err != nil {
-			s.t.Fatal(err)
+			return s.cannotStart(id, err)
 		}
 		return node{server.Handler(), server.Close}
 	},
@@ -140,12 +144,13 @@ func lockRequest(s *sim, c int, input any, op string, token uint64) request {
 // offset committed and read.
 var brokerSystem = system{
 	name: "message broker",
+	rots: true,
 	start: func(s *sim, id string) node {
 		config := broker.Config{Nodes: s.addresses(), Topics: map[string]int{"t": 1}}
 		server, err := broker.Open(id, filepath.Join(s.dir, id), config,
 			broker.Options{Raft: raftOptions(s, id), Session: time.Hour})
 		if err != nil {
-			s.t.Fatal(err)
+			return s.cannotStart(id, err)
 		}
 		return node{server.Handler(), server.Close}
 	},

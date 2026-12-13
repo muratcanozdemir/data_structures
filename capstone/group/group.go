@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/raft"
 )
 
@@ -44,7 +45,8 @@ type Options struct {
 	Blocked func(from, to string) bool
 	// Transport carries messages to peers; nil means real HTTP.
 	Transport http.RoundTripper
-	Seed      uint64 // makes election timeouts repeatable; zero means random
+	Seed      uint64  // makes election timeouts repeatable; zero means random
+	Disk      disk.FS // where state is kept; nil means the real disk
 }
 
 type waiter struct {
@@ -112,7 +114,7 @@ func (h *Host) Add(name string, members []string, dir string, machine Machine) e
 			return fmt.Errorf("group %q lists unknown node %q", name, member)
 		}
 	}
-	storage, err := raft.OpenFileStorage(filepath.Join(dir, "raft"))
+	storage, err := raft.OpenFileStorageOn(disk.Or(h.options.Disk), filepath.Join(dir, "raft"))
 	if err != nil {
 		return err
 	}

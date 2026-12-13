@@ -9,70 +9,135 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io/fs"
-	"os"
 	"path/filepath"
+
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 )
 
-const headerSize = 8 // payload length, then CRC32 of the payload
+// A record is stored as a header (the payload's length, a CRC32 of those four
+// bytes and a CRC32 of the payload), the payload, and an end marker.
+const (
+	headerSize = 12
+	marker     = 0xA5 // not zero, so that a write cut short cannot look finished
+	overhead   = headerSize + 1
+)
 
-// ErrCorrupt means a damaged record is followed by more data, so it cannot be
-// explained by a write that was cut short.
-var ErrCorrupt = errors.New("corrupt record")
+// ErrCorrupt means a file is damaged in a way that a write cut short by a crash
+// cannot explain. Nothing is thrown away or guessed at: the caller must not go
+// on as if it had read what was written.
+var ErrCorrupt = errors.New("corrupt file")
 
 // Log is an append-only file of records. After a failed write it refuses
 // further writes, because the state of the file is no longer known.
 type Log struct {
-	file   *os.File
+	file   disk.File
 	broken error
 }
 
-// Open reads the records in path, cuts off a torn last record, and returns the
-// log ready for appending.
-func Open(path string) (*Log, [][]byte, error) {
-	data, err := os.ReadFile(path)
+// Open reads the records in path, cuts off an unfinished last record, and
+// returns the log ready for appending.
+func Open(path string) (*Log, [][]byte, error) { return OpenOn(disk.OS, path) }
+
+// OpenOn is Open on a given disk.
+func OpenOn(d disk.FS, path string) (*Log, [][]byte, error) {
+	data, err := d.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
 	}
-	var records [][]byte
-	offset := 0
-	for offset+headerSize <= len(data) {
-		length := int(binary.BigEndian.Uint32(data[offset:]))
-		end := offset + headerSize + length
-		if end > len(data) {
-			break
-		}
-		// A power cut can leave zeros where a write was going. They would read
-		// as empty records with good checksums, which is why none are written.
-		if length == 0 && len(bytes.TrimLeft(data[offset:], "\x00")) == 0 {
-			break
-		}
-		payload := data[offset+headerSize : end]
-		if crc32.ChecksumIEEE(payload) != binary.BigEndian.Uint32(data[offset+4:]) {
-			if end < len(data) {
-				return nil, nil, fmt.Errorf("%w at byte %d of %s", ErrCorrupt, offset, path)
+	records, offset, err := parse(data)
+	// A log with nothing readable at its start may be in the old format.
+	if len(records) == 0 && len(data) > 0 {
+		if old := parseOld(data); len(old) > 0 {
+			var converted []byte
+			for _, payload := range old {
+				converted = append(converted, Encode(payload)...)
 			}
-			break
+			if err := WriteFileOn(d, path, converted); err != nil {
+				return nil, nil, err
+			}
+			records, offset, err = old, len(converted), nil
 		}
-		records = append(records, payload)
-		offset = end
 	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w at byte %d of %s", err, offset, path)
+	}
+	file, err := d.OpenAppend(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := errors.Join(file.Truncate(int64(offset)), file.Sync(), syncDir(path)); err != nil {
+	if err := errors.Join(file.Truncate(int64(offset)), file.Sync(), d.SyncDir(filepath.Dir(path))); err != nil {
 		file.Close()
 		return nil, nil, err
 	}
 	return &Log{file: file}, records, nil
 }
 
+// parse returns the records at the start of data and where they end. What
+// follows is either a write that never finished, to be cut off, or damage.
+func parse(data []byte) (records [][]byte, offset int, err error) {
+	for offset < len(data) {
+		rest := data[offset:]
+		if len(rest) < headerSize {
+			break
+		}
+		if crc32.ChecksumIEEE(rest[:4]) != binary.BigEndian.Uint32(rest[4:]) {
+			// A power cut can leave zeros where a write was going.
+			if zeros(rest[headerSize:]) {
+				break
+			}
+			return records, offset, ErrCorrupt
+		}
+		// The length is now known to be what was written.
+		length := int(binary.BigEndian.Uint32(rest))
+		if length > len(rest)-overhead {
+			break
+		}
+		payload, end := rest[headerSize:headerSize+length], rest[headerSize+length]
+		if end == marker && crc32.ChecksumIEEE(payload) == binary.BigEndian.Uint32(rest[8:]) {
+			records = append(records, payload)
+			offset += overhead + length
+			continue
+		}
+		if end == 0 && zeros(rest[overhead+length:]) {
+			break
+		}
+		return records, offset, ErrCorrupt
+	}
+	return records, offset, nil
+}
+
+func zeros(data []byte) bool { return len(bytes.TrimLeft(data, "\x00")) == 0 }
+
+// parseOld reads the format used before headers had their own checksum: the
+// length, a CRC32 of the payload, and the payload. It returns nothing if a
+// record that others follow is damaged.
+func parseOld(data []byte) (records [][]byte) {
+	for offset := 0; offset+8 <= len(data); {
+		length := int(binary.BigEndian.Uint32(data[offset:]))
+		if length == 0 || length > len(data)-offset-8 {
+			break
+		}
+		end := offset + 8 + length
+		payload := data[offset+8 : end]
+		if crc32.ChecksumIEEE(payload) != binary.BigEndian.Uint32(data[offset+4:]) {
+			if end < len(data) {
+				return nil
+			}
+			break
+		}
+		records = append(records, payload)
+		offset = end
+	}
+	return records
+}
+
 // Encode frames a payload as it is stored in a log.
 func Encode(payload []byte) []byte {
-	out := make([]byte, headerSize, headerSize+len(payload))
+	out := make([]byte, headerSize, overhead+len(payload))
 	binary.BigEndian.PutUint32(out, uint32(len(payload)))
-	binary.BigEndian.PutUint32(out[4:], crc32.ChecksumIEEE(payload))
-	return append(out, payload...)
+	binary.BigEndian.PutUint32(out[4:], crc32.ChecksumIEEE(out[:4]))
+	binary.BigEndian.PutUint32(out[8:], crc32.ChecksumIEEE(payload))
+	return append(append(out, payload...), marker)
 }
 
 // Append returns once the record is on disk. The payload must not be empty.
@@ -105,27 +170,22 @@ func (l *Log) Close() error { return l.file.Close() }
 
 // WriteFile replaces path so that after a crash it holds either the old content
 // or all of the new. Concurrent calls for one path are safe.
-func WriteFile(path string, data []byte) error {
-	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+func WriteFile(path string, data []byte) error { return WriteFileOn(disk.OS, path, data) }
+
+// WriteFileOn is WriteFile on a given disk.
+func WriteFileOn(d disk.FS, path string, data []byte) error {
+	file, err := d.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
 	temporary := file.Name()
-	defer os.Remove(temporary) // finds nothing once the rename has happened
+	defer d.Remove(temporary) // finds nothing once the rename has happened
 	_, writeErr := file.Write(data)
 	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(temporary, path); err != nil {
+	if err := d.Rename(temporary, path); err != nil {
 		return err
 	}
-	return syncDir(path)
-}
-
-func syncDir(path string) error {
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	return errors.Join(dir.Sync(), dir.Close())
+	return d.SyncDir(filepath.Dir(path))
 }

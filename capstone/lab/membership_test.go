@@ -25,7 +25,7 @@ var membershipSystem = func() system {
 		config := kv.Config{Nodes: s.addresses(), Shards: map[string][]string{"s": s.ids[:3]}}
 		server, err := kv.Open(id, filepath.Join(s.dir, id), config, raftOptions(s, id))
 		if err != nil {
-			s.t.Fatal(err)
+			return s.cannotStart(id, err)
 		}
 		return node{server.Handler(), server.Close}
 	}
@@ -83,6 +83,8 @@ func (s *sim) changeMembers() {
 	pick := func(from []string) string { return from[s.rng.IntN(len(from))] }
 	var path string
 	switch {
+	case s.lost != "" && slices.Contains(view.Learners, s.lost):
+		path = "remove/" + s.lost // it will never catch up
 	case len(view.Learners) > 0:
 		path = "promote/" + view.Learners[0]
 	case len(view.Voters) > 3:

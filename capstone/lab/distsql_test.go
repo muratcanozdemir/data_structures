@@ -15,12 +15,13 @@ import (
 // different shards in interactive transactions, while others audit the lot.
 var sqlSystem = system{
 	name:  "distributed SQL",
-	ticks: 6 * chaosTicks, // a transfer is many round trips
+	rots:  true,
+	ticks: 8 * chaosTicks, // a transfer is many round trips
 	start: func(s *sim, id string) node {
 		config := distsql.Config{Nodes: s.addresses(), Shards: map[string][]string{"a": s.ids, "b": s.ids, "c": s.ids}}
 		server, err := distsql.Open(id, filepath.Join(s.dir, id), config, raftOptions(s, id))
 		if err != nil {
-			s.t.Fatal(err)
+			return s.cannotStart(id, err)
 		}
 		return node{server.Handler(), server.Close}
 	},

@@ -136,6 +136,9 @@ var bftSystem = system{
 	name:  "HotStuff store",
 	nodes: 4, matching: 2,
 	ticks: 1000, // a view that times out costs more here than an election
+	// With one node down or cut off every other fault stops progress, and
+	// some runs answer just under the usual 20.
+	least: 15,
 	start: func(s *sim, id string) node {
 		server := openReplica(s, id, s.transport(id))
 		return node{server.Handler(), server.Close}

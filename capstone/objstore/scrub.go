@@ -29,12 +29,16 @@ func (s *Server) catalog(ctx context.Context) (Catalog, error) {
 	} else if leader != "" {
 		ask = []string{leader}
 	}
-	// A node that only keeps shards asks until it finds the one that knows.
+	// A node that only keeps shards asks until it finds the one that knows,
+	// giving each a limited time: one may never answer.
 	err := errors.New("no leader yet")
 	for _, node := range ask {
 		if node != s.id {
 			var out Catalog
-			if err = s.call(ctx, node, "/shard/catalog", struct{}{}, &out); err == nil {
+			one, cancel := context.WithTimeout(ctx, s.options.CallTimeout)
+			err = s.call(one, node, "/shard/catalog", struct{}{}, &out)
+			cancel()
+			if err == nil {
 				return out, nil
 			}
 		}
@@ -182,7 +186,8 @@ func (s *Server) abandon(ctx context.Context, pending map[string]string) {
 		return
 	}
 	seen := map[string]int{}
-	for version := range pending {
+	// In order, so that the same scrub always writes the same log.
+	for _, version := range slices.Sorted(maps.Keys(pending)) {
 		if seen[version] = s.stale[version] + 1; seen[version] > 2 {
 			ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 			s.execute(ctx, command{Op: opAbort, Version: version})

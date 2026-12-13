@@ -93,14 +93,16 @@ func put(n *node, key string, digest []byte) *node {
 		n.left = put(n.left, key, digest)
 		if n.left.priority > n.priority { // rotate right
 			top := n.left
-			n.left, top.right = top.right, n.update()
+			n.left = top.right
+			top.right = n.update() // only now that n has its new child
 			n = top
 		}
 	case key > n.key:
 		n.right = put(n.right, key, digest)
 		if n.right.priority > n.priority { // rotate left
 			top := n.right
-			n.right, top.left = top.left, n.update()
+			n.right = top.left
+			top.left = n.update() // only now that n has its new child
 			n = top
 		}
 	default:

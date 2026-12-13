@@ -243,14 +243,15 @@ go test ./lab -run TestObjectStore
 [correctness lab](correctness_lab.md) runs eight nodes under crashes,
 partitions and lost messages. It also empties disks, flips bits and kills nodes
 for good, one disk at a time, letting each loss be made up before the next. All
-the while it replaces the nodes that keep the metadata, dead or alive. It checks
+the while it swaps the nodes that keep the metadata, and leaves the dead ones for
+the leader to replace. It checks
 that what clients saw is linearizable, that four objects written once survive all
 of it, and, at the end, that two more disks can be emptied and everything still
-read. In forty seeds, disks were damaged 95 times, 39 of those by a node dying,
-365 shards were moved, and 22 dead metadata nodes were replaced.
+read. In forty seeds, disks were damaged 109 times, 39 of those by a node dying,
+333 shards were moved, and the leader replaced 13 dead metadata nodes.
 
-Nineteen bugs were planted, one at a time, and the lab run on forty seeds with
-each. Eleven are in storing and repair:
+Twenty-four bugs were planted, one at a time, and the lab run on forty seeds
+with each. Eleven are in storing and repair:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|
@@ -266,7 +267,7 @@ each. Eleven are in storing and repair:
 | A node is given up as soon as it is suspected | **no** | yes |
 | New shards go to nodes that seem down | **no** | yes |
 
-The other eight are in replacing metadata nodes:
+Eight are in replacing metadata nodes:
 
 | Planted bug | Caught by the lab | Caught by a direct test |
 |---|---|---|
@@ -279,10 +280,20 @@ The other eight are in replacing metadata nodes:
 | A node removed untold goes by its own Raft log | **no** | yes |
 | Seeds in the config are ignored | **no** | yes |
 
-The lab notices the first of these only because nothing gets replaced: no client
-sees a wrong answer. Some show late: shards removed while still being written
-first at seed 17, the early acknowledgement at 26, and the third one here at 40.
-The four seeds that `go test` runs by default miss all three.
+And five are in the leader replacing them by itself:
+
+| Planted bug | Caught by the lab | Caught by a direct test |
+|---|---|---|
+| The silent voter is removed before a spare is in | **no** | yes |
+| A node is replaced as soon as it is suspected | **no** | yes |
+| A node named in the config is picked as a spare | **no** | yes |
+| A spare that is down is added | **no** | yes |
+| A dead learner is never removed | **no** | yes |
+
+The lab notices that Raft cannot find a node only because nothing gets replaced:
+no client sees a wrong answer. Some bugs show late: shards removed while still
+being written first at seed 24, and the early acknowledgement at 31. The four
+seeds that `go test` runs by default miss both.
 
 The first round of tests missed several of the eleven, and each got a test of its
 own. The lab's damage also had to be fixed twice: at first it changed a file's

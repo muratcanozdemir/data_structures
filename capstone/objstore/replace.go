@@ -57,9 +57,11 @@ func (s *Server) replaceVoters(ctx context.Context) (changed int, err error) {
 	}
 	gone := func(node string) bool { return s.silentFor(node, s.options.ReplaceAfter) }
 	change, ok := nextChange(m, len(s.config.Nodes), gone, spare)
-	if !ok || change.Type == raft.Promote && !s.alive(change.ID) {
+	if !ok {
 		return 0, nil
 	}
+	// A learner that is down is never promoted: the scrub has just committed an
+	// entry, so Raft finds that it has not caught up.
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	switch err := s.host.Change(ctx, metadata, change); {

@@ -251,6 +251,7 @@ func (s *sim) release() {
 		s.wakes = s.wakes[1:]
 		s.mu.Unlock()
 		next.run()
+		time.Sleep(time.Nanosecond) // so that no two set timeouts that race
 	}
 }
 

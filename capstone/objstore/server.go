@@ -241,6 +241,9 @@ func (s *Server) Close() error {
 	s.mu.Unlock()
 	s.stop()
 	s.workers.Wait()
+	// A scrub may be running that someone else started. Wait for it to stop,
+	// and keep its place, so that no other begins.
+	s.scrubbing <- struct{}{}
 	return s.host.Close()
 }
 

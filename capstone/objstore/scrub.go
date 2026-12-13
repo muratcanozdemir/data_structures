@@ -73,7 +73,7 @@ func (s *Server) list(ctx context.Context) (Catalog, error) {
 
 // Scrub checks this node's disk against the catalog: it removes what belongs to
 // nothing, and rebuilds each shard that is missing or damaged. An error means
-// that something could not be repaired this time.
+// that something could not be repaired this time. Close cuts a scrub short.
 func (s *Server) Scrub(ctx context.Context) (Scrubbed, error) {
 	var out Scrubbed
 	select {
@@ -81,7 +81,12 @@ func (s *Server) Scrub(ctx context.Context) (Scrubbed, error) {
 		defer func() { <-s.scrubbing }()
 	case <-ctx.Done():
 		return out, ctx.Err()
+	case <-s.done.Done():
+		return out, errClosing
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.done, cancel)()
 	// The files are listed first. One written after the catalog was made
 	// could belong to a version the catalog has not heard of.
 	files, err := s.disk.list()

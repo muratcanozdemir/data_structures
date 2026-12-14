@@ -183,6 +183,10 @@ shards, one empty at first, and while the replicas of one shard are moved betwee
 four nodes, all under the same faults. A run makes a dozen moves or more. Once
 the faults are mended, no move may be left unfinished.
 
+What the shards did in these runs, and in the bank's, is also replayed through a
+[TLA+ specification](distributed_sql.md#checked-against-a-specification), which
+catches bugs that leave the clients' history intact.
+
 ## Systems that promise less
 
 Three systems stay available while cut off from each other, so their histories

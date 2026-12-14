@@ -113,9 +113,28 @@ jobs:
           SELECT: ${{ matrix.select }}
         run: go test -race ./lab "$SELECT" '^TestSameSeedSameRun$'
 
+  # Model checks the TLA+ specification of cross-shard commit, and replays
+  # through it what the shards did in the lab.
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: capstone/go.mod
+          cache: false # no dependencies to cache
+      # Java is already on the runner. The tools are checked against a digest.
+      - name: Check the specification
+        working-directory: capstone
+        run: |
+          distsql/spec/fetch.sh
+          distsql/spec/check.sh
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, test, lab]
+    needs: [build, test, lab, spec]
     runs-on: ubuntu-latest
     permissions:
       pages: write

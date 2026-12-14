@@ -150,6 +150,73 @@ As in the single-node database, the default is snapshot isolation, and
 then locks those ranges against writers, which prevents write skew across
 shards.
 
+## Checked against a specification
+
+The [correctness lab](correctness_lab.md) judges a run by what its clients saw.
+A [TLA+](https://lamport.azurewebsites.net/tla/tla.html) specification in
+[`capstone/distsql/spec`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/distsql/spec)
+asks two other questions: is the protocol right, and is it what the code does?
+
+Its heart is a description of one shard, as a function from a state and a log
+command to the next state and the answer. Preparing, for instance:
+
+```text
+{{#include ../capstone/distsql/spec/Shard.tla:prepare}}
+```
+
+**The protocol.** A model puts shards written this way together with
+coordinators, anyone who finds a lock, and the mover. Every command ever sent
+stays on the network, to be applied late, twice or never, and any lock may be
+said to have waited too long. The TLC model checker then visits every state
+that two transactions, two keys and two shards can reach, and requires in each:
+
+| Property | Meaning |
+|---|---|
+| `OneOwner` | no key is served by two shards |
+| `Durable` | a committed write is where its key is, or locked there, or on its way |
+| `Atomic` | nothing is applied that its primary did not commit |
+| `Snapshot` | a read sees what had committed when its transaction began |
+| `FirstCommitterWins` | of two overlapping transactions, one writes a key |
+| `NoWriteSkew` | with read locks, a transaction could have run at its commit |
+
+**The code.** Shards can record every command they apply and every read they
+answer. The lab's bank is run, with and without moving keys, and TLC replays the
+record through the same description of a shard. Each command must be answered,
+and leave the shard, as the specification says. Every replica must also have
+done the same at each place in the log.
+
+```sh
+cd capstone
+distsql/spec/fetch.sh       # the TLA+ tools; Java is needed too
+distsql/spec/check.sh       # a few minutes, as on every push
+distsql/spec/check.sh all   # with moving keys in the model: hours
+```
+
+To check the checks, bugs were planted in the Go code, one at a time, and the
+lab's eight runs judged both ways:
+
+| Planted bug | Lab alone | Replay |
+|---|---|---|
+| the first committer does not win | caught | caught |
+| readers pass locks | caught | caught |
+| a scan by an old map is served | caught | caught |
+| frozen keys can still be written | caught | caught |
+| commit time taken before the locks | missed | caught |
+| a step of a finished move is carried out again | missed | caught |
+| aborts are forgotten | missed | missed; the model catches it |
+| a range is locked by an old map | missed | missed; the model catches it |
+| keys are released while locked | missed | missed |
+
+A replay can only judge what happened in the run, and the two it misses need a
+command to arrive late at just the wrong moment. The model has every such
+moment. The last check can never fail in a correct run, since the mover copies
+only once nothing is locked and a frozen shard takes on no new locks, so
+nothing is there to catch.
+
+The model is small: a shard's log is taken to be one reliable log, which
+[Raft](raft.md) is trusted to provide, and there is at most one move. The model
+says nothing about progress, only that nothing wrong happens.
+
 ## Limitations
 
 - The groups are fixed by the configuration: splitting needs a spare one.

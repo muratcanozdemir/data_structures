@@ -46,6 +46,8 @@ type Config struct {
 	Shards map[string][]string `json:"shards"`
 	// Spare names the shards that start with no keys, to be split or moved into.
 	Spare []string `json:"spare"`
+	// Trace, if set, records what happens, to be checked against spec/.
+	Trace *Trace `json:"-"`
 }
 
 // Server is one node. It holds replicas of the shards that list it, and can
@@ -94,9 +96,16 @@ func Open(id, dir string, config Config, options group.Options) (*Server, error)
 		clock = func() time.Duration { return time.Since(start) } // monotonic
 	}
 	for _, name := range append([]string{oracleGroup}, s.shards...) {
-		var machine group.Machine = newShard(clock, initial.Arcs[name])
+		var machine group.Machine
 		if name == oracleGroup {
-			machine = newOracle(initial)
+			o := newOracle(initial)
+			o.trace, machine = config.Trace, o
+		} else {
+			sh := newShard(clock, initial.Arcs[name])
+			sh.name, sh.trace, machine = name, config.Trace, sh
+			if config.Trace != nil {
+				config.Trace.start(name, initial.Arcs[name])
+			}
 		}
 		// A node has a replica of every group, which stays empty and silent
 		// unless the node is, or becomes, a member.
@@ -222,6 +231,9 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 				out.Value, out.Found = shard.at(in.Key, in.At)
 			default:
 				out.Pairs = shard.scan(wanted, in.At)
+			}
+			if shard.trace != nil && !out.Moved && !out.TooOld && out.Blocked == nil {
+				shard.trace.read(event{Kind: in.Op, Group: name, Index: shard.applied, Request: in, Reply: out})
 			}
 		})
 	}

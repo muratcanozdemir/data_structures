@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ var sqlSystem = system{
 	least: 10,
 	start: func(s *sim, id string) node {
 		config := distsql.Config{Nodes: s.addresses(), Shards: map[string][]string{"a": s.ids, "b": s.ids, "c": s.ids}}
+		config.Trace = s.recording()
 		server, err := distsql.Open(id, filepath.Join(s.dir, id), config, raftOptions(s, id))
 		if err != nil {
 			return s.cannotStart(id, err)
@@ -43,6 +45,36 @@ var sqlSystem = system{
 		return transferRequest(from, (from+1+s.rng.IntN(Accounts-1))%Accounts)
 	},
 	final: func(*sim) []request { return []request{auditRequest()} },
+	check: checkRecording,
+}
+
+func (s *sim) recording() *distsql.Trace {
+	if s.recorded == nil {
+		s.recorded = &distsql.Trace{}
+	}
+	return s.recorded
+}
+
+// checkRecording looks for replicas that differ, and saves what the shards did
+// if TLA_TRACES names a directory, for distsql/spec/check.sh to check.
+func checkRecording(s *sim) string {
+	if err := s.recorded.Err(); err != nil {
+		return "replicas differ: " + err.Error()
+	}
+	root := os.Getenv("TLA_TRACES")
+	if root == "" {
+		return ""
+	}
+	name := strings.NewReplacer(" ", "-", ",", "").Replace(s.system.name)
+	dir := filepath.Join(root, fmt.Sprintf("%s-%d", name, s.seed))
+	err := os.MkdirAll(dir, 0o755)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "Run.tla"), []byte(s.recorded.TLA()), 0o644)
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 func sqlRequest(path, sql string) request {

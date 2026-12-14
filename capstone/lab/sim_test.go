@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/distsql"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -175,6 +176,8 @@ type sim struct {
 	paused  map[string]bool     // nodes that are not running
 	held    map[string][]func() // client requests waiting for a paused node
 	trace   []string
+	// what distributed SQL's shards did, to check against its specification
+	recorded *distsql.Trace
 }
 
 func (s *sim) address(id string) string { return id + ".lab:1" }

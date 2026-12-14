@@ -23,6 +23,7 @@ var splitSystem = func() system {
 		three := s.ids[:3]
 		config := distsql.Config{Nodes: s.addresses(), Spare: []string{"d"},
 			Shards: map[string][]string{"a": three, "b": three, "c": three, "d": s.ids[1:]}}
+		config.Trace = s.recording()
 		server, err := distsql.Open(id, filepath.Join(s.dir, id), config, raftOptions(s, id))
 		if err != nil {
 			return s.cannotStart(id, err)

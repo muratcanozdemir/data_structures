@@ -94,6 +94,9 @@ type shard struct {
 	applied uint64
 	now     func() time.Duration
 	since   map[uint64]time.Duration // transaction -> when this node applied its prepare
+
+	name  string
+	trace *Trace // nil unless someone is watching
 }
 
 func emptyState() shardState {
@@ -279,14 +282,20 @@ func (s *shard) Apply(index uint64, data []byte) (any, error) {
 	if err := decode(data, &c); err != nil {
 		return nil, err
 	}
+	var result outcome
 	switch c.Op {
 	case "prepare":
 		c.Txn.At = index
-		return s.prepare(c.Txn), nil
+		result = s.prepare(c.Txn)
 	case "freeze", "install", "release", "accept":
-		return s.reshape(c), nil
+		result = s.reshape(c)
+	default:
+		result = s.decide(c)
 	}
-	return s.decide(c), nil
+	if s.trace != nil {
+		s.trace.applied(event{Kind: "apply", Group: s.name, Index: index, Command: c, Outcome: result, After: s.summary()})
+	}
+	return result, nil
 }
 
 func (s *shard) Applied() uint64           { return s.applied }

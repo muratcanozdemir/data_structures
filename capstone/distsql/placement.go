@@ -175,6 +175,7 @@ type oracle struct {
 	initial shardMap
 	state   metadata
 	applied uint64
+	trace   *Trace
 }
 
 func newOracle(initial shardMap) *oracle {
@@ -187,6 +188,9 @@ func (o *oracle) Apply(index uint64, data []byte) (any, error) {
 	o.applied = index
 	if len(data) <= 1 {
 		o.state.Time += uint64(len(data))
+		if o.trace != nil && len(data) == 1 {
+			o.trace.applied(event{Kind: "time", Group: oracleGroup, Index: index, Time: o.state.Time})
+		}
 		return o.state.Time, nil
 	}
 	var m move
@@ -195,9 +199,19 @@ func (o *oracle) Apply(index uint64, data []byte) (any, error) {
 	}
 	if m.Done {
 		o.finish(m.Epoch)
+		if o.trace != nil {
+			o.trace.applied(event{Kind: "done", Group: oracleGroup, Index: index, Move: m})
+		}
 		return outcome{OK: true}, nil
 	}
-	return outcome{OK: o.begin(m)}, nil
+	result := outcome{OK: o.begin(m)}
+	if o.trace != nil {
+		if result.OK {
+			m = o.state.Moving // with the arcs that were chosen
+		}
+		o.trace.applied(event{Kind: "move", Group: oracleGroup, Index: index, Outcome: result, Move: m})
+	}
+	return result, nil
 }
 
 // begin starts a move that was proposed by someone who saw the map at epoch

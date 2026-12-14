@@ -33,6 +33,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/erasure"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 )
 
 const (
@@ -475,26 +476,7 @@ func (s *Server) fetch(ctx context.Context, node string, id shardID) ([]byte, er
 // call posts in to another node and reads the answer into out, if given. The
 // context says how long to wait.
 func (s *Server) call(ctx context.Context, node, path string, in, out any) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+s.address(node)+path, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	response, err := s.client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode >= 300 {
-		return fmt.Errorf("%s%s: %s", node, path, response.Status)
-	}
-	if out == nil {
-		return nil
-	}
-	return json.NewDecoder(response.Body).Decode(out)
+	return jsonhttp.Call(ctx, s.client, http.MethodPost, "http://"+s.address(node)+path, in, out, 0)
 }
 
 // Handler serves clients under /objects/, and other nodes.

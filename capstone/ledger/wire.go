@@ -1,16 +1,14 @@
 package ledger
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 )
 
 // Config is what replicas, clients, the prover and readers all know in advance.
@@ -76,38 +74,14 @@ func newClient() *http.Client { return &http.Client{Timeout: 10 * time.Second} }
 
 var errNotYet = errors.New("ledger: not there yet")
 
-// call sends in as JSON, if given, and reads the answer into out.
+// call is jsonhttp.Call, with errNotYet for what is not there.
 func call(ctx context.Context, client *http.Client, method, url string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		data, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(data)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, url, body)
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	if client == nil {
-		client = http.DefaultClient
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	limited := io.LimitReader(response.Body, maxReply)
-	switch response.StatusCode {
-	case http.StatusOK, http.StatusAccepted:
-		return json.NewDecoder(limited).Decode(out)
-	case http.StatusNotFound:
+	err := jsonhttp.Call(ctx, client, method, url, in, out, maxReply)
+	var refused *jsonhttp.Error
+	if errors.As(err, &refused) && refused.Code == http.StatusNotFound {
 		return errNotYet
 	}
-	text, _ := io.ReadAll(limited)
-	return fmt.Errorf("%s: %s: %s", url, response.Status, strings.TrimSpace(string(text)))
+	return err
 }
 
 func reply(w http.ResponseWriter, value any) {

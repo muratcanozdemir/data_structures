@@ -125,11 +125,18 @@ func (p *partition) Restore(index uint64, snapshot []byte) error {
 
 // Consumer groups.
 
+// lapse names a member by the log entry that last heard from it, so that it
+// cannot drop one that has been heard from since.
+type lapse struct {
+	Member string
+	Joined uint64
+}
+
 type groupCommand struct {
 	Op         string // join, leave or commit
 	Group      string // consumer group and topic
 	Member     string
-	Now        time.Time
+	Lapsed     []lapse // members of this group silent for a whole session
 	Generation uint64
 	Partition  int
 	Partitions int // of the topic
@@ -145,13 +152,12 @@ type Assignment struct {
 }
 
 type consumerGroup struct {
-	Members    map[string]time.Time // when each was last heard from
+	Joined     map[string]uint64 // the members: the log entry of each one's last join
 	Generation uint64
 	Offsets    map[int]uint64
 }
 
 type metaState struct {
-	Clock  time.Time
 	Groups map[string]*consumerGroup
 }
 
@@ -160,15 +166,32 @@ type coordinator struct {
 	state   metaState
 	applied uint64
 	session time.Duration // silence after which a member is dropped
+	now     func() time.Duration
+	heard   map[[2]string]time.Duration // group and member -> when this node applied its join
 }
 
-func newCoordinator(session time.Duration) *coordinator {
-	return &coordinator{state: metaState{Groups: map[string]*consumerGroup{}}, session: session}
+func newCoordinator(session time.Duration, now func() time.Duration) *coordinator {
+	return &coordinator{state: metaState{Groups: map[string]*consumerGroup{}}, session: session,
+		now: now, heard: map[[2]string]time.Duration{}}
+}
+
+// lapsed lists the members of a group that have been silent for a whole session
+// on this node's clock, counted from when it applied their last join.
+func (m *coordinator) lapsed(group string) []lapse {
+	var out []lapse
+	if g := m.state.Groups[group]; g != nil {
+		for _, member := range slices.Sorted(maps.Keys(g.Joined)) {
+			if m.now()-m.heard[[2]string{group, member}] >= m.session {
+				out = append(out, lapse{member, g.Joined[member]})
+			}
+		}
+	}
+	return out
 }
 
 // assigned gives each member every len(members)-th partition.
 func assigned(g *consumerGroup, member string, partitions int) []int {
-	members := slices.Sorted(maps.Keys(g.Members))
+	members := slices.Sorted(maps.Keys(g.Joined))
 	out := []int{}
 	for p := range partitions {
 		if len(members) > 0 && members[p%len(members)] == member {
@@ -187,28 +210,28 @@ func (m *coordinator) Apply(index uint64, command []byte) (any, error) {
 	if err := decode(command, &c); err != nil {
 		return nil, err
 	}
-	if c.Now.After(m.state.Clock) {
-		m.state.Clock = c.Now
-	}
 	g := m.state.Groups[c.Group]
 	if g == nil {
-		g = &consumerGroup{Members: map[string]time.Time{}, Offsets: map[int]uint64{}}
+		g = &consumerGroup{Joined: map[string]uint64{}, Offsets: map[int]uint64{}}
 		m.state.Groups[c.Group] = g
 	}
 	changed := false
-	for member, seen := range g.Members {
-		if m.state.Clock.Sub(seen) > m.session {
-			delete(g.Members, member)
+	for _, l := range c.Lapsed {
+		if joined, ok := g.Joined[l.Member]; ok && joined == l.Joined {
+			delete(g.Joined, l.Member)
+			delete(m.heard, [2]string{c.Group, l.Member})
 			changed = true
 		}
 	}
-	_, known := g.Members[c.Member]
+	_, known := g.Joined[c.Member]
 	switch c.Op {
 	case "join":
-		g.Members[c.Member] = m.state.Clock
+		g.Joined[c.Member] = index
+		m.heard[[2]string{c.Group, c.Member}] = m.now()
 		changed = changed || !known
 	case "leave":
-		delete(g.Members, c.Member)
+		delete(g.Joined, c.Member)
+		delete(m.heard, [2]string{c.Group, c.Member})
 		changed = changed || known
 	}
 	if changed {
@@ -240,9 +263,13 @@ func (m *coordinator) Restore(index uint64, snapshot []byte) error {
 	if state.Groups == nil {
 		state.Groups = map[string]*consumerGroup{}
 	}
-	for _, g := range state.Groups { // gob leaves empty maps nil
-		if g.Members == nil {
-			g.Members = map[string]time.Time{}
+	m.heard = map[[2]string]time.Duration{}
+	for name, g := range state.Groups { // gob leaves empty maps nil
+		if g.Joined == nil {
+			g.Joined = map[string]uint64{}
+		}
+		for member := range g.Joined { // how long each has been silent is not known
+			m.heard[[2]string{name, member}] = m.now()
 		}
 		if g.Offsets == nil {
 			g.Offsets = map[int]uint64{}

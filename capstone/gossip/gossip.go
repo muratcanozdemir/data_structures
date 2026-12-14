@@ -66,9 +66,14 @@ func (d *Detector) Merge(other Heartbeats) Heartbeats {
 		if _, known := d.changed[node]; d.Join && !known && node != d.self {
 			d.peers = append(d.peers, node)
 		}
-		if node != d.self && beat > d.beats[node] {
+		if beat > d.beats[node] {
+			// For this node it means a life before a restart, begun by a clock
+			// that was ahead. Unless it counts on from there, the others take
+			// it for dead until its own count catches up.
 			d.beats[node] = beat
-			d.changed[node] = time.Now()
+			if node != d.self {
+				d.changed[node] = time.Now()
+			}
 		}
 	}
 	return maps.Clone(d.beats)

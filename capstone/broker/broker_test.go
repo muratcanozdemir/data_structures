@@ -15,11 +15,14 @@ import (
 )
 
 func TestCoordinatorRebalancesAndFencesOldMembers(t *testing.T) {
-	m, now, index := newCoordinator(10*time.Second), time.Unix(0, 0), uint64(0)
+	var now time.Duration
+	clock := func() time.Duration { return now }
+	m, index := newCoordinator(10*time.Second, clock), uint64(0)
 	run := func(op, member string, generation uint64, partition int, at time.Duration) Assignment {
 		index++
-		data, _ := encode(groupCommand{Op: op, Group: "g/t", Member: member, Generation: generation,
-			Partition: partition, Partitions: 4, Offset: index, Now: now.Add(at)})
+		now = at
+		data, _ := encode(groupCommand{Lapsed: m.lapsed("g/t"), Op: op, Group: "g/t", Member: member, Generation: generation,
+			Partition: partition, Partitions: 4, Offset: index})
 		result, err := m.Apply(index, data)
 		if err != nil {
 			t.Fatal(err)
@@ -47,7 +50,7 @@ func TestCoordinatorRebalancesAndFencesOldMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := newCoordinator(10 * time.Second)
+	other := newCoordinator(10*time.Second, clock)
 	if err := other.Restore(index, snapshot); err != nil || other.state.Groups["g/t"].Offsets[0] == 0 {
 		t.Fatal(err)
 	}

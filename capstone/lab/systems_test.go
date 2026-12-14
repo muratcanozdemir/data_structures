@@ -29,7 +29,7 @@ var (
 func raftOptions(s *sim, id string) group.Options {
 	// A small SnapshotEvery makes recovery go through snapshots too.
 	return group.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id),
-		Disk: s.disks[id], Wake: s.waker(id)}
+		Disk: s.disks[id], Wake: s.waker(id), Clock: s.clock(id), Stalled: s.stalled(id)}
 }
 
 // kvSystem: reads, writes and deletes of three keys in one Raft group.
@@ -95,7 +95,7 @@ var lockSystem = system{
 		path := filepath.Join(s.dir, id)
 		server, err := lockd.Open(id, path, lockd.Config{Nodes: s.addresses()},
 			lockd.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id),
-				Disk: s.disks[id]})
+				Disk: s.disks[id], Clock: s.clock(id), Stalled: s.stalled(id)})
 		if err != nil {
 			return s.cannotStart(id, err)
 		}
@@ -107,10 +107,10 @@ var lockSystem = system{
 			s.clients[c].token = 0
 			return lockRequest(s, c, Release{owner, token}, "release", token)
 		}
-		return lockRequest(s, c, Acquire{owner}, "acquire", 0)
+		return lockRequest(s, c, Acquire{Owner: owner}, "acquire", 0)
 	},
 	final: func(s *sim) []request {
-		return []request{lockRequest(s, 0, Acquire{"observer"}, "acquire", 0)}
+		return []request{lockRequest(s, 0, Acquire{Owner: "observer"}, "acquire", 0)}
 	},
 }
 
@@ -134,7 +134,7 @@ func lockRequest(s *sim, c int, input any, op string, token uint64) request {
 					s.clients[c].token = result.Token
 				}
 				// A refusal is an answer: the model checks who it names.
-				return Grant{result.OK, result.Holder, result.Token}, happened
+				return Grant{OK: result.OK, Holder: result.Holder, Token: result.Token}, happened
 			}
 			return Grant{}, judge(status)
 		}}
@@ -267,7 +267,8 @@ func TestBroker(t *testing.T) {
 func TestSameSeedSameRun(t *testing.T) {
 	t.Parallel()
 	for _, sys := range []system{kvSystem, membershipSystem, lockSystem, brokerSystem, sqlSystem,
-		bftSystem, withLiar(bftSystem), withYesMan(kvSystem), objectSystem()} {
+		bftSystem, withLiar(bftSystem), withYesMan(kvSystem), objectSystem(),
+		withBadClocks(kvSystem), leaseSystem, groupSystem, withBadClocks(sqlSystem)} {
 		t.Run(sys.name, func(t *testing.T) {
 			t.Parallel()
 			seed := cmp.Or(*onlySeed, 7)

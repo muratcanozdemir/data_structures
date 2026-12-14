@@ -132,6 +132,47 @@ Everything above assumes servers that may stop but never lie. The lab also runs
 systems with a lying member, which is enough to [break Raft](byzantine.md), and
 checks that [HotStuff](byzantine.md#the-same-attack) withstands one.
 
+## Clocks
+
+Leases depend on time, so the lab gives each node its own monotonic clock. The
+clocks start from different points, run at rates from 0.8 to 1.25, and change
+rate during a run. A node can also be paused: it takes no steps, its timers stand
+still, and what is sent to it waits until it runs again.
+
+Under these faults a lock must not pass to another before the fastest clock could
+have counted out its lease, fencing tokens must still only grow, and once the
+faults are mended an abandoned lock must be free. The checker is told when each
+request was sent and answered:
+
+```go
+{{#include ../capstone/lab/models.go:leases}}
+```
+
+A consumer group with two members is checked in the same way: no partition has
+two owners in one generation, no member is dropped before its session could have
+run out, and one that stops is dropped. The key-value store and distributed SQL
+run under the same faults.
+
+The first run found what was wrong with stamping
+[times into the log](lock_service.md#expiry-in-a-replicated-machine):
+
+| Before | What the lab saw |
+|---|---|
+| leader writes its own time into the command | a lock taken from a holder 17 ticks into a lease of at least 40 |
+| the table keeps the latest time seen | a lock still held after every fault was mended |
+
+The broker's sessions and distributed SQL's locks were timed the same way, and
+all three now leave expiry to the leader. To check the check, bugs were planted
+in the new code, at 20 seeds each:
+
+| Planted bug | Lab |
+|---|---|
+| a lease or session ends at half its length | caught |
+| leases, sessions or transaction locks never lapse | caught |
+| leases restored from a snapshot are already lapsed | caught |
+| a lapse drops a group member heard from since | caught |
+| a lapse ends a lease renewed since | missed; a unit test catches it |
+
 ## Disks that fail
 
 A crash stops a server but keeps everything it wrote, synced or not. A power cut
@@ -211,9 +252,9 @@ emptied, their files damaged, and nodes die for good.
 - The lab damages only the files of a server that is down.
 - The object store's shards and the [HotStuff](byzantine.md) logs stay on the
   real disk, so power cuts do not reach them.
-- No clock skew, and no cuts between a client and a server.
-- Leases never expire during a run, producers never retry, and consumer groups
-  have one member, so those paths are tested only by the unit tests.
+- No cuts between a client and a server.
+- Producers never retry, so that path is tested only by the unit tests.
+- The [leaderless store](dynamo.md), gateway and editor run on the real clock.
 - The [leaderless store](dynamo.md) is left out: it does not claim to be
   linearizable.
 

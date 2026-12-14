@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 )
 
 type cluster struct {
+	ahead   atomic.Int64 // how far the nodes\' clocks have been put forward
 	t       *testing.T
 	config  Config
 	dir     string
@@ -24,7 +26,8 @@ type cluster struct {
 }
 
 func (c *cluster) start(id string, l net.Listener) {
-	s, err := Open(id, filepath.Join(c.dir, id), c.config, group.Options{Tick: 20 * time.Millisecond, SnapshotEvery: 30})
+	s, err := Open(id, filepath.Join(c.dir, id), c.config, group.Options{Tick: 20 * time.Millisecond, SnapshotEvery: 30,
+		Clock: func() time.Duration { return time.Duration(time.Now().UnixNano() + c.ahead.Load()) }})
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -205,11 +208,7 @@ func TestAbandonedTransactionsAreSettled(t *testing.T) {
 				if _, err := reader.Scan("k", "l"); err == nil {
 					t.Error("read through an undecided transaction")
 				}
-				// Pretend the lock is old: the next to meet it aborts it.
-				for _, name := range names {
-					s.call(ctx, name, request{Op: "write", Command: command{Op: "status",
-						Txn: prepared{Start: 0}, Now: time.Now().Add(2 * lockTTL)}})
-				}
+				c.ahead.Add(int64(2 * lockTTL)) // the next to meet it aborts it
 				reader, _ = s.Begin(ctx, false)
 			}
 			pairs, err := reader.Scan("k", "l")

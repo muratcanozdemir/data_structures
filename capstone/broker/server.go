@@ -83,7 +83,12 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 			err = host.Add(name, members, filepath.Join(dir, name), machine)
 		}
 	}
-	add(meta, newCoordinator(options.Session))
+	clock := options.Raft.Clock
+	if clock == nil {
+		start := time.Now()
+		clock = func() time.Duration { return time.Since(start) } // monotonic
+	}
+	add(meta, newCoordinator(options.Session, clock))
 	for topic, partitions := range config.Topics {
 		if partitions < 1 || strings.ContainsAny(topic, "/\\.") {
 			return nil, fmt.Errorf("bad topic %q", topic)
@@ -277,8 +282,11 @@ func (s *Server) consumer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "member is required", http.StatusBadRequest)
 		return
 	}
-	result, ok := s.execute(w, r, meta, groupCommand{Op: op, Group: r.PathValue("name") + "/" + topic,
-		Member: in.Member, Now: time.Now(), Generation: in.Generation, Partition: in.Partition,
+	key := r.PathValue("name") + "/" + topic
+	var silent []lapse
+	s.host.Read(meta, func(m group.Machine) { silent = m.(*coordinator).lapsed(key) })
+	result, ok := s.execute(w, r, meta, groupCommand{Op: op, Group: key,
+		Member: in.Member, Lapsed: silent, Generation: in.Generation, Partition: in.Partition,
 		Partitions: s.config.Topics[topic], Offset: in.Offset})
 	if !ok {
 		return

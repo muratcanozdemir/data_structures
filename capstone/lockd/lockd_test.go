@@ -13,25 +13,55 @@ import (
 )
 
 func TestTable(t *testing.T) {
-	locks, start := newTable(), time.Unix(1000, 0)
-	run := func(slot uint64, op, owner string, token uint64, at time.Duration) Result {
+	var now time.Duration
+	locks := newTable(func() time.Duration { return now })
+	slot := uint64(0)
+	run := func(op, owner string, token uint64) Result {
+		slot++
 		return locks.apply(slot, Command{Op: op, Name: "db", Owner: owner, Token: token,
-			TTL: 10 * time.Second, Now: start.Add(at)})
+			TTL: 10 * time.Second, Lapsed: locks.lapsed()})
 	}
-	alice := run(1, Acquire, "alice", 0, 0)
-	if !alice.OK || run(2, Acquire, "bob", 0, time.Second).OK {
+	alice := run(Acquire, "alice", 0)
+	now = 9 * time.Second
+	if !alice.OK || run(Acquire, "bob", 0).OK {
 		t.Fatal("lock not exclusive")
 	}
-	bob := run(3, Acquire, "bob", 0, 11*time.Second)
+	stale := locks.lapsed()
+	now = 10 * time.Second
+	due := locks.lapsed()
+	if len(stale) != 0 || len(due) != 1 {
+		t.Fatal(stale, due)
+	}
+	if run(Renew, "alice", alice.Token).OK {
+		t.Fatal("lapsed holder renewed")
+	}
+	bob := run(Acquire, "bob", 0)
 	if !bob.OK || bob.Token <= alice.Token {
 		t.Fatalf("expired lock: %+v", bob)
 	}
-	if run(4, Renew, "alice", alice.Token, 12*time.Second).OK {
-		t.Fatal("lapsed holder renewed")
+	// A lapse judged before a renewal does not end the renewed lease.
+	now += 10 * time.Second
+	old := locks.lapsed()
+	slot++
+	locks.apply(slot, Command{Op: Renew, Name: "db", Owner: "bob", Token: bob.Token, TTL: 10 * time.Second})
+	slot++
+	if locks.apply(slot, Command{Op: Acquire, Name: "db", Owner: "carol", TTL: time.Second, Lapsed: old}).OK {
+		t.Fatal("a renewed lease was ended")
 	}
-	// A new leader with a slow clock cannot bring alice back to life.
-	if run(5, Renew, "alice", alice.Token, 0).OK || !run(6, Release, "bob", bob.Token, 0).OK {
-		t.Fatal("time went backwards")
+
+	// A node that restores a snapshot cannot tell how much of a lease has passed.
+	data, err := locks.snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now += time.Hour
+	restored, err := restoreTable(data, func() time.Duration { return now })
+	if err != nil || len(restored.lapsed()) != 0 {
+		t.Fatal(err, restored.lapsed())
+	}
+	now += 10 * time.Second
+	if len(restored.lapsed()) != 1 {
+		t.Fatal("the lease never ran out")
 	}
 }
 
@@ -131,14 +161,16 @@ func TestServiceSurvivesLeaderLossAndTokensGrow(t *testing.T) {
 }
 
 func TestFenceStopsAHolderThatSlept(t *testing.T) {
-	locks, resource, written := newTable(), Fence{}, ""
-	grant := func(slot uint64, owner string, at time.Duration) Result {
+	var now time.Duration
+	locks, resource, written := newTable(func() time.Duration { return now }), Fence{}, ""
+	grant := func(slot uint64, owner string) Result {
 		return locks.apply(slot, Command{Op: Acquire, Name: "file", Owner: owner,
-			TTL: time.Second, Now: time.Unix(0, 0).Add(at)})
+			TTL: time.Second, Lapsed: locks.lapsed()})
 	}
-	alice := grant(1, "alice", 0)
+	alice := grant(1, "alice")
 	// alice pauses for longer than the lease and does not know it lapsed.
-	bob := grant(2, "bob", time.Minute)
+	now = time.Minute
+	bob := grant(2, "bob")
 	if !resource.Do(bob.Token, func() { written = "bob" }) {
 		t.Fatal("holder refused")
 	}

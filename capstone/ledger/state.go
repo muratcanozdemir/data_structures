@@ -6,7 +6,6 @@ package ledger
 
 import (
 	"crypto/ed25519"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
@@ -151,11 +150,4 @@ func (s *State) Clone() *State {
 		c.tree[level] = slices.Clone(s.tree[level])
 	}
 	return c
-}
-
-func digestBytes(out []byte, d Digest) []byte {
-	for _, v := range d {
-		out = binary.BigEndian.AppendUint64(out, uint64(v))
-	}
-	return out
 }

@@ -319,3 +319,25 @@ func TestSecondOpenIsRefused(t *testing.T) {
 	db.Close()
 	open(t, dir).Close()
 }
+
+// The last byte of an integer's key can be anything, including one that is not
+// valid text.
+func TestRangeAfterAnyKey(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	run(t, db, "CREATE TABLE t (id INT PRIMARY KEY)")
+	for i := range 300 {
+		run(t, db, fmt.Sprintf("INSERT INTO t VALUES (%d)", i))
+	}
+	for _, at := range []int{0, 127, 128, 200, 254, 255, 256} {
+		for op, want := range map[string]int{"=": 1, ">": 299 - at, ">=": 300 - at, "<": at, "<=": at + 1} {
+			where := fmt.Sprintf("SELECT * FROM t WHERE id %s %d", op, at)
+			if got := len(run(t, db, where).Rows); got != want {
+				t.Errorf("%s: %d rows, want %d", where, got, want)
+			}
+		}
+	}
+}

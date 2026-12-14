@@ -104,20 +104,6 @@ whose replies do not get back, would hold the group forever.
   increasing `X-Seq`, one write at a time.
 - A `504` means the outcome is unknown: the write may or may not happen.
 
-## Design decisions
-
-**Raft as a pure state machine.** The `raft` package has no goroutines, clock or
-network. The server feeds it ticks and messages; tests do the same with a
-simulated network that partitions, crashes and drops messages, checking after
-every delivery that no two nodes disagree.
-
-**Atomic apply.** Each write and the log index it came from go to the LSM tree
-in one batch. After a restart, replayed entries that are already stored are
-skipped.
-
-**Reads through the log.** Simple and obviously correct, at the cost of a disk
-write per read. Leader leases or ReadIndex would avoid it.
-
 ## Testing
 
 ```sh
@@ -126,6 +112,29 @@ go test -race ./...
 
 The end-to-end test runs five real nodes on localhost, kills and restarts them,
 and checks that nothing acknowledged is lost.
+
+## Assumptions and choices
+
+**What it assumes**
+
+- Servers stop and restart, and never lie. One that does [breaks it](byzantine.md#one-liar-breaks-raft).
+- What was synced is still there after a crash. Damage is noticed, not repaired: the node refuses to start, and is replaced.
+- Messages may be lost, late or cut off. Safety does not depend on timing; progress needs a majority that can talk for long enough to elect a leader.
+- The network is private and every client is welcome.
+
+**Beyond the basic algorithm**
+
+- The [Raft page](raft.md) stops at elections and replication. This adds durable state, snapshots, learners, membership changes, pre-vote and a leader that steps down when it loses its quorum.
+- Retried writes apply once, and every file read back is checked against a checksum.
+- The [correctness lab](correctness_lab.md) checks that histories stay linearizable through partitions, crashes and power cuts.
+
+**Choices made**
+
+- **Consistency over availability.** The [leaderless store](dynamo.md) makes the opposite choice, and [the experiment](compare.md) shows what each costs.
+- **Raft as a pure state machine**, with no goroutines, clock or network, so that tests can drop, delay and reorder every message.
+- **Atomic apply.** A write and the log index it came from go to the LSM tree in one batch, so replay after a restart skips what is stored.
+- **Reads through the log.** Obviously correct, at the cost of a disk write per read. Leader leases or ReadIndex would avoid it.
+- **One voter changes at a time** instead of joint consensus: less to get wrong, and two members cannot be swapped in one step.
 
 ## Not implemented
 

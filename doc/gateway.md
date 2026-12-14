@@ -52,6 +52,25 @@ its new requests behind the larger numbers the others remember. Each run
 therefore counts under a name of its own. A counter's entry is a few bytes, but
 a count-min sketch is not, so only the last four runs of a gateway keep theirs.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- The gateways trust each other, on a private network.
+- An API key names a client. Nothing checks that it is genuine.
+- Letting a request through by mistake is better than refusing everyone.
+
+**Beyond the basic algorithm**
+
+- The limit holds across instances, not only in one process.
+- Cluster-wide statistics need no database, and survive restarts without double counting.
+
+**Choices made**
+
+- **One owner per client** holds the only bucket: an exact limit for one internal call, instead of shared storage or approximate counting.
+- **Fail open** when the owner cannot be reached.
+- **Mergeable state** (counters and sketches) for statistics, so gossip in any order is enough and no consensus is needed.
+
 ## Limitations
 
 - API keys are **not verified**. A client that invents keys gets a fresh limit

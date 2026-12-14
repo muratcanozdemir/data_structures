@@ -54,4 +54,8 @@ Agreeing on a sequence of values (Multi-Paxos) is not covered; see
 {{#include ../src/paxos.py}}
 ```
 
-The [lock service](lock_service.md) extends this to a whole log, in Go.
+## In Go
+
+[`capstone/paxos`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/paxos) is Multi-Paxos: a sequence of values, written to disk,
+with snapshots, driven by ticks and messages. The
+[lock service](lock_service.md) runs on it.

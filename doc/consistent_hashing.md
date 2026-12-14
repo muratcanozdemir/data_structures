@@ -41,3 +41,10 @@ nodes.
 ```python
 {{#include ../src/consistent_hashing.py}}
 ```
+
+## In Go
+
+A ring in [`capstone/ring`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/ring) cannot be changed, so it is safe to
+share; a new set of shards means a new ring. It also lists the shards after a
+key, which is where replicas go, and the stretches of the circle each shard
+owns, which is what has to move. Six capstones use it.

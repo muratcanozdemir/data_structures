@@ -58,6 +58,25 @@ what had not finished. A failed task can be retried (`"retries"`); what depends
 on it is skipped. Other work continues, unless `-fail-fast` stops the rest of the
 connected pipeline.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- A task reads only what it declares, and the same inputs give an equivalent result.
+- Whoever wrote the workflow file is trusted to run commands.
+- One run at a time uses a directory.
+
+**Beyond the basic algorithm**
+
+- Outputs are restored from the cache, so going back to an earlier version runs nothing.
+- A run can be killed at any moment and resumed, with no half-written result taken as done.
+
+**Choices made**
+
+- **Content hashes, not timestamps**, decide what is up to date.
+- **Longest remaining chain first**, using the durations of the last run.
+- **Declared dependencies, not a sandbox** that would discover them: far simpler, and a forgotten input goes unnoticed.
+
 ## Limitations
 
 - **A workflow file is a program.** Its commands run with your permissions, with

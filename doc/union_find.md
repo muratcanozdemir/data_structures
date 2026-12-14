@@ -36,3 +36,9 @@ Sets can be merged but never split.
 ```python
 {{#include ../src/union_find.py}}
 ```
+
+## In Go
+
+[`capstone/unionfind`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/unionfind) works on the integers 0 to *n*-1, fixed when it
+is made. The [proximity service](proximity.md) and the
+[build engine](workflow.md) use it.

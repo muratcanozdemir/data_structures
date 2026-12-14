@@ -43,4 +43,9 @@ Negative weights are rejected; they need Bellman-Ford.
 {{#include ../src/graph.py}}
 ```
 
-The [build engine](workflow.md) orders its tasks topologically, in Go.
+## In Go
+
+There is no graph package. The [build engine](workflow.md) orders its tasks
+depth-first in [`workflow/graph.go`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/workflow/graph.go), and the
+[proximity service](proximity.md#dijkstra-against-a) finds routes with Dijkstra
+or A* in [`proximity/index.go`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/proximity/index.go).

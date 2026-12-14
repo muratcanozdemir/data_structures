@@ -40,3 +40,9 @@ the contrast with the other limiter, see [Leaky bucket](leaky_bucket.md).
 ```python
 {{#include ../src/token_bucket.py}}
 ```
+
+## In Go
+
+[`capstone/limiter`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/limiter) is given the time instead of reading a clock,
+and tells a refused caller how long to wait. Each request costs one token. The
+[gateway](gateway.md), the [broker](broker.md) and the crawler use it.

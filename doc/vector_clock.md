@@ -34,3 +34,10 @@ A clock grows with the number of nodes that have ever written.
 ```python
 {{#include ../src/vector_clock.py}}
 ```
+
+## In Go
+
+[`capstone/vclock`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/vclock) adds the *dot*, a name for one single write,
+which the [leaderless store](dynamo.md#why-not-plain-vector-clocks) needs. It
+merges clocks and asks whether a clock covers a dot, and has no general
+comparison. The leaderless store and the [editor](editor.md) use it.

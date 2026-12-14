@@ -77,6 +77,26 @@ The CRDT tests run replicas that edit and synchronise at random and check that
 they converge. Another test starts three servers and has JavaScript clients
 write through different ones. Both run under `go test`, and need Node.js.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- Everyone who can reach a server may edit.
+- Replicas follow the protocol; a hostile one is not defended against.
+- Documents are notes, not books.
+
+**Beyond the basic algorithm**
+
+- Editing continues offline, after a reload, and with a server down.
+- An operation is accepted only after those it depends on, so what a server holds can always be applied.
+
+**Choices made**
+
+- **A CRDT (RGA)** instead of operational transformation, so that no server has to order the edits.
+- **Servers never read the text.** They store operations and pass on the missing ones, which leaves one implementation of the CRDT, in JavaScript.
+- **One exchange** for browser to server and server to server.
+- **A new replica name on every page load**, trading longer vector clocks for never reusing a name.
+
 ## Limitations
 
 - Deleted characters are kept forever, and a document's whole history is sent to

@@ -33,3 +33,9 @@ The standard error is about 1.04/√*m* for *m* registers: 1.6% at 4,096.
 ```python
 {{#include ../src/hyperloglog.py}}
 ```
+
+## In Go
+
+`HyperLogLog` in [`capstone/sketch`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/sketch) is a slice of 4096 registers,
+so it can be sent as it is and merged. The [gateway](gateway.md) and the
+[search engine](search.md) use the package.

@@ -36,3 +36,9 @@ detection or deletion.
 ```python
 {{#include ../src/gossip.py}}
 ```
+
+## In Go
+
+[`capstone/gossip`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/gossip) does a different job with the same idea. It spreads
+heartbeat counters, not data, and uses them to guess which nodes are down.
+It does no networking itself. Six capstones use it.

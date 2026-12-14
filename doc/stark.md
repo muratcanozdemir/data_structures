@@ -256,6 +256,22 @@ go test ./stark -run '^$' -fuzz FuzzVerifyBytes    # anything at all
 None of this tests the arguments above. A test can show that a cheat fails, not
 that every cheat does.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- SHA-256 behaves like a random function. There is no secret setup.
+- The verifier has the same constraints as the prover.
+
+**Beyond the basic algorithm**
+
+- The proof hides the trace, and the soundness level is computed and tested.
+
+**Choices made**
+
+- **Only what has been proved about FRI**, not what is conjectured, at the price of many more queries and larger proofs.
+- **The transparency log's Merkle tree** for commitments, and nothing shared between paths.
+
 ## Limitations
 
 - **A study implementation.** The two arguments are written here and have not

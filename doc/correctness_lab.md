@@ -279,6 +279,25 @@ to yet.
 The [object store](object_store.md#testing) has faults of its own: its disks are
 emptied, their files damaged, and nodes die for good.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- The faults it can make are the faults that matter: loss, delay, partitions, crashes, power cuts, wrong clocks and damaged files.
+- A short model of one correct copy describes each system truthfully.
+- A run that shows no violation is evidence, not proof.
+
+**Beyond the basic algorithm**
+
+- A run repeats from its seed, so a failure can be studied.
+- The checks themselves are checked, by planting bugs and removing syncs.
+
+**Choices made**
+
+- **Its own checker and simulator** rather than an existing tool, in keeping with the standard library only.
+- **The real servers, unchanged**, with transport, clock and disk passed in, instead of a model of them.
+- **Each system is held to its own promise**: linearizability only where it is claimed.
+
 ## Limitations
 
 - **Passing is not proof.** It means these runs, with these faults, showed no

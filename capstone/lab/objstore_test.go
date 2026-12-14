@@ -39,18 +39,20 @@ type objects struct {
 	servers map[string]*objstore.Server
 	version int
 
-	// One disk at a time is damaged. The next waits until that node has been
-	// scrubbed clean, which is as much as the store promises to survive.
+	// One disk at a time is damaged. The next waits until a round of scrubs of
+	// every node finds nothing to do, which is as much as the store promises to
+	// survive. A clean scrub of that node alone would not say enough: its shards
+	// may have been given to others that have yet to rebuild them.
 	damaged   string
 	damagedAt int
 	scrubs    []scrub
 
-	// A node that dies never returns. That too is a lost disk, until its
-	// shards have been rebuilt elsewhere and a round of scrubs finds nothing.
+	// A node that dies never returns. That too is a lost disk, and is waited
+	// for in the same way.
 	dead map[string]bool
 	// Who keeps the metadata, as a leader last said.
 	voters []string
-	round  []scrub // the one being watched, after a death
+	round  []scrub // the one being watched, after damage or a death
 	clean  bool
 
 	damages, repaired, moved, deaths int
@@ -122,11 +124,6 @@ func (o *objects) collect(s *sim) {
 			o.repaired += r.got.Repaired
 			o.moved += r.got.Moved
 			s.note("scrub of %s: %+v %v", c.node, r.got, r.err)
-			// It must have begun after anything under way at the time of the
-			// damage was over: no request lasts 300 ticks.
-			if c.node == o.damaged && !o.dead[c.node] && r.err == nil && c.started > o.damagedAt+300 {
-				o.damaged = ""
-			}
 		default:
 			running = append(running, c)
 		}
@@ -179,7 +176,7 @@ func (o *objects) damage(s *sim) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	o.damaged, o.damagedAt = id, s.now
+	o.damaged, o.damagedAt, o.round = id, s.now, nil
 	o.damages++
 }
 
@@ -197,7 +194,7 @@ func (o *objects) kill(s *sim) bool {
 	s.note("%s dies", id)
 	o.dead[id] = true
 	s.stop(id)
-	o.damaged, o.damagedAt = id, s.now
+	o.damaged, o.damagedAt, o.round = id, s.now, nil
 	o.damages++
 	o.deaths++
 	return true
@@ -280,7 +277,7 @@ func (o *objects) operate(s *sim) {
 // watch looks for a round of scrubs, of every node that is left, begun long
 // enough after a death, in which nothing fails and nothing needs doing.
 func (o *objects) watch(s *sim) {
-	if !o.dead[o.damaged] {
+	if o.damaged == "" {
 		return
 	}
 	if o.round != nil {
@@ -302,7 +299,13 @@ func (o *objects) watch(s *sim) {
 		}
 		return
 	}
-	if s.now <= o.damagedAt+deadAfter+300 {
+	// The round must begin after anything under way at the time of the damage
+	// is over: no request lasts 300 ticks. A death is noticed only later.
+	wait := 300
+	if o.dead[o.damaged] {
+		wait += deadAfter
+	}
+	if s.now <= o.damagedAt+wait {
 		return
 	}
 	for _, id := range s.ids {

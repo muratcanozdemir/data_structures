@@ -101,8 +101,8 @@ One run of the CI job, at 10 Mbit/s with a 40 ms round trip, in Mbit/s:
 | 5% | 2.05 | 1.25 | 8.75 | 1.26 | 8.54 |
 
 The choice of congestion control matters far more than whose code carries it
-out. The one wide gap is Reno at 5% loss, where the kernel does much better; its
-recovery has refinements this has not. With a single run of each, and losses
+out. The one wide gap is Reno at 5% loss, where the kernel does much better, for
+reasons not yet tracked down. With a single run of each, and losses
 falling differently every time, small differences mean nothing. This also says
 nothing about processor cost: at 10 Mbit/s neither is working hard.
 

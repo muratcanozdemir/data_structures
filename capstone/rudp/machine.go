@@ -13,6 +13,7 @@ const (
 	maxTimeout     = 10 * time.Second
 	firstTimeout   = time.Second
 	attempts       = 10 // timeouts in a row before the peer is taken to be gone
+	keepAlive      = 15 * time.Second
 	paceSlack      = 2 * time.Millisecond
 	never          = time.Duration(1<<63 - 1)
 )
@@ -65,6 +66,11 @@ type machine struct {
 	probe        bool // send one segment although the peer has no room
 	closed       bool // a FIN has been queued
 
+	// Asking after a peer that has said nothing.
+	keepAlive time.Duration // silence before asking; not positive: never ask
+	pingAt    time.Duration
+	pings     int // unanswered
+
 	// Receiving.
 	expected  uint64 // the first segment not yet received
 	early     map[uint64]packet
@@ -80,7 +86,7 @@ type machine struct {
 
 func newMachine(id uint32, control Controller, opener bool) *machine {
 	m := &machine{id: id, control: control, opener: opener, answer: opener,
-		early: map[uint64]packet{}, timeout: firstTimeout, retryAt: never,
+		early: map[uint64]packet{}, timeout: firstTimeout, retryAt: never, keepAlive: keepAlive,
 		peerWindow: initialWindow, echo: noSequence, announced: bufferSegments}
 	return m
 }
@@ -158,6 +164,7 @@ func (m *machine) receive(now time.Duration, p packet) {
 			m.answer = true // again, if the first answer was lost
 		}
 	}
+	m.pings, m.pingAt = 0, now+m.keepAlive // it is there
 	if !m.established {
 		if m.opener && p.flags&(flagSYN|flagACK) != flagSYN|flagACK {
 			return
@@ -181,7 +188,33 @@ func (m *machine) receive(now time.Duration, p packet) {
 	if len(p.data) > 0 || p.flags&flagFIN != 0 {
 		m.arrived(p)
 	}
+	if p.flags&flagPING != 0 {
+		m.ackDue = true
+	}
 }
+
+// ANCHOR: ping
+
+// idle reports whether nothing is awaited from the peer, so that only a ping
+// would show that it had gone.
+func (m *machine) idle() bool { return m.established && m.keepAlive > 0 && m.retryAt == never }
+
+// ping asks a silent peer for an answer, waiting longer after each try, and
+// gives it up when enough have gone unanswered.
+func (m *machine) ping(now time.Duration) (out []packet) {
+	if !m.idle() || now < m.pingAt {
+		return nil
+	}
+	if m.pings == attempts {
+		m.fail(errGone)
+		return nil
+	}
+	m.pingAt = now + min(m.timeout<<m.pings, maxTimeout)
+	m.pings++
+	return []packet{m.stamp(packet{flags: flagPING})}
+}
+
+// ANCHOR_END: ping
 
 // arrived takes in a segment of the peer's stream.
 func (m *machine) arrived(p packet) {
@@ -452,6 +485,7 @@ func (m *machine) send(now time.Duration) (out []packet) {
 	if flight == 0 && len(m.queue) > 0 && m.peerWindow == 0 && m.retryAt == never {
 		m.retryAt = now + m.timeout
 	}
+	out = append(out, m.ping(now)...)
 	if m.ackDue {
 		out = append(out, m.stamp(packet{}))
 	}
@@ -466,6 +500,9 @@ func (m *machine) wake() time.Duration {
 		return never
 	}
 	at := m.retryAt
+	if m.idle() {
+		at = m.pingAt
+	}
 	// Is only the pace holding something back?
 	if m.established && m.inFlight() < max(1, m.control.Window()) {
 		for seq := m.base; seq < m.base+uint64(len(m.queue)); seq++ {

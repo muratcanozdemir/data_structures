@@ -43,6 +43,21 @@ three sendings after it has arrived, however often it has been resent:
 If nothing at all comes back, a timer runs out. It is set from the measured
 round trip and its variation, as RFC 6298 describes, and doubles each time.
 
+## A peer that says nothing
+
+A connection with nothing to send has no timer running, so its peer could
+vanish and it would wait for ever. After 15 seconds of silence it pings: a packet
+that does nothing but ask for an answer.
+
+```go
+{{#include ../capstone/rudp/machine.go:ping}}
+```
+
+The pings back off as retransmissions do, so on a short path a peer is given up about 50 seconds
+after the first goes unanswered, and a short outage is forgiven. A peer that has
+restarted answers with a reset at once. `Options.KeepAlive` changes the interval
+or turns it off.
+
 ## Three limits on sending
 
 ```go
@@ -112,6 +127,8 @@ nothing about processor cost: at 10 Mbit/s neither is working hard.
   short queues, with both controllers, must arrive byte for byte.
 - A receiver that stops reading must stop the sender, and be resumed even if the
   update saying so is lost.
+- An idle connection must survive an hour of a lossy path, and notice a peer
+  that stops answering.
 - The packet decoder is fuzzed, and whatever it accepts is fed to a connection.
 - Over real sockets that drop and delay packets: streams both ways, deadlines,
   closing, resets and HTTP.
@@ -138,7 +155,6 @@ nothing about processor cost: at 10 Mbit/s neither is working hard.
 - No encryption or authentication, and no protection against floods of openings.
 - A segment holds 1200 bytes; larger paths are not discovered.
 - The windows are fixed at 1024 segments, which caps a long, fast path.
-- No keepalive: a connection with nothing to send does not notice its peer vanish.
 - Every packet costs a system call, and the sender's queue is scanned for each
   acknowledgement. The kernel's TCP is far cheaper on a fast network.
 

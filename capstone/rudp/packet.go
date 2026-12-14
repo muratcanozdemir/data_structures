@@ -6,10 +6,11 @@ import (
 )
 
 const (
-	flagSYN = 1 << iota // opens a connection
-	flagACK             // the acknowledgement fields mean something
-	flagFIN             // the end of the sender's stream
-	flagRST             // there is no such connection
+	flagSYN  = 1 << iota // opens a connection
+	flagACK              // the acknowledgement fields mean something
+	flagFIN              // the end of the sender's stream
+	flagRST              // there is no such connection
+	flagPING             // asks for an answer, to learn whether the peer is there
 )
 
 const (

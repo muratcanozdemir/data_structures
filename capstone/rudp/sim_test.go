@@ -149,6 +149,63 @@ func TestSilentPeerIsGivenUp(t *testing.T) {
 	}
 }
 
+// idlePair is two connected machines with nothing to say, over a path that
+// loses the given share of packets. It returns a function that lets time pass.
+func idlePair(a, b *machine, loss float64) (pass func(time.Duration), packets *int) {
+	var now time.Duration
+	rng := rand.New(rand.NewPCG(1, 2))
+	packets = new(int)
+	exchange := func() {
+		ends := []*machine{a, b}
+		for i := range ends {
+			for _, p := range ends[i].send(now) {
+				*packets++
+				if rng.Float64() >= loss || !ends[1-i].established {
+					ends[1-i].receive(now, p)
+				}
+			}
+		}
+	}
+	return func(d time.Duration) {
+		for end := now + d; now < end; now += 10 * time.Millisecond {
+			exchange()
+		}
+	}, packets
+}
+
+func TestKeepAlive(t *testing.T) {
+	// An idle connection stays up, however lossy the path, and costs little.
+	for _, loss := range []float64{0, 0.3} {
+		a, b := newMachine(1, Reno(), true), newMachine(1, Reno(), false)
+		pass, packets := idlePair(a, b, loss)
+		pass(time.Hour)
+		if a.err != nil || b.err != nil || *packets > 4*int(time.Hour/keepAlive) {
+			t.Fatalf("loss %v: %v, %v after %d packets", loss, a.err, b.err, *packets)
+		}
+		// A peer that vanishes is noticed.
+		gone := newMachine(2, Reno(), false) // hears nothing that is meant for b
+		passAlone, _ := idlePair(a, gone, 0)
+		passAlone(30 * time.Second)
+		if a.err != nil {
+			t.Fatal("given up too soon:", a.err)
+		}
+		passAlone(2 * time.Hour)
+		if a.err != errGone {
+			t.Error("a vanished peer went unnoticed:", a.err)
+		}
+	}
+	// Unless asking is turned off.
+	a, b := newMachine(1, Reno(), true), newMachine(1, Reno(), false)
+	a.keepAlive, b.keepAlive = -1, -1
+	pass, packets := idlePair(a, b, 0)
+	pass(time.Minute)
+	sent := *packets
+	pass(time.Hour)
+	if *packets != sent || a.wake() != never {
+		t.Error("sent", *packets-sent, "packets while idle")
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	f.Add(packet{flags: flagACK, id: 7, seq: 1, have: []span{{3, 5}}, data: []byte("x")}.encode())
 	f.Fuzz(func(t *testing.T, b []byte) {

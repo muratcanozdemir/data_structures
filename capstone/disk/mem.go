@@ -38,14 +38,14 @@ type fault struct {
 }
 
 // due counts an operation, and returns the fault if this is the one it is for.
-func (f *fault) due() (err error, then func()) {
+func (f *fault) due() (then func(), err error) {
 	if f.left == 0 {
 		return nil, nil
 	}
 	if f.left--; f.left > 0 {
 		return nil, nil
 	}
-	return f.err, f.then
+	return f.then, f.err
 }
 
 type inode struct {
@@ -110,7 +110,7 @@ func (m *Mem) SetFull(full bool) {
 // change is to fail with, if it is to fail.
 func (m *Mem) change(act func(fail error) error) error {
 	m.mu.Lock()
-	fail, failed := m.changes.due()
+	failed, fail := m.changes.due()
 	err := act(fail)
 	var then func()
 	if m.left > 0 {
@@ -131,7 +131,7 @@ func (m *Mem) change(act func(fail error) error) error {
 // read counts a read, and returns the error it is to fail with.
 func (m *Mem) read() error {
 	m.mu.Lock()
-	err, then := m.reads.due()
+	then, err := m.reads.due()
 	m.mu.Unlock()
 	if then != nil {
 		then()

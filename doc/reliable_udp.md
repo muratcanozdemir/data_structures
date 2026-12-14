@@ -85,6 +85,27 @@ On a simulated link of 10 Mbit/s with a 40 ms round trip, sending 8 MiB:
 With no loss both fill the link, but Reno only finds its limit by filling the
 queue until it overflows, and everything behind that queue waits.
 
+## Compared with TCP
+
+The simulator says nothing about whether this holds up next to the real thing.
+`rudp/netem.sh` joins two network namespaces by a link that Linux's `netem`
+slows and damages, and sends 4 MiB across it with the kernel's TCP and with this.
+One run of the CI job, at 10 Mbit/s with a 40 ms round trip, in Mbit/s:
+
+| Loss | TCP Reno | TCP CUBIC | TCP BBR | rudp Reno | rudp BBR |
+|---|---|---|---|---|---|
+| none | 9.12 | 9.22 | 9.22 | 9.00 | 8.97 |
+| 0.1% | 9.22 | 9.22 | 9.22 | 9.00 | 8.97 |
+| 1% | 4.48 | 5.76 | 9.10 | 4.32 | 8.91 |
+| 2% | 2.63 | 3.58 | 9.14 | 2.67 | 8.81 |
+| 5% | 2.05 | 1.25 | 8.75 | 1.26 | 8.54 |
+
+The choice of congestion control matters far more than whose code carries it
+out. The one wide gap is Reno at 5% loss, where the kernel does much better; its
+recovery has refinements this has not. With a single run of each, and losses
+falling differently every time, small differences mean nothing. This also says
+nothing about processor cost: at 10 Mbit/s neither is working hard.
+
 ## Testing
 
 - Transfers in the simulator under random loss, reordering, duplication and

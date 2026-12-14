@@ -3,10 +3,10 @@ package hotstuff
 import (
 	"bytes"
 	"encoding/gob"
-	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -56,11 +56,14 @@ type FileStorage struct {
 }
 
 // OpenFileStorage opens or creates storage in dir.
-func OpenFileStorage(dir string) (*FileStorage, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func OpenFileStorage(dir string) (*FileStorage, error) { return OpenFileStorageOn(disk.OS, dir) }
+
+// OpenFileStorageOn is OpenFileStorage on a given disk.
+func OpenFileStorageOn(d disk.FS, dir string) (*FileStorage, error) {
+	if err := d.MkdirAll(dir); err != nil {
 		return nil, err
 	}
-	log, records, err := record.Open(filepath.Join(dir, "log"))
+	log, records, err := record.OpenOn(d, filepath.Join(dir, "log"))
 	if err != nil {
 		return nil, err
 	}

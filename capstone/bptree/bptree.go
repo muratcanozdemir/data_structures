@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"hash/crc32"
 	"hash/fnv"
-	"os"
 	"sort"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/lru"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
@@ -49,7 +49,7 @@ type footer struct {
 
 // Tree is safe for use by one goroutine at a time.
 type Tree struct {
-	file   *os.File
+	file   disk.File
 	size   int // of the pages, which the file ends after
 	footer footer
 	cache  *lru.Cache[int, *page]
@@ -60,6 +60,11 @@ type Tree struct {
 // Write builds a tree from pairs, which must be sorted by key and distinct, and
 // atomically replaces path. meta is returned by Meta.
 func Write(path string, pairs []Pair, meta uint64) error {
+	return WriteOn(disk.OS, path, pairs, meta)
+}
+
+// WriteOn is Write on a given disk.
+func WriteOn(d disk.FS, path string, pairs []Pair, meta uint64) error {
 	var data bytes.Buffer
 	var failed error
 	emit := func(value any) span {
@@ -105,23 +110,26 @@ func Write(path string, pairs []Pair, meta uint64) error {
 		return failed
 	}
 	out := binary.BigEndian.AppendUint64(data.Bytes(), uint64(at.Offset))
-	return record.WriteFile(path, out)
+	return record.WriteFileOn(d, path, out)
 }
 
 // Open reads the footer of a tree written by Write.
-func Open(path string) (*Tree, error) {
-	file, err := os.Open(path)
+func Open(path string) (*Tree, error) { return OpenOn(disk.OS, path) }
+
+// OpenOn is Open on a given disk.
+func OpenOn(d disk.FS, path string) (*Tree, error) {
+	file, err := d.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	t := &Tree{file: file, cache: lru.New[int, *page](cachedPages)}
 	var tail [8]byte
-	info, err := file.Stat()
-	if err == nil && info.Size() >= 8 {
-		_, err = file.ReadAt(tail[:], info.Size()-8)
+	size, err := file.Size()
+	if err == nil && size >= 8 {
+		_, err = file.ReadAt(tail[:], size-8)
 	}
 	if err == nil {
-		t.size = max(0, int(info.Size())-8)
+		t.size = max(0, int(size)-8)
 		offset := binary.BigEndian.Uint64(tail[:])
 		if offset > uint64(t.size) {
 			err = corrupt("footer at %d", offset)

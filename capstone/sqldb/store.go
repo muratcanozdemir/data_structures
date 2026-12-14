@@ -52,7 +52,8 @@ type commitRecord struct {
 
 // DB is safe for concurrent use. Each Txn is not.
 type DB struct {
-	lock   *os.File // held for as long as the database is open
+	lock   *os.File // held for as long as the database is open; nil off the real disk
+	disk   disk.FS
 	mu     sync.Mutex
 	dir    string
 	log    *record.Log
@@ -82,30 +83,36 @@ func lockDir(dir string) (*os.File, error) {
 }
 
 // Open opens or creates a database in dir.
-func Open(dir string) (_ *DB, err error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func Open(dir string) (*DB, error) { return OpenOn(disk.OS, dir) }
+
+// OpenOn is Open on a given disk. Only on the real one is another process kept
+// out.
+func OpenOn(d disk.FS, dir string) (_ *DB, err error) {
+	if err := d.MkdirAll(dir); err != nil {
 		return nil, err
 	}
-	lock, err := lockDir(dir)
-	if err != nil {
-		return nil, err
+	var lock *os.File
+	if d == disk.OS {
+		if lock, err = lockDir(dir); err != nil {
+			return nil, err
+		}
 	}
 	defer func() {
 		if err != nil {
 			lock.Close()
 		}
 	}()
-	db := &DB{lock: lock, dir: dir, recent: skiplist.New[[]version]()}
-	name, err := record.ReadSealedOn(disk.OS, filepath.Join(dir, "CURRENT"))
+	db := &DB{lock: lock, disk: d, dir: dir, recent: skiplist.New[[]version]()}
+	name, err := record.ReadSealedOn(d, filepath.Join(dir, "CURRENT"))
 	if err == nil {
-		if db.tree, err = bptree.Open(filepath.Join(dir, filepath.Base(string(name)))); err != nil {
+		if db.tree, err = bptree.OpenOn(d, filepath.Join(dir, filepath.Base(string(name)))); err != nil {
 			return nil, err
 		}
 		db.last = db.tree.Meta()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	log, records, err := record.Open(filepath.Join(dir, "wal"))
+	log, records, err := record.OpenOn(d, filepath.Join(dir, "wal"))
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +133,10 @@ func Open(dir string) (_ *DB, err error) {
 func (db *DB) Close() error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	err := errors.Join(db.log.Close(), db.lock.Close())
+	err := db.log.Close()
+	if db.lock != nil {
+		err = errors.Join(err, db.lock.Close())
+	}
 	if db.tree != nil {
 		err = errors.Join(err, db.tree.Close())
 	}
@@ -357,21 +367,21 @@ func (db *DB) checkpoint() error {
 		}
 	}
 	name := "tree-" + strconv.FormatUint(db.last, 10)
-	if err := bptree.Write(filepath.Join(db.dir, name), pairs, db.last); err != nil {
+	if err := bptree.WriteOn(db.disk, filepath.Join(db.dir, name), pairs, db.last); err != nil {
 		return err
 	}
-	tree, err := bptree.Open(filepath.Join(db.dir, name))
+	tree, err := bptree.OpenOn(db.disk, filepath.Join(db.dir, name))
 	if err != nil {
 		return err
 	}
-	if err := record.WriteSealedOn(disk.OS, filepath.Join(db.dir, "CURRENT"), []byte(name)); err != nil {
+	if err := record.WriteSealedOn(db.disk, filepath.Join(db.dir, "CURRENT"), []byte(name)); err != nil {
 		tree.Close()
 		return err
 	}
 	if old := db.tree; old != nil {
 		old.Close()
 		if previous := "tree-" + strconv.FormatUint(old.Meta(), 10); previous != name {
-			os.Remove(filepath.Join(db.dir, previous))
+			db.disk.Remove(filepath.Join(db.dir, previous))
 		}
 	}
 	db.tree, db.recent = tree, skiplist.New[[]version]()

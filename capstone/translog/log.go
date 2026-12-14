@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/mlog"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
@@ -38,7 +39,12 @@ type Log struct {
 
 // OpenLog loads the log kept in dir.
 func OpenLog(dir string, trust Trust, key ed25519.PrivateKey, witnesses map[string]string) (*Log, error) {
-	store, entries, err := record.Open(filepath.Join(dir, "entries.log"))
+	return OpenLogOn(disk.OS, dir, trust, key, witnesses)
+}
+
+// OpenLogOn is OpenLog on a given disk.
+func OpenLogOn(d disk.FS, dir string, trust Trust, key ed25519.PrivateKey, witnesses map[string]string) (*Log, error) {
+	store, entries, err := record.OpenOn(d, filepath.Join(dir, "entries.log"))
 	if err != nil {
 		return nil, err
 	}

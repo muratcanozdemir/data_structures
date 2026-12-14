@@ -36,10 +36,14 @@ type Config struct {
 	TimeoutTicks   int // how long a view may take, before doubling
 	HeartbeatTicks int // how long an idle leader waits to propose
 	Storage        Storage
+	// Fatal, if set, is called once if storage fails, in place of a panic. The
+	// node sends nothing and hands out nothing from then on.
+	Fatal func(error)
 }
 
 // Node is one replica.
 type Node struct {
+	failed bool // storage failed, so nothing more may leave this node
 	config Config
 
 	// The current epoch's.
@@ -146,10 +150,18 @@ func (n *Node) Quorum() int { return len(n.ids) - n.faults }
 // Messages saves what must survive a crash, then returns and clears the
 // messages waiting to be sent. Losing, repeating or reordering them is safe.
 func (n *Node) Messages() []Message {
+	if n.failed {
+		return nil
+	}
 	if n.dirty {
 		// Carrying on could break promises that were never written down.
 		if err := n.config.Storage.Save(n.state, n.unsaved); err != nil {
-			panic(fmt.Sprintf("hotstuff %s: storage failed: %v", n.config.ID, err))
+			if n.config.Fatal == nil {
+				panic(fmt.Sprintf("hotstuff %s: storage failed: %v", n.config.ID, err))
+			}
+			n.failed = true
+			n.config.Fatal(err)
+			return nil
 		}
 		n.unsaved, n.dirty = nil, false
 	}
@@ -161,6 +173,9 @@ func (n *Node) Messages() []Message {
 // Committed returns the blocks committed since the last call, in order. Every
 // honest replica gets the same ones.
 func (n *Node) Committed() []Block {
+	if n.failed {
+		return nil
+	}
 	out := n.decided
 	n.decided = nil
 	return out

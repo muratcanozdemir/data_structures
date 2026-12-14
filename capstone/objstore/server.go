@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	fsys "github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/erasure"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
@@ -145,7 +146,7 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		}
 	}
 	s := &Server{id: id, config: config, options: options, code: code, began: time.Now(),
-		disk: disk{filepath.Join(dir, "shards")}, bookPath: filepath.Join(dir, "meta", "book"), client: &http.Client{Transport: options.Transport},
+		disk: disk{fsys.Or(options.Disk), filepath.Join(dir, "shards")}, bookPath: filepath.Join(dir, "meta", "book"), client: &http.Client{Transport: options.Transport},
 		stale: map[string]int{}, scrubbing: make(chan struct{}, 1), addresses: map[string]string{}}
 	s.done, s.stop = context.WithCancel(context.Background())
 	members := slices.Sorted(maps.Keys(config.Nodes))

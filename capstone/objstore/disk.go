@@ -4,12 +4,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	fsys "github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -27,7 +27,10 @@ func (id shardID) valid() bool {
 
 // disk keeps a node's shards, one file each. It trusts nothing it reads back:
 // callers check a shard against its manifest.
-type disk struct{ dir string }
+type disk struct {
+	fs  fsys.FS
+	dir string
+}
 
 func (d disk) path(id shardID) string {
 	return filepath.Join(d.dir, id.Version+"."+strconv.Itoa(id.Index))
@@ -36,16 +39,16 @@ func (d disk) path(id shardID) string {
 // write returns once the shard is durable.
 func (d disk) write(id shardID, data []byte) error {
 	// The directory may have gone with a replaced disk.
-	if err := os.MkdirAll(d.dir, 0o700); err != nil {
+	if err := d.fs.MkdirAll(d.dir); err != nil {
 		return err
 	}
-	return record.WriteFile(d.path(id), data)
+	return record.WriteFileOn(d.fs, d.path(id), data)
 }
 
-func (d disk) read(id shardID) ([]byte, error) { return os.ReadFile(d.path(id)) }
+func (d disk) read(id shardID) ([]byte, error) { return d.fs.ReadFile(d.path(id)) }
 
 func (d disk) remove(id shardID) error {
-	err := os.Remove(d.path(id))
+	err := d.fs.Remove(d.path(id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -53,13 +56,13 @@ func (d disk) remove(id shardID) error {
 }
 
 func (d disk) list() ([]shardID, error) {
-	entries, err := os.ReadDir(d.dir)
+	entries, err := d.fs.ReadDir(d.dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	var out []shardID
 	for _, e := range entries {
-		version, index, _ := strings.Cut(e.Name(), ".")
+		version, index, _ := strings.Cut(e, ".")
 		n, parseErr := strconv.Atoi(index)
 		if id := (shardID{version, n}); parseErr == nil && id.valid() {
 			out = append(out, id)
@@ -70,8 +73,10 @@ func (d disk) list() ([]shardID, error) {
 
 // clearTemporaries removes what writes cut short by a crash left behind.
 func (d disk) clearTemporaries() {
-	names, _ := filepath.Glob(filepath.Join(d.dir, "*.tmp-*"))
+	names, _ := d.fs.ReadDir(d.dir)
 	for _, name := range names {
-		os.Remove(name)
+		if strings.Contains(name, ".tmp-") {
+			d.fs.Remove(filepath.Join(d.dir, name))
+		}
 	}
 }

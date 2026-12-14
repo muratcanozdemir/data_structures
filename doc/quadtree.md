@@ -46,3 +46,10 @@ There is no deletion or nearest-neighbour search.
 ```python
 {{#include ../src/quadtree.py}}
 ```
+
+## In Go
+
+[`capstone/quadtree`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/quadtree) answers different questions: which points are
+within a distance, and which is nearest, searching the closest rectangles first
+with a [heap](heap.md). It also bounds the depth, so that many identical points
+cannot split it for ever. The [proximity service](proximity.md) uses it.

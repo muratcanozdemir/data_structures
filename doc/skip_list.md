@@ -38,3 +38,9 @@ worst case. Each node has two pointers on average.
 ```
 
 The [SQL database](sql_database.md) uses a Go version for recent writes.
+
+## In Go
+
+[`capstone/skiplist`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/skiplist) has string keys and values of any type, and visits
+keys in order from a starting point. It has no deletion: the
+[SQL database](sql_database.md), which uses it, never needs one.

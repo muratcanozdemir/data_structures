@@ -41,3 +41,23 @@ visits O(*k* log *n*) nodes.
 ```python
 {{#include ../src/merkle_tree.py}}
 ```
+
+## In Go, and where it led
+
+[`capstone/merkle`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/merkle) hashes keys into 256 fixed buckets and builds the tree over
+those, so two replicas need not hold the same number of items. The
+[build engine](workflow.md) fingerprints a task's inputs with it and finds which
+of them changed.
+
+Two capstones took the idea further.
+
+- **Comparing replicas.** The [leaderless store](dynamo.md#anti-entropy) first
+  used this tree. It was built by reading the whole store, and with a fixed
+  number of buckets each one grows with the data. [`reconcile`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/reconcile)
+  keeps the descent into whatever differs, but splits ranges of keys as far as
+  needed and updates its fingerprints on every write. The fingerprints are sums
+  of hashes rather than hashes of hashes, which is cheap to update and unsafe
+  against someone who chooses keys to collide.
+- **Proving membership.** [`mlog`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/mlog) is an append-only tree that also
+  proves a later tree extends an earlier one. The
+  [transparency log](transparency_log.md) and the [STARK](stark.md) use it.

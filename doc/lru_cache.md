@@ -36,3 +36,9 @@ Not thread-safe. In production Python, use `functools.lru_cache` or
 ```python
 {{#include ../src/lru_cache.py}}
 ```
+
+## In Go
+
+[`capstone/lru`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/lru) is the same design with type parameters, on the
+standard library's linked list. The [broker](broker.md), the
+[gateway](gateway.md) and the B+ tree's page cache use it.

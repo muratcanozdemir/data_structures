@@ -46,3 +46,9 @@ states.
 ```python
 {{#include ../src/crdt.py}}
 ```
+
+## In Go
+
+[`capstone/crdt`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/crdt) has only the two counters, with no OR-set. The
+[leaderless store](dynamo.md) and the [gateway](gateway.md) count with them. The
+[collaborative editor](editor.md) has a CRDT of its own, for text.

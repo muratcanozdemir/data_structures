@@ -47,11 +47,16 @@ with tempfile.TemporaryDirectory() as directory:
 ## Limitations
 
 SSTables are JSON and loaded whole, and compaction merges everything at once.
-The [capstone](capstone.md) has a Go version with a binary format, a sparse
-index and blocks read on demand.
 
 ## Source
 
 ```python
 {{#include ../src/lsm_tree.py}}
 ```
+
+## In Go
+
+[`capstone/lsm`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/lsm) writes several changes atomically, keeps tables in a
+binary format with a sparse index and reads blocks as they are needed. It still
+merges all tables at once. The key-value store, the leaderless store and the
+search engine keep their data in it.

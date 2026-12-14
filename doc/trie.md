@@ -41,3 +41,10 @@ per node is simple but memory-hungry; compressed (radix) tries do better.
 ```python
 {{#include ../src/trie.py}}
 ```
+
+## In Go
+
+[`capstone/trie`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/trie) maps names to IDs and returns the first few IDs under a
+prefix, in name order, which is what autocomplete needs. It has no exact-word
+lookup. The [proximity](proximity.md) and [search](search.md) capstones use
+it.

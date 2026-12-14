@@ -40,3 +40,10 @@ integer copies it, so `add` is O(*m*); a `bytearray` is better for big filters.
 ```python
 {{#include ../src/simple_bloom_filter.py}}
 ```
+
+## In Go
+
+[`capstone/bloom`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/bloom) is sized from the number of items and the false
+positive rate wanted, and its bits can be stored and loaded again. The
+[search engine](search.md) remembers queued addresses with it, and each table of
+the [LSM tree](lsm_tree.md) carries one.

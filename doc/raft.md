@@ -59,12 +59,18 @@ A node that lies, rather than stops, can
 [make two leaders commit different logs](byzantine.md#one-liar-breaks-raft).
 Nothing is written to disk, so crash recovery is not modelled (a partition
 stands in for an unreachable node). Snapshots, log compaction and membership
-changes are not implemented. The [capstone](capstone.md) has a Go version with
-persistence, crash recovery, snapshots, [membership
-changes](capstone.md#changing-members) and [pre-vote](capstone.md#pre-vote).
+changes are not implemented.
 
 ## Source
 
 ```python
 {{#include ../src/raft.py}}
 ```
+
+## In Go
+
+[`capstone/raft`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/raft) is a state machine with no clock or network of its own,
+like this simulation, but it writes to disk, takes snapshots, changes its
+members one at a time and votes before it campaigns.
+[`capstone/group`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/group) runs it over HTTP, for the key-value store, the
+broker, distributed SQL and the object store.

@@ -57,3 +57,10 @@ whole log is held in memory.
 ```python
 {{#include ../src/wal.py}}
 ```
+
+## In Go
+
+[`capstone/record`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/record) stores records in the same shape. It also replaces
+whole files atomically, refuses to append after a failed write, and takes the
+disk as a parameter, so that the [correctness lab](correctness_lab.md#disks-that-fail)
+can fail it. Every capstone that keeps data goes through it.

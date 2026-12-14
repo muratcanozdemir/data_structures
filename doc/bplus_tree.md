@@ -40,4 +40,9 @@ the [LSM tree](lsm_tree.md).
 {{#include ../src/bplus_tree.py}}
 ```
 
-The [SQL database](sql_database.md) keeps its data in a Go version, on disk.
+## In Go
+
+[`capstone/bptree`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/bptree) is on disk but read-only: it is built in one pass
+from sorted pairs and replaced as a whole, so it has no insert and nothing ever
+splits. It caches pages and keeps a [Bloom filter](bloom_filter.md) of its own.
+The [SQL database](sql_database.md) uses it.

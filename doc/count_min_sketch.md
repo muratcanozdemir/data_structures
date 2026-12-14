@@ -33,3 +33,9 @@ e·*N*/*w* with probability at most e<sup>−*d*</sup>. Rare items suffer most.
 ```python
 {{#include ../src/count_min_sketch.py}}
 ```
+
+## In Go
+
+`CountMin` in [`capstone/sketch`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/sketch) has a fixed size and can check
+the shape of a sketch received from another server. It has no `merge`. The
+[gateway](gateway.md) and the [search engine](search.md) use the package.

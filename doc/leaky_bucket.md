@@ -36,3 +36,9 @@ O(1) time and space per bucket. Calls are thread-safe.
 ```python
 {{#include ../src/leaky_bucket.py}}
 ```
+
+## In Go
+
+`LeakyBucket` in [`capstone/limiter`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/limiter) is given the time instead of
+reading a clock, and tells a refused caller how long to wait. With equal
+settings it accepts the same requests as the token bucket there.

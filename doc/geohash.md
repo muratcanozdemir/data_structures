@@ -41,3 +41,8 @@ implemented.
 ```python
 {{#include ../src/geohash.py}}
 ```
+
+## In Go
+
+[`capstone/geohash`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/geohash) is the same algorithm, used by the
+[proximity service](proximity.md).

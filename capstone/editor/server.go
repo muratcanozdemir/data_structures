@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"mime"
 	"net/http"
 	"slices"
@@ -39,14 +41,27 @@ type Node struct {
 	client   *http.Client
 }
 
+// Options let a test run servers on a simulated network. Zero values select
+// the defaults.
+type Options struct {
+	Transport http.RoundTripper
+	Seed      uint64 // makes the choice of peers repeatable
+}
+
 // NewNode makes the server called name; peers are the others.
-func NewNode(name string, store *Store, peers map[string]string) *Node {
-	return &Node{
+func NewNode(name string, store *Store, peers map[string]string, options Options) *Node {
+	n := &Node{
 		store:    store,
 		peers:    peers,
 		detector: gossip.New(name, slices.Sorted(maps.Keys(peers)), 5*time.Second),
-		client:   &http.Client{Timeout: 5 * time.Second},
+		client:   &http.Client{Timeout: 5 * time.Second, Transport: options.Transport},
 	}
+	if options.Seed != 0 {
+		own := fnv.New64a()
+		own.Write([]byte(name))
+		n.detector.Rand = rand.New(rand.NewPCG(options.Seed, own.Sum64()))
+	}
+	return n
 }
 
 // view is what servers swap when they gossip.
@@ -157,7 +172,7 @@ func (n *Node) Gossip(ctx context.Context) error {
 	names := maps.Clone(mine)
 	maps.Copy(names, theirs.Docs)
 	var failed []error
-	for name := range names {
+	for _, name := range slices.Sorted(maps.Keys(names)) {
 		if validName.MatchString(name) && !maps.Equal(mine[name], theirs.Docs[name]) {
 			failed = append(failed, n.level(ctx, peer, name, theirs.Docs[name]))
 		}

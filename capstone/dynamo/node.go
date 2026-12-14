@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/crdt"
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 	"github.com/muratcanozdemir/data_structures/capstone/reconcile"
@@ -32,6 +34,8 @@ import (
 // ErrNoQuorum means too few replicas answered. A write may still have been
 // stored on some of them, and will then spread.
 var ErrNoQuorum = errors.New("not enough replicas answered")
+
+var errClosed = errors.New("the node is closed")
 
 // Config is the same for every node. Zero numbers select N=3, R=2, W=2.
 type Config struct {
@@ -47,6 +51,11 @@ type Options struct {
 	SyncEvery   time.Duration // anti-entropy and hint delivery
 	// Blocked simulates a partition: no message passes from one to the other.
 	Blocked func(from, to string) bool
+	// The rest let a test run nodes on a simulated network and disk.
+	Transport     http.RoundTripper // nil means the usual one
+	Disk          disk.FS           // nil means the real one
+	MemtableBytes int               // when the store flushes to a new table
+	Seed          uint64            // makes the choice of peers repeatable
 }
 
 // Key prefixes inside the LSM tree.
@@ -72,8 +81,9 @@ type Node struct {
 	detector *gossip.Detector
 	client   *http.Client
 
-	mu sync.Mutex // makes read-modify-write of a record atomic
-	db *lsm.DB
+	mu     sync.Mutex // makes read-modify-write of a record atomic
+	db     *lsm.DB
+	closed bool // no request still running may write any more
 	// What background repair needs to know of the store, kept up to date under
 	// mu so that it never has to read all of it.
 	shared map[string]*reconcile.Set // peer -> digests of the keys both hold
@@ -101,7 +111,7 @@ func Open(id, dir string, config Config, options Options) (*Node, error) {
 	if options.SyncEvery == 0 {
 		options.SyncEvery = 5 * time.Second
 	}
-	db, err := lsm.Open(dir, lsm.Options{})
+	db, err := lsm.Open(dir, lsm.Options{Disk: options.Disk, MemtableBytes: options.MemtableBytes})
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +121,7 @@ func Open(id, dir string, config Config, options Options) (*Node, error) {
 		id: id, config: config, options: options, db: db,
 		ring:     ring.New(names, 100),
 		detector: gossip.New(id, peers, 8*options.GossipEvery),
-		client:   &http.Client{Timeout: time.Second},
+		client:   &http.Client{Timeout: time.Second, Transport: options.Transport},
 	}
 	n.shared, n.hints = map[string]*reconcile.Set{}, map[string]bool{}
 	for _, peer := range peers {
@@ -122,11 +132,18 @@ func Open(id, dir string, config Config, options Options) (*Node, error) {
 		return nil, err
 	}
 	n.done, n.stop = context.WithCancel(context.Background())
+	pick := rand.IntN
+	if options.Seed != 0 {
+		own := fnv.New64a()
+		own.Write([]byte(id))
+		n.detector.Rand = rand.New(rand.NewPCG(options.Seed, own.Sum64()))
+		pick = rand.New(rand.NewPCG(own.Sum64(), options.Seed)).IntN
+	}
 	n.every(options.GossipEvery, n.gossipOnce)
 	n.every(options.SyncEvery, func() {
 		n.DeliverHints()
 		if len(peers) > 0 {
-			n.Sync(peers[rand.IntN(len(peers))])
+			n.Sync(peers[pick(len(peers))])
 		}
 	})
 	return n, nil
@@ -149,6 +166,9 @@ func (n *Node) every(interval time.Duration, task func()) {
 
 // Close stops the node.
 func (n *Node) Close() error {
+	n.mu.Lock()
+	n.closed = true
+	n.mu.Unlock()
 	n.stop()
 	n.workers.Wait()
 	n.mu.Lock()
@@ -214,6 +234,9 @@ func (n *Node) load(key string) (Record, error) {
 func (n *Node) update(key string, change func(Record) Record) (Record, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.closed {
+		return Record{}, errClosed
+	}
 	r, err := n.load(key)
 	if err != nil {
 		return r, err
@@ -235,15 +258,31 @@ func (n *Node) update(key string, change func(Record) Record) (Record, error) {
 func (n *Node) Put(key string, value []byte, deleted bool, past vclock.Clock) (vclock.Clock, error) {
 	var version Version
 	record, err := n.update(dataPrefix+key, func(r Record) Record {
-		// The counter must exceed every dot this node has issued for the key.
-		counter := max(r.Context()[n.id], past[n.id]) + 1
-		version = Version{vclock.Dot{Node: n.id, Counter: counter}, past, value, deleted}
+		// The counter must exceed every dot the actor has issued for the key.
+		actor := n.actor(r, past)
+		counter := max(r.Context()[actor], past[actor]) + 1
+		version = Version{vclock.Dot{Node: actor, Counter: counter}, past, value, deleted}
 		return Merge(r, Record{Versions: []Version{version}})
 	})
 	if err != nil {
 		return nil, err
 	}
 	return past.With(version.Dot), n.replicate(key, record)
+}
+
+// actor names the dot of this node's next write. A vector clock that covers a
+// dot covers all the earlier ones of the same name, and the clock a write
+// returns must not cover a value its writer never saw. So while such a value is
+// still here, the write goes under another name. There are only ever as many
+// names as there have been such values at once.
+func (n *Node) actor(r Record, past vclock.Clock) string {
+	name := n.id
+	for i := 1; slices.ContainsFunc(r.Versions, func(v Version) bool {
+		return v.Dot.Node == name && !past.Covers(v.Dot)
+	}); i++ {
+		name = fmt.Sprintf("%s#%d", n.id, i)
+	}
+	return name
 }
 
 // Add changes a counter. Increments made on both sides of a partition are all
@@ -279,17 +318,31 @@ func (n *Node) replicate(key string, record Record) error {
 			acks <- true
 			continue
 		}
+		// Gossip can be wrong, so it only decides whether to try the replica
+		// before the stand-ins or after them; it never rules the replica out.
+		// A suspect's first stand-in is taken here, in ring order.
+		suspect, first := !n.detector.Alive(target), ""
+		if suspect {
+			select {
+			case first = <-spares:
+			default:
+			}
+		}
 		go func() {
-			// Gossip can be wrong, so it only decides whether to try the replica
-			// before the stand-ins or after them; it never rules the replica out.
-			suspect := !n.detector.Alive(target)
 			if !suspect && n.sendRecord(target, key, record, "") == nil {
 				acks <- true
 				return
 			}
 			for {
-				select {
-				case spare := <-spares:
+				spare := first
+				first = ""
+				if spare == "" {
+					select {
+					case spare = <-spares:
+					default:
+					}
+				}
+				if spare != "" {
 					var err error
 					if spare == n.id {
 						err = n.store(key, record, target)
@@ -300,7 +353,7 @@ func (n *Node) replicate(key string, record Record) error {
 						acks <- true
 						return
 					}
-				default: // nobody left to stand in
+				} else { // nobody left to stand in
 					if suspect && n.sendRecord(target, key, record, "") == nil {
 						acks <- true
 						return
@@ -411,6 +464,12 @@ func (n *Node) Get(key string) (Record, error) {
 	}
 	return merged, nil
 }
+
+// Local returns what this node alone holds for key.
+func (n *Node) Local(key string) (Record, error) { return n.held(key) }
+
+// Replicas returns the nodes that should hold key.
+func (n *Node) Replicas(key string) []string { return slices.Clone(n.replicas(key)) }
 
 // PendingHints counts the records still waiting to reach their replica.
 func (n *Node) PendingHints() (int, error) {

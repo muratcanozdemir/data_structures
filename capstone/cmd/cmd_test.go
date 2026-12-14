@@ -5,7 +5,9 @@ package cmd_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -254,6 +256,52 @@ var commands = map[string]func(t *testing.T, dir string){
 	"hnsw": func(t *testing.T, dir string) {
 		out := succeed(t, dir, "", "hnsw", "-n", "300", "-queries", "20", "-dim", "8")
 		wantIn(t, out, "clustered: 300 vectors", "uniform: 300 vectors", "ef 640")
+	},
+	"stream": func(t *testing.T, dir string) {
+		brokers, at := sample(t, dir, "broker.json")
+		for _, id := range []string{"b1", "b2", "b3"} {
+			serve(t, dir, "broker", "-config", brokers, "-id", id)
+		}
+		stores, store := sample(t, dir, "objstore.json")
+		serve(t, dir, "objstore", "-config", stores, "-data", filepath.Join(dir, "objects"))
+		// The job's config names the nodes by the written ports, so it is
+		// rewritten with those the servers were given.
+		text, err := os.ReadFile(filepath.Join("..", "stream.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text = port.ReplaceAllFunc(text, func(written []byte) []byte {
+			return []byte(cmp.Or(at[string(written)], store[string(written)]))
+		})
+		config := filepath.Join(dir, "stream.json")
+		if err := os.WriteFile(config, text, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		topics := "http://" + at["127.0.0.1:8201"] + "/topics/"
+		// Events in every partition, then more an hour later to close the
+		// first window.
+		for _, when := range []int{1000, 3_600_000} {
+			for i := range 40 {
+				ask(t, "POST", topics+"events/messages",
+					fmt.Sprintf(`{"key": "k%d", "value": "{\"time\": %d, \"value\": 2}"}`, i, when), http.StatusOK)
+			}
+		}
+		serve(t, dir, "stream", "-config", config)
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			written := 0
+			for p := range 3 {
+				body := ask(t, "GET", fmt.Sprintf("%swindows/partitions/%d", topics, p), "", http.StatusOK)
+				written += strings.Count(body, `\"count\":1,\"sum\":2`)
+			}
+			if written == 40 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%d results, not 40", written)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	},
 	"compare": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "compare", "-keys", "5"), "5 keys", "acknowledged writes lost")

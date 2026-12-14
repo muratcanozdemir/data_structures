@@ -270,7 +270,7 @@ func TestSameSeedSameRun(t *testing.T) {
 		bftSystem, withLiar(bftSystem), withYesMan(kvSystem), objectSystem(),
 		withBadClocks(kvSystem), leaseSystem, groupSystem, withBadClocks(sqlSystem), splitSystem,
 		leaderlessSystem(), gatewaySystem(), healthyGatewaySystem(),
-		editorSystem()} {
+		editorSystem(), streamSystem()} {
 		t.Run(sys.name, func(t *testing.T) {
 			t.Parallel()
 			seed := cmp.Or(*onlySeed, 7)

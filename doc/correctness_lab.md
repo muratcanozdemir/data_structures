@@ -1,7 +1,8 @@
 # Capstone: a correctness lab
 
 Runs the [Raft store](capstone.md), the [lock service](lock_service.md), the
-[message broker](broker.md) and [distributed SQL](distributed_sql.md) on a network that loses and delays messages, cuts
+[message broker](broker.md), [distributed SQL](distributed_sql.md) and the
+[stream processor](stream_processor.md) on a network that loses and delays messages, cuts
 nodes off, crashes them and cuts their power, then checks whether what the clients saw could have
 come from a single correct server. The [leaderless store](dynamo.md),
 [gateway](gateway.md) and [editor](editor.md) do not claim to behave like one,

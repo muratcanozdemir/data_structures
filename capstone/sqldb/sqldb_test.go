@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
@@ -44,6 +45,18 @@ func want(t *testing.T, db *DB, query, rows string) {
 	}
 }
 
+// explains checks the steps of a plan, whatever it expects them to cost.
+func explains(t *testing.T, db *DB, query string, steps ...string) {
+	t.Helper()
+	got := run(t, db, "EXPLAIN "+query).Plan
+	for i := range got {
+		got[i], _, _ = strings.Cut(got[i], " (rows=")
+	}
+	if !slices.Equal(got, steps) {
+		t.Errorf("%s\n got %q\nwant %q", query, got, steps)
+	}
+}
+
 func TestSQL(t *testing.T) {
 	dir := t.TempDir()
 	db := open(t, dir)
@@ -66,9 +79,9 @@ func TestSQL(t *testing.T) {
 		want(t, db, "SELECT name, item FROM users JOIN orders ON users.id = orders.user_id WHERE age > 35 ORDER BY item",
 			"[[ann oats] [ann tea]]")
 		want(t, db, "SELECT COUNT(*) FROM orders WHERE user_id = 1", "[[2]]")
-		want(t, db, "EXPLAIN SELECT * FROM users WHERE id = 1", "[[primary key lookup on users]]")
-		want(t, db, "EXPLAIN SELECT * FROM users WHERE age = 30", "[[index age on users]]")
-		want(t, db, "EXPLAIN SELECT * FROM users WHERE name = 'ann'", "[[full scan of users]]")
+		explains(t, db, "SELECT * FROM users WHERE id = 1", "primary key lookup on users")
+		explains(t, db, "SELECT * FROM users WHERE age = 30", "index age on users")
+		explains(t, db, "SELECT * FROM users WHERE name = 'ann'", "full scan of users")
 	}
 	check()
 	if err := db.Checkpoint(); err != nil {

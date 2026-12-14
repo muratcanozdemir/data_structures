@@ -22,7 +22,7 @@ type condition struct {
 }
 
 type statement struct {
-	kind    string // create, index, insert, select, update, delete
+	kind    string // create, index, analyze, insert, select, update, delete
 	table   string
 	explain bool
 
@@ -32,16 +32,36 @@ type statement struct {
 
 	values []Value // insert
 
-	fields  []string // select; empty means *
-	count   bool
-	join    string // second table
-	on      [2]string
+	fields  []field // select; empty means *
+	joins   []join
 	where   []condition // joined by AND
-	orderBy string
+	groupBy []string
+	orderBy *field
 	desc    bool
 	limit   int // -1 means none
 
 	set map[string]Value // update
+}
+
+// field is a column, or an aggregate of one.
+type field struct {
+	function string // "", "count", "sum", "min" or "max"
+	column   string // empty for COUNT(*)
+}
+
+func (f field) String() string {
+	switch {
+	case f.function == "":
+		return f.column
+	case f.column == "":
+		return f.function
+	}
+	return f.function + "(" + f.column + ")"
+}
+
+type join struct {
+	table string
+	on    [][2]string // pairs of columns that must be equal
 }
 
 type parser struct {
@@ -109,6 +129,21 @@ func (p *parser) value() Value {
 	}
 	p.fail("expected a value, got %q", t.text)
 	return nil
+}
+
+func (p *parser) field() field {
+	name := p.name()
+	if !slices.Contains([]string{"count", "sum", "min", "max"}, name) || !p.accept("(") {
+		return field{column: name} // which may be a column called, say, count
+	}
+	f := field{function: name}
+	if name == "count" {
+		p.expect("*")
+	} else {
+		f.column = p.name()
+	}
+	p.expect(")")
+	return f
 }
 
 // list parses items separated by commas.
@@ -187,28 +222,38 @@ func parse(input string) (statement, error) {
 		p.expect("values", "(")
 		p.list(func() { s.values = append(s.values, p.value()) })
 		p.expect(")")
+	case p.accept("analyze"):
+		s.kind = "analyze"
+		s.table = p.name()
 	case p.accept("select"):
 		s.kind = "select"
-		switch {
-		case p.accept("count"):
-			s.count = true
-			p.expect("(", "*", ")")
-		case !p.accept("*"):
-			p.list(func() { s.fields = append(s.fields, p.name()) })
+		if !p.accept("*") {
+			p.list(func() { s.fields = append(s.fields, p.field()) })
 		}
 		p.expect("from")
 		s.table = p.name()
-		if p.accept("join") {
-			s.join = p.name()
+		for p.err == nil && p.accept("join") {
+			j := join{table: p.name()}
 			p.expect("on")
-			s.on[0] = p.name()
-			p.expect("=")
-			s.on[1] = p.name()
+			for {
+				left := p.name()
+				p.expect("=")
+				j.on = append(j.on, [2]string{left, p.name()})
+				if p.err != nil || !p.accept("and") {
+					break
+				}
+			}
+			s.joins = append(s.joins, j)
 		}
 		p.where(&s)
+		if p.accept("group") {
+			p.expect("by")
+			p.list(func() { s.groupBy = append(s.groupBy, p.name()) })
+		}
 		if p.accept("order") {
 			p.expect("by")
-			s.orderBy = p.name()
+			by := p.field()
+			s.orderBy = &by
 			s.desc = p.accept("desc")
 			if !s.desc {
 				p.accept("asc")
@@ -237,7 +282,7 @@ func parse(input string) (statement, error) {
 		s.table = p.name()
 		p.where(&s)
 	default:
-		return s, errors.New("expected CREATE, INSERT, SELECT, UPDATE or DELETE")
+		return s, errors.New("expected CREATE, ANALYZE, INSERT, SELECT, UPDATE or DELETE")
 	}
 	p.accept(";")
 	if p.err == nil && p.at < len(p.tokens) {

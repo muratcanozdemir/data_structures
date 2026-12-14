@@ -16,7 +16,8 @@ Nineteen capstones, written in Go, put these to work:
   [experiment comparing the two](compare.md),
 - an [API gateway](gateway.md) with distributed rate limiting,
 - a [proximity and routing service](proximity.md) with a map in the browser,
-- a [SQL database](sql_database.md) with multi-version concurrency control,
+- a [SQL database](sql_database.md) with a cost-based optimizer and multi-version
+  concurrency control,
 - a [message broker](broker.md) with replicated partitions and consumer groups,
 - a [build and workflow engine](workflow.md) that skips unchanged work,
 - a [lock service](lock_service.md) with leases and fencing tokens,

@@ -23,7 +23,7 @@ with eighteen systems built from them.
 | Leaderless store | Dynamo-style; stays writable during partitions |
 | API gateway | rate limits that hold across instances |
 | Proximity and routing | nearby search, autocomplete, shortest paths on a map |
-| SQL database | parser, planner, MVCC with snapshot and serializable isolation |
+| SQL database | cost-based join order, hash and merge joins, MVCC with snapshot and serializable isolation |
 | Message broker | Kafka-style replicated partitions and consumer groups |
 | Build and workflow engine | parallel task graph that skips unchanged work |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |

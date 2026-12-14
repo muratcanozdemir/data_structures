@@ -6,10 +6,10 @@ import (
 	"encoding/gob"
 	"fmt"
 	"hash/crc32"
-	"hash/fnv"
 	"io"
 	"sort"
 
+	"github.com/muratcanozdemir/data_structures/capstone/bloom"
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
@@ -45,15 +45,13 @@ type table struct {
 func writeTable(d disk.FS, path string, entries []Op) error {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Key < entries[j].Key })
 	var data []byte
-	meta := tableMeta{Bloom: make([]byte, max(8, len(entries)*10/8))}
+	filter := bloom.Load(make([]byte, max(8, len(entries)*10/8)), bloomHashes)
+	meta := tableMeta{Bloom: filter.Bytes()}
 	for i, entry := range entries {
 		if i%indexInterval == 0 {
 			meta.Index = append(meta.Index, blockStart{Key: entry.Key, Offset: len(data)})
 		}
-		bloomPositions(entry.Key, len(meta.Bloom)*8, func(bit int) bool {
-			meta.Bloom[bit/8] |= 1 << (bit % 8)
-			return true
-		})
+		filter.Add(entry.Key)
 		data = appendBytes(data, []byte(entry.Key))
 		if entry.Delete {
 			data = append(data, 1)
@@ -104,10 +102,7 @@ func openTable(d disk.FS, path, name string) (*table, error) {
 
 // get returns the entry for key, which may be a tombstone.
 func (t *table) get(key string) (Op, bool, error) {
-	present := bloomPositions(key, len(t.meta.Bloom)*8, func(bit int) bool {
-		return t.meta.Bloom[bit/8]&(1<<(bit%8)) != 0
-	})
-	if !present {
+	if !bloom.Load(t.meta.Bloom, bloomHashes).Contains(key) {
 		return Op{}, false, nil
 	}
 	// The block that could hold key is the last one starting at or before it.
@@ -192,18 +187,4 @@ func readBytes(reader *bytes.Reader) ([]byte, error) {
 	value := make([]byte, length)
 	_, err = io.ReadFull(reader, value)
 	return value, err
-}
-
-// bloomPositions calls visit for each bit of key, stopping if it returns false.
-func bloomPositions(key string, bits int, visit func(int) bool) bool {
-	hash := fnv.New64a()
-	hash.Write([]byte(key))
-	sum := hash.Sum64()
-	first, step := sum&0xffffffff, sum>>32|1 // two hashes stand in for many
-	for i := range uint64(bloomHashes) {
-		if !visit(int((first + i*step) % uint64(bits))) {
-			return false
-		}
-	}
-	return true
 }

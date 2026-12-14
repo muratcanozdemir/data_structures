@@ -36,7 +36,8 @@ func newCluster(t *testing.T, size int) *cluster {
 }
 
 func (c *cluster) start(id string) {
-	n, err := New(Config{ID: id, Replicas: c.public, Key: c.keys[id], Storage: c.storage[id]})
+	n, err := New(Config{ID: id, Replicas: c.public, Key: c.keys[id],
+		Admin: adminKey.Public().(ed25519.PublicKey), Storage: c.storage[id]})
 	if err != nil {
 		c.t.Fatal(err)
 	}

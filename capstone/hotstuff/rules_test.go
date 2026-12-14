@@ -17,7 +17,7 @@ func (c *cluster) block(view uint64, justify QC, command string) *Block {
 func (c *cluster) certify(b *Block) QC {
 	qc := QC{View: b.View, Block: b.Hash(), Signatures: map[string][]byte{}}
 	for _, id := range c.ids[:3] {
-		qc.Signatures[id] = ed25519.Sign(c.keys[id], Statement("vote", qc.View, qc.Block))
+		qc.Signatures[id] = ed25519.Sign(c.keys[id], Statement("vote", 0, qc.View, qc.Block))
 	}
 	return qc
 }
@@ -28,12 +28,12 @@ func (c *cluster) certify(b *Block) QC {
 func (c *cluster) offer(n *Node, b *Block) bool {
 	leader := n.Leader(b.View)
 	m := Message{Type: Proposal, From: leader, Block: b,
-		Signature: ed25519.Sign(c.keys[leader], Statement("propose", b.View, b.Hash()))}
+		Signature: ed25519.Sign(c.keys[leader], Statement("propose", 0, b.View, b.Hash()))}
 	if b.Justify.View+1 != b.View {
 		gaveUp := b.View - 1 // the last view of the tenure before
 		m.TC = &TC{View: gaveUp, Signatures: map[string][]byte{}}
 		for _, id := range c.ids[:3] {
-			m.TC.Signatures[id] = ed25519.Sign(c.keys[id], Statement("timeout", gaveUp, Hash{}))
+			m.TC.Signatures[id] = ed25519.Sign(c.keys[id], Statement("timeout", 0, gaveUp, Hash{}))
 		}
 	}
 	before := n.state.Voted
@@ -57,7 +57,7 @@ func TestOneVotePerView(t *testing.T) {
 	}
 	m := c.block(1, c.genesis(), "b")
 	n.Step(Message{Type: Proposal, From: "n1", Block: m,
-		Signature: ed25519.Sign(c.keys["n1"], Statement("propose", 1, m.Hash()))})
+		Signature: ed25519.Sign(c.keys["n1"], Statement("propose", 0, 1, m.Hash()))})
 	for _, out := range n.Messages() {
 		if out.Type == Vote {
 			t.Error("voted twice in view 1")

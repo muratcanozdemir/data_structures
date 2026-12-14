@@ -16,6 +16,7 @@ type State struct {
 	View, Voted  uint64
 	Locked, High QC
 	Committed    Hash
+	Proofs       []QC // the certificate that ended each epoch
 }
 
 // Storage keeps a replica's state and blocks. Save returns once they are

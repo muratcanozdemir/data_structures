@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bftnode"
+	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
 )
 
 const (
@@ -52,7 +53,7 @@ func Open(id, dir string, config Config, key ed25519.PrivateKey, options Options
 	s := &Server{config: config, data: map[string][]byte{},
 		sessions: map[string]session{}, waiters: map[string][]waiter{}}
 	node, err := bftnode.Open(bftnode.Config{ID: id, Nodes: config.Nodes, Replicas: config.Replicas,
-		Key: key, Dir: dir, Tick: options.Tick, Transport: options.Transport,
+		Admin: config.Admin, Key: key, Dir: dir, Tick: options.Tick, Transport: options.Transport,
 		Apply: func(commands [][]byte) {
 			for _, data := range commands {
 				s.execute(data)
@@ -109,11 +110,19 @@ func (s *Server) answer(c Command, reply Reply) {
 	s.waiters[c.Client] = later
 }
 
-// Handler serves clients at /command and other replicas at /hotstuff.
+// Handler serves clients at /command, the administrator at /reconfigure,
+// anyone at /changes and other replicas at /hotstuff.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /command", s.serveCommand)
 	mux.Handle("POST /hotstuff", s.node)
+	mux.HandleFunc("POST /reconfigure", s.serveReconfigure)
+	mux.HandleFunc("GET /changes", func(w http.ResponseWriter, _ *http.Request) {
+		var changes []hotstuff.Change
+		s.node.Locked(func() { changes = s.node.Changes() })
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(changes)
+	})
 	return mux
 }
 
@@ -133,6 +142,8 @@ func (s *Server) serveCommand(w http.ResponseWriter, request *http.Request) {
 	}
 	reply, err := s.run(request.Context(), c, data)
 	switch {
+	case errors.Is(err, errNotMember):
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	case err != nil:
 		http.Error(w, "outcome unknown: "+err.Error(), http.StatusGatewayTimeout)
 	case reply == nil:
@@ -143,11 +154,31 @@ func (s *Server) serveCommand(w http.ResponseWriter, request *http.Request) {
 	}
 }
 
+// serveReconfigure queues a change. It takes effect once committed, which
+// /changes shows.
+func (s *Server) serveReconfigure(w http.ResponseWriter, request *http.Request) {
+	var change hotstuff.Change
+	if err := json.NewDecoder(http.MaxBytesReader(w, request.Body, maxCommand)).Decode(&change); err != nil {
+		http.Error(w, "bad change", http.StatusBadRequest)
+		return
+	}
+	var err error
+	s.node.Locked(func() { err = s.node.Reconfigure(change) })
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+var errNotMember = errors.New("this replica is not in the current set")
+
 // run queues the command and waits until it has been executed here.
 func (s *Server) run(ctx context.Context, c Command, data []byte) (*Reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	done := make(chan *Reply, 1)
+	var err error
 	s.node.Locked(func() {
 		// This replica may have executed it before the client's copy arrived.
 		switch last := s.sessions[c.Client]; {
@@ -155,11 +186,17 @@ func (s *Server) run(ctx context.Context, c Command, data []byte) (*Reply, error
 			done <- &last.reply
 		case c.Seq < last.seq:
 			done <- nil
+		case !s.node.Member(): // it would never hear of the command again
+			done <- nil
+			err = errNotMember
 		default:
 			s.waiters[c.Client] = append(s.waiters[c.Client], waiter{c.Seq, done})
 			s.node.Submit(data)
 		}
 	})
+	if err != nil {
+		return nil, err
+	}
 	select {
 	case reply := <-done:
 		return reply, nil

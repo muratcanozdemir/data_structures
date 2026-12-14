@@ -32,7 +32,7 @@ with eighteen systems built from them.
 | Collaborative editor | a sequence CRDT in browsers, offline editing, gossiping servers |
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |
 | Transparency log | an append-only Merkle log that witnesses keep honest |
-| Byzantine-tolerant store | HotStuff replication that stays correct while one server lies |
+| Byzantine-tolerant store | HotStuff replication that stays correct while one server lies, and can replace it while serving |
 | Zero-knowledge proofs | Schnorr, Pedersen range proofs and a small STARK |
 | Verified ledger | HotStuff ordering, a transparency log, and a STARK for every batch |
 | Object store | Reed-Solomon shards, repair, and relocation from dead nodes, at 1.5 times the space |

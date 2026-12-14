@@ -65,7 +65,7 @@ jobs:
           PACKAGE: ${{ matrix.target.package }}
           NAME: ${{ matrix.target.name }}
           TIME: ${{ github.event_name == 'pull_request' && '30s' || inputs.time || '10m' }}
-        run: go test "$PACKAGE" -run '^$' -fuzz "^$NAME\$" -fuzztime "$TIME"
+        run: go test "./$PACKAGE" -run '^$' -fuzz "^$NAME\$" -fuzztime "$TIME"
       # Go writes an input that fails beside the test. Commit it with the fix,
       # and every test run after will try it.
       - if: failure()

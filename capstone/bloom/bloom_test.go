@@ -1,6 +1,7 @@
 package bloom
 
 import (
+	"encoding/hex"
 	"strconv"
 	"testing"
 )
@@ -22,11 +23,9 @@ func TestNoFalseNegativesAndFewFalsePositives(t *testing.T) {
 			t.Fatalf("item %d was forgotten", i)
 		}
 	}
-	// Asking adds, so ask a copy each time.
 	wrong := 0
 	for i := range items {
-		probe := Filter{append([]byte(nil), f.bits...), f.hashes}
-		if !probe.Add("out" + strconv.Itoa(i)) {
+		if f.Contains("out" + strconv.Itoa(i)) {
 			wrong++
 		}
 	}
@@ -39,6 +38,23 @@ func TestTinyFilters(t *testing.T) {
 	for _, f := range []*Filter{New(0, 0.01), New(-5, 0.5), New(1, 1)} {
 		if !f.Add("x") || f.Add("x") {
 			t.Errorf("%+v: an item should be new exactly once", f)
+		}
+	}
+}
+
+// Stored filters, such as those in lsm's tables, are read back by later builds.
+func TestStoredBytesDoNotChange(t *testing.T) {
+	f := Load(make([]byte, 16), 7)
+	keys := []string{"", "a", "apple", "zebra"}
+	for _, key := range keys {
+		f.Add(key)
+	}
+	if got := hex.EncodeToString(f.Bytes()); got != "0836026070c000820500380611800801" {
+		t.Errorf("bytes are %s", got)
+	}
+	for _, key := range keys {
+		if !Load(f.Bytes(), 7).Contains(key) {
+			t.Errorf("%q was lost on loading", key)
 		}
 	}
 }

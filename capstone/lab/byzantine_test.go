@@ -140,7 +140,9 @@ func (s *sim) replicaSet(epoch uint64) []string {
 
 func openReplica(s *sim, id string, send http.RoundTripper) (*bftkv.Server, error) {
 	return bftkv.Open(id, filepath.Join(s.dir, id), bftConfig(s), labKey(id),
-		bftkv.Options{Tick: tick, Transport: send, Disk: s.disks[id], Fatal: s.halt(id)})
+		// A short interval, so that a replica that was away is often given the
+		// state instead of the blocks.
+		bftkv.Options{Tick: tick, Transport: send, Disk: s.disks[id], Fatal: s.halt(id), CheckpointEvery: 8})
 }
 
 // bftSystem: the same three keys on four HotStuff replicas. With a liar there
@@ -220,7 +222,18 @@ func (c *corrupter) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	to := strings.TrimSuffix(r.URL.Host, ".lab:1")
-	if m.Type == hotstuff.Proposal {
+	switch {
+	case m.Type == hotstuff.Snapshot:
+		// It hands a replica that is behind a state of its own making.
+		lie := *m.Checkpoint
+		lie.State = []byte(`{"Data":{"k0":"Zm9yZ2Vk","k1":"Zm9yZ2Vk","k2":"Zm9yZ2Vk"},"Sessions":{}}`)
+		m.Checkpoint = &lie
+	case m.Type == hotstuff.Attest && to == c.s.replicaSet(m.Epoch)[0]:
+		// And to one of them it signs for a state that nobody has.
+		m.Digest[0] ^= 1
+		m.Signature = c.sign("checkpoint", m.Epoch, m.View,
+			sha256.Sum256(append(m.Hash[:], m.Digest[:]...)))
+	case m.Type == hotstuff.Proposal:
 		view := m.Block.View
 		set := c.s.replicaSet(m.Epoch)
 		honest := slices.DeleteFunc(slices.Clone(set), func(id string) bool { return id == c.s.liar() })

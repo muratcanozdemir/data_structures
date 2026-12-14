@@ -24,8 +24,11 @@ type Options struct {
 	Tick time.Duration
 	// Transport carries messages to other replicas; nil means real HTTP.
 	Transport http.RoundTripper
-	Disk      disk.FS     // where state is kept; nil means the real disk
-	Fatal     func(error) // see bftnode.Config
+	// CheckpointEvery is how many views pass between checkpoints, after which
+	// older blocks are discarded; zero selects 128.
+	CheckpointEvery uint64
+	Disk            disk.FS     // where state is kept; nil means the real disk
+	Fatal           func(error) // see bftnode.Config
 }
 
 // session is what is remembered of a client: its last command and the reply.
@@ -53,11 +56,15 @@ type Server struct {
 
 // Open recovers the replica's state from dir and starts it.
 func Open(id, dir string, config Config, key ed25519.PrivateKey, options Options) (*Server, error) {
+	if options.CheckpointEvery == 0 {
+		options.CheckpointEvery = 128
+	}
 	s := &Server{config: config, data: map[string][]byte{},
 		sessions: map[string]session{}, waiters: map[string][]waiter{}}
 	node, err := bftnode.Open(bftnode.Config{ID: id, Nodes: config.Nodes, Replicas: config.Replicas,
 		Admin: config.Admin, Key: key, Dir: dir, Tick: options.Tick, Transport: options.Transport,
 		Disk: options.Disk, Fatal: options.Fatal,
+		CheckpointEvery: options.CheckpointEvery, Snapshot: s.snapshot, Restore: s.restore,
 		Apply: func(commands [][]byte) {
 			for _, data := range commands {
 				s.execute(data)
@@ -72,6 +79,48 @@ func Open(id, dir string, config Config, key ed25519.PrivateKey, options Options
 
 // Close stops the replica.
 func (s *Server) Close() error { return s.node.Close() }
+
+// state is what execute builds, as it goes into a checkpoint.
+type state struct {
+	Data     map[string][]byte
+	Sessions map[string]savedSession
+}
+
+type savedSession struct {
+	Seq   uint64
+	Reply Reply
+}
+
+// snapshot writes the state the same way on every replica: JSON puts the keys
+// of a map in order.
+func (s *Server) snapshot() []byte {
+	out := state{Data: s.data, Sessions: map[string]savedSession{}}
+	for client, last := range s.sessions {
+		out.Sessions[client] = savedSession{last.seq, last.reply}
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		panic(err) // nothing in it can fail to encode
+	}
+	return data
+}
+
+func (s *Server) restore(data []byte) error {
+	var in state
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	s.data, s.sessions = in.Data, map[string]session{}
+	if s.data == nil {
+		s.data = map[string][]byte{}
+	}
+	for client, last := range in.Sessions {
+		s.sessions[client] = session{last.Seq, last.Reply}
+		// Its commands up to here ran in blocks this replica never saw.
+		s.answer(Command{Client: client, Seq: last.Seq}, last.Reply)
+	}
+	return nil
+}
 
 // ANCHOR: execute
 

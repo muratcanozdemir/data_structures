@@ -36,6 +36,9 @@ type Config struct {
 	TimeoutTicks   int // how long a view may take, before doubling
 	HeartbeatTicks int // how long an idle leader waits to propose
 	Storage        Storage
+	// CheckpointEvery is how many views pass between checkpoints; zero means
+	// none are taken, and every block is kept. See Due.
+	CheckpointEvery uint64
 	// Fatal, if set, is called once if storage fails, in place of a panic. The
 	// node sends nothing and hands out nothing from then on.
 	Fatal func(error)
@@ -73,6 +76,13 @@ type Node struct {
 	outbox  []Message
 	unsaved []Block
 	dirty   bool
+
+	stable  *Checkpoint                   // the newest a quorum has signed
+	pending []*Checkpoint                 // this replica's, waiting for a quorum
+	attests map[string]map[uint64]Message // the others' newest, by view
+	restore *Checkpoint                   // whose state the caller has yet to take
+	changes []Change                      // committed, oldest first
+	ticks   int
 }
 
 type vote struct {
@@ -96,7 +106,8 @@ func New(config Config) (*Node, error) {
 	n := &Node{config: config, replicas: config.Replicas, known: map[string]bool{config.ID: true},
 		ids:    slices.Sorted(maps.Keys(config.Replicas)),
 		blocks: map[Hash]*Block{}, votes: map[uint64]map[string]vote{},
-		timeouts: map[uint64]map[string][]byte{}, pooled: map[string]bool{}}
+		timeouts: map[uint64]map[string][]byte{}, pooled: map[string]bool{},
+		attests: map[string]map[uint64]Message{}}
 	n.faults = (len(n.ids) - 1) / 3
 	for _, id := range n.ids {
 		n.known[id] = true
@@ -105,7 +116,7 @@ func New(config Config) (*Node, error) {
 	n.base = first.Hash()
 	n.blocks[n.base] = first
 
-	state, blocks, err := config.Storage.Load()
+	state, checkpoint, blocks, err := config.Storage.Load()
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +128,19 @@ func New(config Config) (*Node, error) {
 		state = State{View: 1, Locked: first, High: first, Committed: n.base}
 	}
 	n.state = state
-	for hash, genesis := state.Committed, n.base; hash != genesis; {
+	// The changes that have their proof, which may be older than any block.
+	for _, path := range state.Paths {
+		change := path.Blocks[0]
+		n.blocks[change.Hash()] = &change
+		n.adopt(&change)
+	}
+	floor := (&Block{}).Hash()
+	if checkpoint != nil {
+		n.stable, n.restore = checkpoint, checkpoint
+		floor = checkpoint.Block.Hash()
+		n.blocks[floor] = &checkpoint.Block
+	}
+	for hash := state.Committed; hash != floor; {
 		b := n.blocks[hash]
 		if b == nil {
 			return nil, errors.New("storage lacks a committed block")
@@ -127,7 +150,7 @@ func New(config Config) (*Node, error) {
 	}
 	slices.Reverse(n.decided)
 	for _, b := range n.decided {
-		if b.Change != nil {
+		if b.Change != nil && b.Change.Epoch == n.epoch {
 			n.adopt(&b)
 		}
 	}
@@ -194,6 +217,12 @@ func (n *Node) Submit(command []byte) {
 // Tick advances the replica's clock by one step.
 func (n *Node) Tick() {
 	n.elapsed++
+	// Signatures of a checkpoint can be lost like anything else.
+	if n.ticks++; n.ticks%n.config.TimeoutTicks == 0 && len(n.pending) > 0 {
+		if c := n.pending[len(n.pending)-1]; c.Block.Epoch == n.epoch {
+			n.attest(c)
+		}
+	}
 	// Doubling lets the timeout outgrow any delay in the network.
 	late := n.elapsed - n.config.TimeoutTicks<<min(n.failures, 4)
 	if n.Member() && late >= 0 && late%n.config.TimeoutTicks == 0 {
@@ -209,7 +238,8 @@ func (n *Node) Tick() {
 
 // Step processes a message from another replica.
 func (n *Node) Step(m Message) {
-	if m.Epoch != n.epoch && m.Type != Fetch { // blocks are served to anyone
+	// Blocks are served to anyone, and a checkpoint proves itself.
+	if m.Epoch != n.epoch && m.Type != Fetch && m.Type != Snapshot {
 		n.otherEpoch(m)
 		return
 	}
@@ -227,6 +257,17 @@ func (n *Node) Step(m Message) {
 	case Handover:
 		if qc := m.HighQC; qc != nil && n.validQC(*qc) {
 			n.learn(m, *qc)
+		}
+	case Attest:
+		n.onAttest(m)
+	case Snapshot:
+		if c := m.Checkpoint; c != nil {
+			before := n.committedView()
+			n.install(c, m.Paths)
+			if waiting := n.waiting; waiting != nil && n.committedView() != before {
+				n.waiting = nil
+				n.Step(*waiting)
+			}
 		}
 	}
 	n.propose()
@@ -371,10 +412,11 @@ func (n *Node) certified(qc QC) {
 			n.state.Locked, n.dirty = block.Justify, true
 		}
 		// Three certified blocks in consecutive views commit the first.
+		// Either of the two before it may have been discarded, if committed.
 		parent := n.blocks[block.Justify.Block]
-		if block.Justify.Block != n.base && parent.Justify.Block != n.base {
+		if block.Justify.Block != n.base && parent != nil && parent.Justify.Block != n.base {
 			grandparent := n.blocks[parent.Justify.Block]
-			if block.View == parent.View+1 && parent.View == grandparent.View+1 {
+			if grandparent != nil && block.View == parent.View+1 && parent.View == grandparent.View+1 {
 				epoch := n.epoch
 				n.commit(parent.Justify.Block, qc)
 				if n.epoch != epoch {
@@ -393,7 +435,7 @@ func (n *Node) commit(hash Hash, proof QC) {
 	last := n.committedView()
 	var chain []Block
 	h := hash
-	for b := n.blocks[h]; b.View > last; b = n.blocks[h] {
+	for b := n.blocks[h]; b != nil && b.View > last; b = n.blocks[h] {
 		chain = append(chain, *b)
 		h = b.Justify.Block
 	}
@@ -513,6 +555,13 @@ func (n *Node) onFetch(m Message) {
 	if !n.known[m.From] {
 		return
 	}
+	// One who has not come as far as the checkpoint may need blocks that are
+	// gone, and is given the state in their place.
+	if c := n.stable; c != nil && m.View < c.Block.View {
+		n.outbox = append(n.outbox, Message{Type: Snapshot, Epoch: m.Epoch, From: n.config.ID, To: m.From,
+			Checkpoint: c, Paths: n.state.Paths[:c.Block.Epoch]})
+		return
+	}
 	var chain []Block
 	for b := n.blocks[m.Hash]; b != nil && b.View > m.View; b = n.blocks[b.Justify.Block] {
 		chain = append(chain, *b)
@@ -597,13 +646,18 @@ func (n *Node) signedBy(id, kind string, view uint64, block Hash, signature []by
 }
 
 func (n *Node) quorumSigned(signatures map[string][]byte, kind string, view uint64, block Hash) bool {
+	return signed(n.replicas, signatures, kind, n.epoch, view, block)
+}
+
+// signed reports whether a quorum of the replicas holding keys signed.
+func signed(keys map[string]ed25519.PublicKey, signatures map[string][]byte, kind string, epoch, view uint64, block Hash) bool {
 	valid := 0
 	for id, signature := range signatures {
-		if n.signedBy(id, kind, view, block, signature) {
+		if key, ok := keys[id]; ok && ed25519.Verify(key, Statement(kind, epoch, view, block), signature) {
 			valid++
 		}
 	}
-	return valid >= n.Quorum()
+	return valid >= len(keys)-(len(keys)-1)/3
 }
 
 func (n *Node) validQC(qc QC) bool {

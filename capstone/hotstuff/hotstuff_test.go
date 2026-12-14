@@ -3,6 +3,7 @@ package hotstuff
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"testing"
 )
@@ -16,11 +17,14 @@ type cluster struct {
 	nodes    map[string]*Node // without those that are down
 	executed map[string][]string
 	queue    []Message
+	every    uint64         // views between checkpoints
+	restored map[string]int // how often each took up a checkpoint's state
 }
 
 func newCluster(t *testing.T, size int) *cluster {
 	c := &cluster{t: t, keys: map[string]ed25519.PrivateKey{}, public: map[string]ed25519.PublicKey{},
-		storage: map[string]*MemoryStorage{}, nodes: map[string]*Node{}, executed: map[string][]string{}}
+		storage: map[string]*MemoryStorage{}, nodes: map[string]*Node{}, executed: map[string][]string{},
+		every: 8, restored: map[string]int{}}
 	for i := range size {
 		id := fmt.Sprint("n", i+1)
 		seed := sha256.Sum256([]byte(id))
@@ -37,7 +41,7 @@ func newCluster(t *testing.T, size int) *cluster {
 
 func (c *cluster) start(id string) {
 	n, err := New(Config{ID: id, Replicas: c.public, Key: c.keys[id],
-		Admin: adminKey.Public().(ed25519.PublicKey), Storage: c.storage[id]})
+		Admin: adminKey.Public().(ed25519.PublicKey), Storage: c.storage[id], CheckpointEvery: c.every})
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -47,11 +51,29 @@ func (c *cluster) start(id string) {
 func (c *cluster) collect(id string) {
 	n := c.nodes[id]
 	c.queue = append(c.queue, n.Messages()...)
+	if state, ok := n.Restored(); ok {
+		var executed []string
+		if err := json.Unmarshal(state, &executed); err != nil {
+			c.t.Fatal(err)
+		}
+		c.executed[id] = executed
+		c.restored[id]++
+	}
 	for _, b := range n.Committed() {
 		for _, command := range b.Commands {
 			c.executed[id] = append(c.executed[id], string(command))
 		}
+		if n.Due(b) {
+			// The state is the commands run, under the name of no replica, so
+			// that all give the same bytes.
+			state, err := json.Marshal(c.executed[id])
+			if err != nil {
+				c.t.Fatal(err)
+			}
+			n.Checkpoint(b, state)
+		}
 	}
+	c.queue = append(c.queue, n.Messages()...)
 }
 
 // run ticks every node, delivering all messages between ticks.

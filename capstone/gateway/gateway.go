@@ -13,9 +13,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -57,6 +59,10 @@ type Options struct {
 	// OwnerTimeout is how long to wait for the instance that owns a client
 	// before deciding locally.
 	OwnerTimeout time.Duration
+	// The rest let a test run gateways on a simulated network.
+	Transport http.RoundTripper // to other gateways; nil means the usual one
+	Upstream  http.RoundTripper // to upstreams, likewise
+	Seed      uint64            // makes the choice of peers repeatable
 }
 
 type cached struct {
@@ -72,7 +78,11 @@ type decision struct {
 
 // Gateway is one instance.
 type Gateway struct {
-	id       string
+	id string
+	// run is what this run of the gateway counts under. Counts start at zero,
+	// so under the ID alone, merging would hide them behind the larger ones
+	// that the others remember from before a restart.
+	run      string
 	config   Config
 	now      func() time.Time
 	ring     ring.Ring
@@ -110,10 +120,11 @@ func New(id string, config Config, options Options) (*Gateway, error) {
 		id: id, config: config, now: options.Now,
 		ring:     ring.New(names, 100),
 		detector: gossip.New(id, peers, 5*options.GossipEvery),
-		client:   &http.Client{Timeout: options.OwnerTimeout},
+		client:   &http.Client{Timeout: options.OwnerTimeout, Transport: options.Transport},
 		buckets:  lru.New[string, limiter.Limiter](100_000),
 		cache:    lru.New[string, cached](1_000),
 		state:    newState(),
+		run:      fmt.Sprintf("%s@%016x", id, options.Now().UnixNano()),
 	}
 	// Longest prefix first, so that the first match is the most specific.
 	g.config.Routes = slices.Clone(config.Routes)
@@ -129,7 +140,7 @@ func New(id string, config Config, options Options) (*Gateway, error) {
 		if route.Algorithm != "" && route.Algorithm != "token" && route.Algorithm != "leaky" {
 			return nil, fmt.Errorf("route %q: unknown algorithm %q", route.Prefix, route.Algorithm)
 		}
-		proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		proxy := &httputil.ReverseProxy{Transport: options.Upstream, Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(upstream)
 			r.SetXForwarded()
 		}}
@@ -137,6 +148,11 @@ func New(id string, config Config, options Options) (*Gateway, error) {
 			proxy.ModifyResponse = g.keep(i, time.Duration(route.CacheMs)*time.Millisecond)
 		}
 		g.proxies = append(g.proxies, proxy)
+	}
+	if options.Seed != 0 {
+		own := fnv.New64a()
+		own.Write([]byte(id))
+		g.detector.Rand = rand.New(rand.NewPCG(options.Seed, own.Sum64()))
 	}
 	g.done, g.stop = context.WithCancel(context.Background())
 	g.workers.Go(func() {
@@ -216,7 +232,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	client := clientID(r)
 	d := g.limit(index, client)
 	g.mu.Lock()
-	g.state.record(g.id, client, d.OK)
+	g.state.record(g.run, client, d.OK)
 	g.mu.Unlock()
 	if !d.OK {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(d.Retry.Seconds()))))

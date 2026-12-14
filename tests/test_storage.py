@@ -4,6 +4,7 @@ import struct
 import tempfile
 import unittest
 import zlib
+from unittest import mock
 
 from bplus_tree import BPlusTree
 from lsm_tree import LSMTree
@@ -26,6 +27,24 @@ class WalTest(unittest.TestCase):
         log = WriteAheadLog(self.path)
         self.addCleanup(log.close)
         return log
+
+    # After a failed fsync the records can be read but may never reach the
+    # disk, so an opened log must have written them again.
+    def test_opening_writes_the_records_anew(self):
+        self.write(b"one", b"two")
+        before = os.stat(self.path).st_ino
+        synced = []
+
+        def fsync(descriptor, real=os.fsync):
+            synced.append(os.fstat(descriptor).st_ino)
+            real(descriptor)
+
+        with mock.patch("os.fsync", fsync):
+            log = self.reopen()
+        after = os.stat(self.path).st_ino
+        self.assertNotEqual(after, before)
+        self.assertIn(after, synced)
+        self.assertEqual(log.replay(), [b"one", b"two"])
 
     def test_torn_tail_is_dropped(self):
         self.write(b"one", b"two")

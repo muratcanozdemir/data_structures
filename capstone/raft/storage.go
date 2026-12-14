@@ -104,11 +104,15 @@ func (f *FileStorage) Load() (state HardState, snapshot Snapshot, entries []Entr
 	if err != nil {
 		return
 	}
+	// Opening replaces the file, so the log in hand must be given up for it.
+	if err = f.log.Close(); err != nil {
+		return
+	}
 	log, records, err := record.OpenOn(f.disk, filepath.Join(f.dir, "log"))
 	if err != nil {
 		return
 	}
-	log.Close()
+	f.log = log
 	// A new variable, so that what was read can be compared with what is kept.
 	var read []Entry
 	for _, payload := range records {
@@ -190,7 +194,16 @@ func (f *FileStorage) rewrite(state HardState, entries []Entry) error {
 		return err
 	}
 	f.log.Close()
-	f.log, _, err = record.OpenOn(f.disk, path)
+	return f.reopen(path)
+}
+
+// reopen replaces the log with the one at path, keeping the old one if that
+// cannot be opened, so that there is always one to close.
+func (f *FileStorage) reopen(path string) error {
+	log, _, err := record.OpenOn(f.disk, path)
+	if err == nil {
+		f.log = log
+	}
 	return err
 }
 

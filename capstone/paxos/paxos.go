@@ -93,6 +93,11 @@ type durable struct {
 
 // Node plays all three parts: proposer, acceptor and learner.
 type Node struct {
+	// Fatal, if set, is called once if storage fails, in place of a panic. The
+	// node sends nothing and hands out nothing from then on.
+	Fatal  func(error)
+	failed bool
+
 	id    string
 	peers []string
 	path  string
@@ -170,6 +175,9 @@ func (n *Node) Silence() int {
 
 // Messages returns and clears what is waiting to be sent. Loss is safe.
 func (n *Node) Messages() []Message {
+	if n.failed {
+		return nil
+	}
 	out := n.outbox
 	n.outbox = nil
 	return out
@@ -178,6 +186,9 @@ func (n *Node) Messages() []Message {
 // Chosen returns newly decided entries, in slot order with no gaps. If it
 // returns a snapshot, the caller must first replace its state with that.
 func (n *Node) Chosen() (*Snapshot, []Entry) {
+	if n.failed {
+		return nil, nil
+	}
 	var snapshot *Snapshot
 	if n.restore {
 		n.restore = false
@@ -213,7 +224,8 @@ func (n *Node) install(s *Snapshot) {
 	}
 	n.chosen, n.restore = s.Slot, true
 	if err := n.replace(*s); err != nil {
-		panic(fmt.Sprintf("paxos %s: storage failed: %v", n.id, err))
+		n.fail(err)
+		return
 	}
 	n.advance()
 }
@@ -244,7 +256,9 @@ func (n *Node) replace(s Snapshot) error {
 		return err
 	}
 	log, _, err := record.OpenOn(n.disk, n.path)
-	n.log = log
+	if err == nil {
+		n.log = log
+	}
 	return err
 }
 
@@ -261,7 +275,7 @@ func (n *Node) Campaign() {
 // Propose puts a value in the next free slot if this node leads. It is decided
 // only when that slot is returned by Chosen with the same value.
 func (n *Node) Propose(value []byte) (slot uint64, ok bool) {
-	if n.role != leader {
+	if n.role != leader || n.failed {
 		return 0, false
 	}
 	slot = n.next
@@ -272,6 +286,9 @@ func (n *Node) Propose(value []byte) (slot uint64, ok bool) {
 
 // Tick makes a leader send heartbeats and repeat unanswered requests.
 func (n *Node) Tick() {
+	if n.failed {
+		return
+	}
 	n.elapsed++
 	n.silence++
 	if n.role != leader || n.elapsed < heartbeatTicks {
@@ -286,6 +303,9 @@ func (n *Node) Tick() {
 
 // Step processes a message from another member.
 func (n *Node) Step(m Message) {
+	if n.failed {
+		return
+	}
 	switch m.Type {
 	case Prepare:
 		if m.Ballot.Less(n.promised) {
@@ -502,7 +522,18 @@ func (n *Node) persist(d durable) {
 	if err == nil {
 		err = n.log.Append(buffer.Bytes())
 	}
-	if err != nil { // carrying on could break a promise never written down
+	if err != nil {
+		n.fail(err)
+	}
+}
+
+// fail gives up: carrying on could break a promise never written down.
+func (n *Node) fail(err error) {
+	switch {
+	case n.Fatal == nil:
 		panic(fmt.Sprintf("paxos %s: storage failed: %v", n.id, err))
+	case !n.failed:
+		n.failed = true
+		n.Fatal(err)
 	}
 }

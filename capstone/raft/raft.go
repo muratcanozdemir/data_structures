@@ -88,6 +88,9 @@ type Config struct {
 	HeartbeatTicks int
 	Rand           *rand.Rand
 	Storage        Storage
+	// Fatal, if set, is called once if storage fails, in place of a panic. The
+	// node sends nothing and hands out nothing from then on.
+	Fatal func(error)
 }
 
 const maxBatch = 256 // entries per AppendRequest
@@ -117,6 +120,7 @@ type Node struct {
 
 	outbox   []Message
 	incoming *Snapshot // a snapshot the state machine has yet to restore
+	failed   bool      // storage failed, so nothing more may leave this node
 }
 
 // New creates a node, resuming from whatever its storage holds.
@@ -166,6 +170,9 @@ func (n *Node) SnapshotIndex() uint64 { return n.snapshot.Index }
 // Messages returns and clears the messages waiting to be sent. Losing,
 // repeating or reordering them is safe.
 func (n *Node) Messages() []Message {
+	if n.failed {
+		return nil
+	}
 	out := n.outbox
 	n.outbox = nil
 	return out
@@ -174,6 +181,9 @@ func (n *Node) Messages() []Message {
 // Committed returns what the state machine must do next: restore the snapshot,
 // if there is one, then apply the entries in order.
 func (n *Node) Committed() (*Snapshot, []Entry) {
+	if n.failed {
+		return nil, nil
+	}
 	snapshot := n.incoming
 	n.incoming = nil
 	var entries []Entry
@@ -186,6 +196,9 @@ func (n *Node) Committed() (*Snapshot, []Entry) {
 
 // Tick advances the node's clock by one step.
 func (n *Node) Tick() {
+	if n.failed {
+		return
+	}
 	n.elapsed++
 	if n.role == Leader {
 		if n.unchecked++; n.unchecked >= n.config.ElectionTicks {
@@ -214,7 +227,7 @@ func (n *Node) Tick() {
 // Propose appends a command if this node is leader. The command takes effect
 // only if an entry with this index and term is later committed.
 func (n *Node) Propose(command []byte) (index, term uint64, ok bool) {
-	if n.role != Leader {
+	if n.role != Leader || n.failed {
 		return 0, 0, false
 	}
 	n.appendEntry(Entry{Command: command})
@@ -240,6 +253,9 @@ func (n *Node) Compact(index uint64, data []byte) error {
 
 // Step processes a message from another member.
 func (n *Node) Step(m Message) {
+	if n.failed {
+		return
+	}
 	switch m.Type { // these two must not move anyone to a new term
 	case PreVoteRequest:
 		n.onPreVoteRequest(m)
@@ -559,10 +575,15 @@ func (n *Node) sendIn(term uint64, m Message) {
 
 func (n *Node) saveState() { n.must(n.config.Storage.SetHardState(n.state)) }
 
-// must stops the process if storage fails: carrying on could break promises
-// that were never written down.
+// must gives up if storage fails: carrying on could break promises that were
+// never written down.
 func (n *Node) must(err error) {
-	if err != nil {
+	switch {
+	case err == nil:
+	case n.config.Fatal == nil:
 		panic(fmt.Sprintf("raft %s: storage failed: %v", n.config.ID, err))
+	case !n.failed:
+		n.failed = true
+		n.config.Fatal(err)
 	}
 }

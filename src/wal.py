@@ -103,10 +103,8 @@ def _parse_old(data):
 class WriteAheadLog:
     def __init__(self, path):
         self.path = path
-        self._records, good_size = self._read(path)
+        self._records = self._read(path)
         self._file = open(path, "ab")
-        self._file.truncate(good_size)  # cut off a half-written last record
-        os.fsync(self._file.fileno())
         sync_directory(os.path.dirname(path))  # the file may be new
 
     def append(self, payload):
@@ -137,14 +135,18 @@ class WriteAheadLog:
             with open(path, "rb") as file:
                 data = file.read()
         except FileNotFoundError:
-            return [], 0
+            return []
         records, offset, damaged = _parse(data)
         if not records and data:
             old = _parse_old(data)
             if old:  # convert it
-                converted = b"".join(map(_frame, old))
-                write_atomically(path, converted)
-                return old, len(converted)
+                write_atomically(path, b"".join(map(_frame, old)))
+                return old
         if damaged:
             raise CorruptLogError(f"damaged record at byte {offset} of {path}")
-        return records, offset
+        # After an fsync has failed, what it was writing can still be read, and
+        # a second fsync reports success without writing it. Only writing the
+        # records anew, without any half-written last one, makes sure of them.
+        if data:
+            write_atomically(path, data[:offset])
+        return records

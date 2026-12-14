@@ -242,6 +242,24 @@ caught each:
 | syncing the directory of a new log | histories no server could produce |
 | syncing the parent of a new directory | the directory is missing |
 
+## Disks that refuse
+
+A disk can also say no. One in the lab may fail a write, a sync or a read a few
+operations from now, or have no space left. A failed write leaves part of what
+it was given. A failed sync is worse: what was waiting can still be read, and no
+later sync will write it.
+
+Raft, Paxos and the hosts built on them cannot go on after failing to save
+something, and by default they panic. Here they are given a function to call
+instead, after which they send nothing, and the lab stops them as the panic
+would have. The disk keeps what was written but not synced, as a running machine
+would, so the server that restarts reads it. The other systems refuse requests
+until they are restarted.
+
+Two faults in the code came of this. A [log](wal.md) read after a failed sync
+returned records that the next power cut took away, so opening a log now writes
+it anew. And a Raft node whose log could not be reopened crashed on closing it.
+
 ## Disks that lie
 
 A disk can also hand back something other than what was written. The lab flips
@@ -284,7 +302,7 @@ emptied, their files damaged, and nodes die for good.
 
 **What it assumes**
 
-- The faults it can make are the faults that matter: loss, delay, partitions, crashes, power cuts, wrong clocks and damaged files.
+- The faults it can make are the faults that matter: loss, delay, partitions, crashes, power cuts, failing and full disks, wrong clocks and damaged files.
 - A short model of one correct copy describes each system truthfully.
 - A run that shows no violation is evidence, not proof.
 
@@ -303,12 +321,13 @@ emptied, their files damaged, and nodes die for good.
 
 - **Passing is not proof.** It means these runs, with these faults, showed no
   violation.
-- No read, write or sync returns an error.
+- A failed sync of a directory is taken to lose nothing that a later one would
+  not save.
 - Checksums notice damage, not tampering. A file that is missing, has lost its
   tail, or is an old but intact copy is not noticed.
 - The lab damages only the files of a server that is down.
 - The object store's shards and the [HotStuff](byzantine.md) logs stay on the
-  real disk, so power cuts do not reach them.
+  real disk, so neither power cuts nor failing disks reach them.
 - That the leaderless store waits for two copies before acknowledging is not
   checked: a synced copy survives everything but damage to that one disk.
 - No cuts between a client and a server.

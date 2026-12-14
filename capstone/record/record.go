@@ -34,8 +34,10 @@ type Log struct {
 	broken error
 }
 
-// Open reads the records in path, cuts off an unfinished last record, and
-// returns the log ready for appending.
+// Open reads the records in path, leaving out an unfinished last record, and
+// returns the log ready for appending. What it returns is on disk: it writes the
+// records out afresh, replacing the file, so a log opened a second time must not
+// still be in use from the first.
 func Open(path string) (*Log, [][]byte, error) { return OpenOn(disk.OS, path) }
 
 // OpenOn is Open on a given disk.
@@ -52,20 +54,25 @@ func OpenOn(d disk.FS, path string) (*Log, [][]byte, error) {
 			for _, payload := range old {
 				converted = append(converted, Encode(payload)...)
 			}
-			if err := WriteFileOn(d, path, converted); err != nil {
-				return nil, nil, err
-			}
-			records, offset, err = old, len(converted), nil
+			records, offset, data, err = old, len(converted), converted, nil
 		}
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w at byte %d of %s", err, offset, path)
 	}
+	// After a sync has failed, what it was writing can still be read, and
+	// syncing again reports success without writing it. Only writing it anew
+	// makes sure of it.
+	if len(data) > 0 {
+		if err := WriteFileOn(d, path, data[:offset]); err != nil {
+			return nil, nil, err
+		}
+	}
 	file, err := d.OpenAppend(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := errors.Join(file.Truncate(int64(offset)), file.Sync(), d.SyncDir(filepath.Dir(path))); err != nil {
+	if err := d.SyncDir(filepath.Dir(path)); err != nil {
 		file.Close()
 		return nil, nil, err
 	}

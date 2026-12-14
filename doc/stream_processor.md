@@ -1,0 +1,124 @@
+# Capstone: a stream processor
+
+Counts and sums the events on a [message broker](broker.md) topic in windows of
+time, and writes each result to another topic exactly once, however often it
+crashes.
+
+## Architecture
+
+| Piece | What it does here | Background |
+|---|---|---|
+| [`broker`](broker.md) | holds the input and the output, and drops what a producer sends twice | [Raft](raft.md) |
+| [`objstore`](object_store.md) | keeps the checkpoint | [Erasure-coded object store](object_store.md) |
+| `heap` | finds the window that closes next | [Binary heap](heap.md) |
+
+## Run it
+
+From `capstone/`, with the three brokers and the object store running:
+
+```sh
+go run ./cmd/broker -id b1     # and b2, b3
+go run ./cmd/objstore
+go run ./cmd/stream            # reads stream.json
+```
+
+An event is a message whose value gives a time in milliseconds and a number; its
+key says what it is about:
+
+```sh
+curl -L -d '{"key":"sensor-1","value":"{\"time\":1000,\"value\":7}"}' localhost:8201/topics/events/messages
+curl -L 'localhost:8201/topics/windows/partitions/0'
+```
+
+The sample job sums each key over each minute. A result appears only once every
+partition of the input has moved past the end of its window.
+
+## Event time and watermarks
+
+Events carry the time they happened, which is not the order they arrive in. A
+window can be closed only by deciding that no more of its events are coming. The
+**watermark** is that decision: every partition has reached some time, less the
+lateness allowed, and windows ending by then are written out. An event older than
+that is dropped.
+
+```go
+{{#include ../capstone/stream/window.go:add}}
+```
+
+## Exactly once
+
+A job that dies after writing a result, and before recording that it did, writes
+it again. Nothing can prevent that, so the second copy has to be recognised.
+
+The [broker](broker.md#delivery-guarantees) already refuses a sequence number a
+producer has used. What is needed is for a job to give the same result the same
+number after a restart, although it may then read the partitions in another
+order. Two rules above see to that:
+
+- **Late is judged by the event's own partition.** Judged by the watermark of
+  them all, an event could be late in one run and counted in the next, depending
+  on which partition was read first.
+- **Windows close in order of end time, then key.** No event that is counted can
+  belong to a window already closed, so the list of all results is fixed by the
+  input, and a result's number is its place in that list.
+
+A job therefore needs no transaction and no lock. It reads from its checkpoint,
+computes the same results, and sends them; the broker keeps those it did not
+have:
+
+```go
+{{#include ../capstone/stream/job.go:step}}
+```
+
+A checkpoint is saved only when every result it counts has been stored. Two
+copies of a job may run at once: whichever is ahead writes, and the other is
+refused.
+
+## Testing
+
+The [correctness lab](correctness_lab.md) runs three brokers, three object store
+nodes and two copies of one job, with lost and delayed messages, partitions,
+crashes and power cuts. Afterwards it works out from the input logs, with none of
+the processor's code, what the results should be, and requires the output topic
+to hold exactly those, in order.
+
+To check the check, four bugs were planted one at a time, and it caught each:
+
+- sending results without a producer ID,
+- restarting the numbering after a restore,
+- judging lateness by the other partitions too,
+- skipping a message after a restore.
+
+## Assumptions and choices
+
+**What it assumes**
+
+- Servers stop, and never lie.
+- Only the job writes to its output topic.
+- The input is retained until the job has processed it.
+- Events are no further out of order than the lateness allows; the rest are dropped.
+
+**Beyond the basic algorithm**
+
+- Output is written exactly once, including when two copies of the job run.
+- A job that finds its input trimmed stops, instead of giving wrong totals.
+- A job with changed settings does not take up the old one's checkpoint or numbering.
+
+**Choices made**
+
+- **Results that depend only on the input**, instead of a transaction across the output and the checkpoint, which the broker does not offer.
+- **The watermark is the slowest partition**, with no timeout for a quiet one: a timeout would make results depend on timing.
+- **One checkpoint object**, holding offsets and open windows.
+
+## Limitations
+
+- A partition that gets no events holds back every window.
+- A window stays open until later events close it.
+- One process reads every partition; there is no scaling out.
+- Each result is written by a request of its own.
+- The open windows must fit in one object of 8 MiB.
+- Times are non-negative whole milliseconds, and sums wrap around if they overflow.
+- There is no authentication or TLS.
+
+The source is in
+[`capstone/stream`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/stream).

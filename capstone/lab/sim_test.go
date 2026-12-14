@@ -50,6 +50,7 @@ type node struct {
 
 type message struct {
 	from, to, path string
+	method, query  string
 	header         http.Header
 	body           []byte
 	due            int
@@ -60,9 +61,10 @@ type message struct {
 }
 
 type answer struct {
-	status int
-	body   []byte
-	err    error
+	status   int
+	body     []byte
+	location string // of a redirect
+	err      error
 }
 
 // request is what a client wants done, and how to read the reply.
@@ -111,6 +113,11 @@ type system struct {
 	next  func(s *sim, c int) request
 	// nodes is how many servers to run, if not three.
 	nodes int
+	// front, if set, is how many of them, the first, clients send to.
+	front int
+	// catchUp is how many ticks more than usual the servers may need, once all
+	// is mended, to finish work queued in the meantime.
+	catchUp int
 	// calls, if set, names the paths whose callers wait for an answer.
 	calls func(path string) bool
 	// timesOut makes the simulator end a call whose request or answer is lost.
@@ -218,11 +225,15 @@ func (s *sim) transport(id string) transport { return transport{s, id, s.lives[i
 // RoundTrip takes a message off a node. Consensus ignores replies, so its
 // messages return at once; a shard call waits for the answer to cross back.
 func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, err
+	var body []byte
+	if r.Body != nil {
+		var err error
+		if body, err = io.ReadAll(r.Body); err != nil {
+			return nil, err
+		}
 	}
-	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, header: r.Header, body: body}
+	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, header: r.Header, body: body,
+		method: r.Method, query: r.URL.RawQuery}
 	if strings.HasPrefix(m.path, "/shard/") || (t.s.system.calls != nil && t.s.system.calls(m.path)) {
 		m.reply = make(chan answer, 1)
 	}
@@ -243,7 +254,11 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if a.err != nil {
 			return nil, a.err
 		}
-		return &http.Response{StatusCode: a.status, Body: io.NopCloser(bytes.NewReader(a.body))}, nil
+		header := http.Header{}
+		if a.location != "" {
+			header.Set("Location", a.location)
+		}
+		return &http.Response{StatusCode: a.status, Header: header, Body: io.NopCloser(bytes.NewReader(a.body))}, nil
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
 	}
@@ -377,7 +392,11 @@ func (s *sim) deliver() {
 }
 
 func (s *sim) handle(m message) {
-	r := httptest.NewRequest(http.MethodPost, "http://"+s.address(m.to)+m.path, bytes.NewReader(m.body))
+	target := "http://" + s.address(m.to) + m.path
+	if m.query != "" {
+		target += "?" + m.query
+	}
+	r := httptest.NewRequest(m.method, target, bytes.NewReader(m.body))
 	maps.Copy(r.Header, m.header)
 	handler, w := s.nodes[m.to].handler, httptest.NewRecorder()
 	if m.reply == nil {
@@ -388,7 +407,7 @@ func (s *sim) handle(m message) {
 	s.serving = append(s.serving, call{m, s.lives[m.to], done})
 	go func() {
 		handler.ServeHTTP(w, r)
-		done <- answer{status: w.Code, body: w.Body.Bytes()}
+		done <- answer{status: w.Code, body: w.Body.Bytes(), location: w.Header().Get("Location")}
 	}()
 }
 
@@ -633,7 +652,7 @@ func (s *sim) issue(c int, p request) {
 		s.sendAll(c)
 		return
 	}
-	to := s.ids[s.rng.IntN(len(s.ids))]
+	to := s.ids[s.rng.IntN(cmp.Or(s.system.front, len(s.ids)))]
 	s.note("client %d -> %s  %s %v", c, to, p.key, describe(p.input))
 	s.send(c, to)
 }
@@ -853,7 +872,7 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 				s.start(id)
 			}
 		}
-		drain(400) // longer than any request waits
+		drain(400 + sys.catchUp) // longer than any request waits
 		for _, read := range sys.final(s) {
 			for try := 0; ; try++ {
 				before := len(s.history[object(read.key)])

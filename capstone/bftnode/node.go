@@ -4,17 +4,16 @@
 package bftnode
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/gob"
-	"io"
 	"net/http"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
+	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 )
 
 const maxMessage = 256 << 20
@@ -102,7 +101,10 @@ func (n *Node) dial(id, address string) {
 	}
 	queue := make(chan hotstuff.Message, 1024)
 	n.peers[id] = peer{address, queue}
-	n.workers.Go(func() { n.deliver(address, queue) })
+	url := "http://" + address + "/hotstuff"
+	n.workers.Go(func() {
+		outbox.Deliver(n.done, n.client, queue, func(m hotstuff.Message) (string, any) { return url, m })
+	})
 }
 
 // Close stops the replica.
@@ -170,26 +172,4 @@ func (n *Node) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	}
 	n.Locked(func() { n.node.Step(m) })
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (n *Node) deliver(address string, queue <-chan hotstuff.Message) {
-	for {
-		select {
-		case <-n.done.Done():
-			return
-		case m := <-queue:
-			var body bytes.Buffer
-			if err := gob.NewEncoder(&body).Encode(m); err != nil {
-				continue
-			}
-			request, err := http.NewRequestWithContext(n.done, http.MethodPost, "http://"+address+"/hotstuff", &body)
-			if err != nil {
-				continue
-			}
-			if response, err := n.client.Do(request); err == nil {
-				io.Copy(io.Discard, response.Body)
-				response.Body.Close()
-			}
-		}
-	}
 }

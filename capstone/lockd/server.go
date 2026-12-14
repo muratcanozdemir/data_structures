@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"maps"
 	mathrand "math/rand/v2"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
+	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/paxos"
 )
 
@@ -127,7 +127,10 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 	for _, peer := range peers {
 		queue := make(chan envelope, 1024)
 		s.queues[peer] = queue
-		s.workers.Go(func() { s.deliver(config.Nodes[peer], queue) })
+		url := "http://" + config.Nodes[peer] + "/paxos"
+		s.workers.Go(func() {
+			outbox.Deliver(s.done, s.client, queue, func(e envelope) (string, any) { return url, e })
+		})
 	}
 	s.workers.Go(func() {
 		ticker := time.NewTicker(options.Tick)
@@ -279,28 +282,6 @@ func (s *Server) post(to string, e envelope) {
 	select {
 	case s.queues[to] <- e:
 	default: // Paxos repeats what matters
-	}
-}
-
-func (s *Server) deliver(address string, queue <-chan envelope) {
-	for {
-		select {
-		case <-s.done.Done():
-			return
-		case e := <-queue:
-			var body bytes.Buffer
-			if gob.NewEncoder(&body).Encode(e) != nil {
-				continue
-			}
-			request, err := http.NewRequestWithContext(s.done, http.MethodPost, "http://"+address+"/paxos", &body)
-			if err != nil {
-				continue
-			}
-			if response, err := s.client.Do(request); err == nil {
-				io.Copy(io.Discard, response.Body)
-				response.Body.Close()
-			}
-		}
 	}
 }
 

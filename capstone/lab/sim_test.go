@@ -217,7 +217,7 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, header: r.Header, body: body}
 	if strings.HasPrefix(m.path, "/shard/") || (t.s.system.calls != nil && t.s.system.calls(m.path)) {
-		m.reply, m.sent = make(chan answer, 1), t.s.now
+		m.reply = make(chan answer, 1)
 	}
 	t.s.mu.Lock()
 	alive := t.s.lives[t.from] == t.life // a crashed node says nothing more
@@ -290,6 +290,9 @@ func (s *sim) settle() {
 	batch := s.outbox
 	s.outbox = nil
 	s.mu.Unlock()
+	for i := range batch { // calls made since the last look, so at this tick
+		batch[i].sent = s.now
+	}
 	waiting := s.serving[:0]
 	for _, c := range s.serving {
 		if s.lives[c.m.to] != c.life { // the connection died with the node

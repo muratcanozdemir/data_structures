@@ -47,6 +47,11 @@ order, so gossip alone gives every instance the cluster-wide picture:
 {{#include ../capstone/gateway/stats.go:state}}
 ```
 
+A restarted gateway counts from zero, so under its old name merging would hide
+its new requests behind the larger numbers the others remember. Each run
+therefore counts under a name of its own. A counter's entry is a few bytes, but
+a count-min sketch is not, so only the last four runs of a gateway keep theirs.
+
 ## Limitations
 
 - API keys are **not verified**. A client that invents keys gets a fresh limit

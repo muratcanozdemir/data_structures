@@ -3,7 +3,9 @@
 Runs the [Raft store](capstone.md), the [lock service](lock_service.md), the
 [message broker](broker.md) and [distributed SQL](distributed_sql.md) on a network that loses and delays messages, cuts
 nodes off, crashes them and cuts their power, then checks whether what the clients saw could have
-come from a single correct server.
+come from a single correct server. The [leaderless store](dynamo.md),
+[gateway](gateway.md) and [editor](editor.md) do not claim to behave like one,
+and are [checked for what they do claim](#systems-that-promise-less).
 
 ## Run it
 
@@ -181,6 +183,29 @@ shards, one empty at first, and while the replicas of one shard are moved betwee
 four nodes, all under the same faults. A run makes a dozen moves or more. Once
 the faults are mended, no move may be left unfinished.
 
+## Systems that promise less
+
+Three systems stay available while cut off from each other, so their histories
+are not linearizable, and were never meant to be. Each is run under the same
+faults and then checked against its own promises.
+
+| System | Once the faults are mended |
+|---|---|
+| leaderless store | the replicas of a key agree; an acknowledged value is gone only if a later write had seen it, and one so seen stays gone; a counter holds every acknowledged increment |
+| gateway | every gateway counts each new request once; no client was let through more often than one bucket per gateway and restart allows, and on a healthy network one bucket; no cached page was older than its route allows |
+| editor | every edit a server said it held is on all of them; they hold the same edits, and always sent them in an order a browser could apply |
+
+Two bugs came out of it:
+
+| System | What the lab saw |
+|---|---|
+| leaderless store | an acknowledged value gone, though no write had seen it: a write [returned a context](dynamo.md#why-not-plain-vector-clocks) that covered others' values |
+| gateway | 12 requests answered after a restart, 9 counted: a restarted gateway [counted under its old name](gateway.md#statistics-without-a-database) |
+
+The second needs requests to arrive after a gateway restarts and before it hears
+from another. Chance seldom did that, so the run now ends by restarting one while
+it is cut off.
+
 ## Disks that fail
 
 A crash stops a server but keeps everything it wrote, synced or not. A power cut
@@ -260,11 +285,12 @@ emptied, their files damaged, and nodes die for good.
 - The lab damages only the files of a server that is down.
 - The object store's shards and the [HotStuff](byzantine.md) logs stay on the
   real disk, so power cuts do not reach them.
+- That the leaderless store waits for two copies before acknowledging is not
+  checked: a synced copy survives everything but damage to that one disk.
 - No cuts between a client and a server.
 - Producers never retry, so that path is tested only by the unit tests.
-- The [leaderless store](dynamo.md), gateway and editor run on the real clock.
-- The [leaderless store](dynamo.md) is left out: it does not claim to be
-  linearizable.
+- The leaderless store and editor run without clocks that drift or nodes that
+  pause.
 
 The source is in
 [`capstone/lab`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/lab).

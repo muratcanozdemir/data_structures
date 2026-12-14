@@ -110,6 +110,24 @@ key, and money from nothing. Each check in the verifiers was removed in turn to
 see that some test then fails. Fuzzers (`go test ./sigma -run '^$' -fuzz
 FuzzDamagedRange`, and `FuzzVerifyKey`) search for numbers that slip through.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- Discrete logarithms in the group are hard.
+- The hash behaves like a random function, which is what removes the conversation.
+- Nobody can time the prover.
+
+**Beyond the basic algorithm**
+
+- Range proofs and whole transfers, not only knowledge of one secret.
+- Every check in the verifiers was removed in turn, to see that a test fails.
+
+**Choices made**
+
+- **A multiplicative group with `math/big`** rather than an elliptic curve: the arithmetic can be read, and it is large, slow and not constant-time.
+- **One transcript package** for every proof, so that what a challenge depends on is decided in one place.
+
 ## Limitations
 
 - **Not for real secrets.** `math/big` takes time that depends on the numbers,

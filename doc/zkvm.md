@@ -124,6 +124,25 @@ a real hole: the first row fixed the first instruction's column and left the
 others free, so a prover could run two instructions at once there. It also found
 four rules that other rules already implied, and they are gone.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- The [STARK](stark.md) is sound.
+- Prover and verifier assemble the same program with the same rules.
+- Programs are tiny and runs are short.
+
+**Beyond the basic algorithm**
+
+- Any program for the machine can be proved, with memory, and not one fixed computation.
+- Every rule has a forgery that gets through if the rule is deleted.
+
+**Choices made**
+
+- **Its own small instruction set** rather than RISC-V, so that the whole circuit can be read.
+- **One column per instruction**, which is simple and limits a program to 64.
+- **Memory checked by sorting the accesses**, using the STARK's second round.
+
 ## Limitations
 
 - **A study implementation**, on a STARK that has not been reviewed.

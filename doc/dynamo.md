@@ -98,6 +98,28 @@ been such values at once. Before this, the writer's next write silently removed
 the other value. The [correctness lab](correctness_lab.md#systems-that-promise-less)
 found it.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- Nodes may stop or be cut off, and never lie.
+- Clients send back the context they read, or accept that their write is kept next to the others.
+- Keys and values are not chosen by someone trying to make fingerprints collide.
+- The set of nodes is fixed, and the network is private.
+
+**Beyond the basic algorithm**
+
+- Dots keep writes through the same node from erasing each other, which plain vector clocks do not.
+- Anti-entropy compares ranges of keys without reading the store, and what it sends is [measured](#anti-entropy).
+- The [lab](correctness_lab.md#systems-that-promise-less) checks that no acknowledged value is lost unless a later write saw it.
+
+**Choices made**
+
+- **Availability over consistency:** any reachable node can stand in, so a read may miss a write just acknowledged.
+- **Concurrent values are all kept** and left to the client, rather than the last writer winning by a clock.
+- **Three replicas, waiting for two** on reads and writes.
+- **A new package for reconciliation** instead of a bigger [Merkle tree](merkle_tree.md): splitting ranges as needed does not get costlier as the store grows.
+
 ## Limitations
 
 - A successful write is **not** guaranteed to be visible to the next read.

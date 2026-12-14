@@ -229,6 +229,27 @@ The administrator's key is generated next to the others.
 With four replicas, two being unreachable stops everything, whether or not
 either of them lies.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- At most *f* of 3*f* + 1 replicas lie, in every replica set that is still relied on.
+- The administrator who changes the set is honest.
+- Messages arrive eventually. Safety does not depend on when; progress does.
+
+**Beyond the basic algorithm**
+
+- One replica may say anything, not merely stop.
+- The set can be replaced while serving, without a liar being able to use that.
+- Clients take nothing from fewer than *f* + 1 replicas.
+
+**Choices made**
+
+- **HotStuff** rather than PBFT: a new leader needs less traffic, for one more round.
+- **A change ends an epoch**, so the old and new sets never have to agree with each other.
+- **An administrator's signature** decides membership, instead of the replicas voting on one another.
+- **Blocks and data in memory**, replayed from the beginning after a restart, which keeps storage simple and limits how long a cluster can run.
+
 ## Limitations
 
 - **Passing is not proof.** The lab tries the lies written into it. A cleverer

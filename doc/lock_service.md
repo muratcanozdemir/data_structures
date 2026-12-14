@@ -110,6 +110,25 @@ the one node allowed to campaign went on waiting for it.
 Gossip only decides who *tries* to lead. If it is wrong and two nodes try, they
 delay each other, but they cannot cause two different values to be chosen.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- Servers stop, and never lie.
+- Clocks may disagree, but each runs at close to the right rate.
+- The protected resource checks the fencing token. A resource that does not is not protected.
+
+**Beyond the basic algorithm**
+
+- The [Paxos page](paxos.md) decides one value. This keeps a durable log of them, with snapshots.
+- Fencing tokens, and leases that no difference between clocks can cut short.
+
+**Choices made**
+
+- **Multi-Paxos** rather than the repository's Raft, extending the single decision on the [Paxos page](paxos.md) to a log.
+- **No time in the log.** The leader times leases and puts the lapsed ones in a command.
+- **Gossip only suggests who should try to lead.** Being wrong costs time, never safety.
+
 ## Limitations
 
 - Membership is fixed.

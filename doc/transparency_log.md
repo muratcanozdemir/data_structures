@@ -138,6 +138,25 @@ with damaged copies of each, and against the Certificate Transparency reference
 roots. The system tests play the operator: forking the log, rewriting it,
 swapping an entry, and bribing a witness.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- At most *f* of 3*f* + 1 witnesses lie.
+- Clients and witnesses have the right public keys.
+- Ed25519 and SHA-256 hold.
+
+**Beyond the basic algorithm**
+
+- The [Merkle tree page](merkle_tree.md) proves what is in fixed data. This proves that a growing log only grew.
+- The operator may lie, and two signed heads of one size convict it.
+
+**Choices made**
+
+- **Witnesses cosign before a head is published**, so a split view is prevented as long as the assumption holds, and gossip finds it when it does not.
+- **Store first, sign second**, for entries and for heads.
+- **Its own formats** rather than Certificate Transparency's, though the tree matches its reference roots.
+
 ## Limitations
 
 - Transparency makes a lie detectable. It does not stop one, and nothing here

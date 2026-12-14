@@ -302,6 +302,27 @@ were overwritten before anything looked. The lab also used to catch shards moved
 without a check. It no longer does, probably because a read now asks every node
 for a shard, so forgetting where one was does less harm.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- Disks and nodes fail, and nodes do not lie.
+- Disks fail independently enough for two spare shards to mean something.
+- Objects are small: at most 8 MiB, held in memory.
+- Anyone who can reach the network may join.
+
+**Beyond the basic algorithm**
+
+- Repair, relocation from dead nodes and replacement of metadata nodes, not only the erasure code.
+- A write is acknowledged only with a shard to spare.
+
+**Choices made**
+
+- **Four data and two parity shards:** half the space of three copies, and [more likely to lose data](#what-the-space-buys).
+- **Metadata through Raft, data not.** Shards are too large for the log, so the catalog records them and they are written directly.
+- **Pending versions** make cleaning up certain, without guessing from the age of a file.
+- **Ten seconds to stop writing to a node, ten minutes to move its shards**, since the two guesses cost differently.
+
 ## Limitations
 
 - A silent voter is replaced only by a running node that the config does not

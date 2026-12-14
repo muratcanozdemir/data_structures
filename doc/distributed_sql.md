@@ -217,6 +217,27 @@ The model is small: a shard's log is taken to be one reliable log, which
 [Raft](raft.md) is trusted to provide, and there is at most one move. The model
 says nothing about progress, only that nothing wrong happens.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- Each Raft group gives one reliable log; servers stop, and never lie.
+- Clocks run at close to the right rate, for deciding that a transaction has taken too long.
+- The shard groups are listed in the configuration, and an operator decides when keys move.
+
+**Beyond the basic algorithm**
+
+- Transactions across shards survive the loss of their coordinator.
+- Shards split and move while the database serves.
+- The commit protocol is [specified in TLA+](#checked-against-a-specification), and runs of the Go code are replayed against it.
+
+**Choices made**
+
+- **Two-phase commit with the decision in one shard's log**, so there is no coordinator state to lose.
+- **One group hands out timestamps** and keeps the shard map: easy to reason about, and a limit on throughput.
+- **Hashing, not key ranges**, spreads keys evenly and makes every range scan ask every shard.
+- **The single-node executor, over an interface**, instead of a second SQL engine.
+
 ## Limitations
 
 - The groups are fixed by the configuration: splitting needs a spare one.

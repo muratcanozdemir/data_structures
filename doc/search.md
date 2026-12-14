@@ -186,6 +186,25 @@ is much nearer than anything else, the graph has little to follow, and finding
 nearly everything costs more than looking at all of it. The times depend on the
 machine; the shares found do not.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- A few thousand pages: the index is rebuilt in memory.
+- Pages are mostly English.
+- The sites crawled publish their rules in `robots.txt`.
+
+**Beyond the basic algorithm**
+
+- Search by meaning next to keywords, with the graph's recall and speed measured against comparing everything.
+- The crawler rate-limits each host and follows redirects only through the same rules as links.
+
+**Choices made**
+
+- **A pretrained model run by this project's own Go code**, so that there is real meaning to search by and still no dependency. It is slow on a CPU.
+- **Words first, links second:** BM25, nudged by PageRank.
+- **Crawled pages and posting lists on disk, everything derived in memory**, which keeps the formats few.
+
 ## Limitations
 
 - Every crawl starts over, and the index is rebuilt in memory, which suits

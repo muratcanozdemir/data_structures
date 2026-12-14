@@ -40,6 +40,23 @@ Over 200 random trips on a 30 × 30 city, A* settled 28,415 corners and Dijkstra
 {{#include ../capstone/proximity/index.go:heuristic}}
 ```
 
+## Assumptions and choices
+
+**What it assumes**
+
+- The map does not change after startup, and all of it fits in memory.
+- The straight line to the goal is never longer than the road, which is what makes A* give shortest routes.
+
+**Beyond the basic algorithm**
+
+- Destinations that cannot be reached are refused before any search.
+- Both searches are offered, with the number of corners each settled, so the gain can be seen.
+
+**Choices made**
+
+- **A generated city with a seed** instead of real map data: nothing to download, and the same seed gives the same graph in every test.
+- **A separate structure for each question** (quadtree, trie, union-find) instead of one general index.
+
 ## Limitations
 
 The map is flat and synthetic, streets are two-way with no speeds, and nothing

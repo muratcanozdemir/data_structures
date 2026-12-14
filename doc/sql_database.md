@@ -75,6 +75,26 @@ Changing a table's definition is stricter at either level. Creating an index
 conflicts with any concurrent write to that table, so no row can be left out of
 it.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- One process uses the data directory.
+- All data fits in memory while a checkpoint is written.
+- Transactions are short enough that a checkpoint soon finds none open.
+
+**Beyond the basic algorithm**
+
+- Snapshot isolation, and a serializable level that also checks the ranges read, so write skew is refused.
+- Commits are durable before they are visible, and a damaged file is noticed.
+
+**Choices made**
+
+- **One ordered key space** for tables, rows and indexes, so that range scans serve all three. This is also what let [distributed SQL](distributed_sql.md) reuse the executor.
+- **Recent versions in memory, the rest in a read-only B+ tree** rewritten at checkpoints, instead of a tree updated in place or an LSM tree.
+- **Conflicts are found at commit**, so no transaction waits for a lock.
+- **A simple planner** with fixed preferences and nested-loop joins, with no statistics.
+
 ## Limitations
 
 - The SQL is a small subset: two column types, no `NULL`, `OR`, `GROUP BY` or

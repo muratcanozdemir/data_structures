@@ -64,6 +64,27 @@ A session is timed by the group coordinator's leader on its own monotonic clock,
 like a [lock lease](lock_service.md#expiry-in-a-replicated-machine), so servers
 whose clocks disagree cannot drop a member early.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- Servers stop, and never lie.
+- A producer has one request in flight per partition, and counts its sequence numbers up.
+- Consumers can process a message twice without harm.
+- Retained messages fit in memory.
+
+**Beyond the basic algorithm**
+
+- Appends are idempotent across a change of leader.
+- A consumer that stalled cannot move an offset it no longer owns, and sessions are timed without comparing clocks.
+- A fetch confirms that the leader still leads, so it does not answer with stale data.
+
+**Choices made**
+
+- **A Raft group per partition** instead of Kafka's in-sync replica set: the same replication code as the key-value store, at the cost of needing a majority.
+- **At-least-once consumption**, leaving the order of processing and committing to the consumer.
+- **Group state goes through Raft too**, rather than a separate coordinator service.
+
 ## Limitations
 
 - Partitions are held in memory and copied whole into snapshots. Retention is a

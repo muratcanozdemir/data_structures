@@ -145,6 +145,24 @@ running the transfers again is far quicker than checking the proof.** What the
 reader gains is that it need not have the accounts at all, only a 32-byte root.
 Checking would beat replaying only with batches thousands of times larger.
 
+## Assumptions and choices
+
+**What it assumes**
+
+- For agreement and availability, at most one of four replicas lies. For correct balances, nothing is assumed of the replicas at all.
+- The reader knows the replicas', witnesses' and log's keys, and the opening root.
+- The [STARK](stark.md) and its hash are sound, which nobody outside has reviewed.
+
+**Beyond the basic algorithm**
+
+- A reader without the accounts can still refuse a batch that creates money, even one every replica signed.
+
+**Choices made**
+
+- **Joined from earlier capstones** (consensus, transparency log, STARK) instead of a new protocol.
+- **Proving beside consensus, not inside it**, so ordering does not wait for proofs, and readers lag under load.
+- **A hash made of arithmetic** inside the proof, where SHA-256 would cost far more.
+
 ## Limitations
 
 - **A study implementation**, with the [STARK's](stark.md#limitations) own

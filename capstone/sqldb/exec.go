@@ -17,6 +17,7 @@ import (
 //	c/<table>                        table definition
 //	r/<table>/<primary key>          row
 //	i/<table>/<column>/<value><pk>   index entry, holding the primary key
+//	s/<table>                        statistics, from the last ANALYZE
 //
 // Values are encoded so that their byte order matches their natural order.
 
@@ -133,6 +134,8 @@ func Execute(store Store, sql string) (Result, error) {
 		return Result{}, err
 	}
 	switch s.kind {
+	case "analyze":
+		return t.analyze(tbl)
 	case "insert":
 		return t.insert(tbl, s)
 	case "select":
@@ -260,62 +263,46 @@ func bounds(prefix, column string, where []condition) (from, to string, used boo
 	return from, max(from, to), used
 }
 
-// find returns the rows matching every condition. It prefers the primary key,
-// then an index, and otherwise reads the whole table.
-func (t executor) find(tbl *table, where []condition) (rows []row, plan string, err error) {
-	for _, c := range where {
-		if err := tbl.check(c.column, c.value); err != nil {
-			return nil, "", err
-		}
-	}
+// find returns the rows matching every condition, read the given way.
+func (t executor) find(tbl *table, where []condition, way access) (rows []row, err error) {
 	var pairs []bptree.Pair
-	if from, to, ok := bounds(tbl.rowPrefix(), tbl.Primary, where); ok {
-		plan = "primary key range on " + tbl.Name
-		if slices.ContainsFunc(where, func(c condition) bool { return c.column == tbl.Primary && c.op == "=" }) {
-			plan = "primary key lookup on " + tbl.Name
-		}
+	switch way.how {
+	case 'p':
+		from, to, _ := bounds(tbl.rowPrefix(), tbl.Primary, where)
 		pairs, err = t.Scan(from, to)
-	} else {
-		for _, column := range tbl.Indexes {
-			from, to, ok := bounds(tbl.indexPrefix(column), column, where)
-			if !ok {
-				continue
-			}
-			plan = "index " + column + " on " + tbl.Name
-			entries, err := t.Scan(from, to)
+	case 'i':
+		column := tbl.Columns[way.column].Name
+		from, to, _ := bounds(tbl.indexPrefix(column), column, where)
+		entries, err := t.Scan(from, to)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			key := tbl.rowPrefix() + string(e.Value)
+			data, err := t.Get(key)
 			if err != nil {
-				return nil, "", err
+				return nil, err
 			}
-			for _, e := range entries {
-				key := tbl.rowPrefix() + string(e.Value)
-				data, err := t.Get(key)
-				if err != nil {
-					return nil, "", err
-				}
-				if data != nil {
-					pairs = append(pairs, bptree.Pair{Key: key, Value: data})
-				}
+			if data != nil {
+				pairs = append(pairs, bptree.Pair{Key: key, Value: data})
 			}
-			break
 		}
-		if plan == "" {
-			plan = "full scan of " + tbl.Name
-			pairs, err = t.Scan(tbl.rowPrefix(), after(tbl.rowPrefix()))
-		}
+	default:
+		pairs, err = t.Scan(tbl.rowPrefix(), after(tbl.rowPrefix()))
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, p := range pairs {
 		var r row
 		if err := decode(p.Value, &r); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		if matches(tbl, r, where) {
 			rows = append(rows, r)
 		}
 	}
-	return rows, plan, nil
+	return rows, nil
 }
 
 func compare(a, b Value) int {
@@ -337,154 +324,24 @@ func matches(tbl *table, r row, where []condition) bool {
 }
 
 // resolve finds which of the tables a possibly qualified column belongs to.
-func resolve(tables []*table, name string) (int, string, error) {
+func resolve(tables []*table, name string) (ref, error) {
 	qualifier, column, qualified := strings.Cut(name, ".")
 	if !qualified {
 		column = name
 	}
-	found := -1
+	found := ref{-1, 0}
 	for i, t := range tables {
-		if (!qualified || t.Name == qualifier) && t.position(column) >= 0 {
-			if found >= 0 {
-				return 0, "", fmt.Errorf("column %q is ambiguous", name)
+		if at := t.position(column); (!qualified || t.Name == qualifier) && at >= 0 {
+			if found.table >= 0 {
+				return ref{}, fmt.Errorf("column %q is ambiguous", name)
 			}
-			found = i
+			found = ref{i, at}
 		}
 	}
-	if found < 0 {
-		return 0, "", fmt.Errorf("unknown column %q", name)
+	if found.table < 0 {
+		return ref{}, fmt.Errorf("unknown column %q", name)
 	}
-	return found, column, nil
-}
-
-func (t executor) selectRows(first *table, s statement) (Result, error) {
-	tables := []*table{first}
-	if s.join != "" {
-		second, err := t.table(s.join)
-		if err != nil {
-			return Result{}, err
-		}
-		if second.Name == first.Name {
-			return Result{}, fmt.Errorf("joining a table with itself is not supported")
-		}
-		tables = append(tables, second)
-	}
-	// Push each condition down to the table it names.
-	where := make([][]condition, len(tables))
-	for _, c := range s.where {
-		i, column, err := resolve(tables, c.column)
-		if err != nil {
-			return Result{}, err
-		}
-		where[i] = append(where[i], condition{column, c.op, c.value})
-	}
-
-	var result Result
-	var joined [][]row // one row per table
-	outer, plan, err := t.find(first, where[0])
-	if err != nil {
-		return result, err
-	}
-	result.Plan = []string{plan}
-	if s.join == "" {
-		for _, r := range outer {
-			joined = append(joined, []row{r})
-		}
-	} else {
-		a, aColumn, errA := resolve(tables, s.on[0])
-		b, bColumn, errB := resolve(tables, s.on[1])
-		if err := cmp.Or(errA, errB); err != nil {
-			return result, err
-		}
-		if a == b {
-			return result, fmt.Errorf("ON must compare the two tables")
-		}
-		if a == 1 {
-			aColumn, bColumn = bColumn, aColumn
-		}
-		second := tables[1]
-		if second.Columns[second.position(bColumn)].Text != first.Columns[first.position(aColumn)].Text {
-			return result, fmt.Errorf("ON compares different types")
-		}
-		inner := "" // nested loop: each outer row looks up its partners
-		for _, r := range outer {
-			lookup := condition{bColumn, "=", r[first.position(aColumn)]}
-			partners, plan, err := t.find(second, append([]condition{lookup}, where[1]...))
-			if err != nil {
-				return result, err
-			}
-			inner = plan
-			for _, p := range partners {
-				joined = append(joined, []row{r, p})
-			}
-		}
-		if inner != "" {
-			result.Plan = append(result.Plan, "nested loop with "+inner)
-		}
-	}
-
-	if s.orderBy != "" {
-		i, column, err := resolve(tables, s.orderBy)
-		if err != nil {
-			return result, err
-		}
-		at := tables[i].position(column)
-		slices.SortStableFunc(joined, func(a, b []row) int {
-			if s.desc {
-				a, b = b, a
-			}
-			return compare(a[i][at], b[i][at])
-		})
-		result.Plan = append(result.Plan, "sort by "+s.orderBy)
-	}
-
-	type source struct{ table, column int }
-	var sources []source
-	if s.count {
-		result.Columns = []string{"count"}
-		result.Rows = [][]Value{{int64(len(joined))}}
-		if s.limit == 0 {
-			result.Rows = nil
-		}
-		return t.explained(s, result), nil
-	}
-	if s.fields == nil {
-		for i, tbl := range tables {
-			for j, c := range tbl.Columns {
-				sources, result.Columns = append(sources, source{i, j}), append(result.Columns, c.Name)
-			}
-		}
-	}
-	for _, field := range s.fields {
-		i, column, err := resolve(tables, field)
-		if err != nil {
-			return result, err
-		}
-		sources, result.Columns = append(sources, source{i, tables[i].position(column)}), append(result.Columns, field)
-	}
-	if s.limit >= 0 && s.limit < len(joined) {
-		joined = joined[:s.limit]
-	}
-	for _, rows := range joined {
-		var out []Value
-		for _, src := range sources {
-			out = append(out, rows[src.table][src.column])
-		}
-		result.Rows = append(result.Rows, out)
-	}
-	return t.explained(s, result), nil
-}
-
-// explained replaces the rows with the plan for EXPLAIN.
-func (t executor) explained(s statement, r Result) Result {
-	if !s.explain {
-		return r
-	}
-	out := Result{Columns: []string{"plan"}, Plan: r.Plan}
-	for _, step := range r.Plan {
-		out.Rows = append(out.Rows, []Value{step})
-	}
-	return out
+	return found, nil
 }
 
 // change runs UPDATE and DELETE.
@@ -497,7 +354,18 @@ func (t executor) change(tbl *table, s statement) (Result, error) {
 			return Result{}, fmt.Errorf("the primary key cannot be updated")
 		}
 	}
-	rows, plan, err := t.find(tbl, s.where)
+	for _, c := range s.where {
+		if err := tbl.check(c.column, c.value); err != nil {
+			return Result{}, err
+		}
+	}
+	stats, err := t.stats(tbl)
+	if err != nil {
+		return Result{}, err
+	}
+	way, _ := cheapest(tbl, stats, s.where, -1)
+	plan := describeAccess(tbl, way, s.where, -1)
+	rows, err := t.find(tbl, s.where, way)
 	if err != nil {
 		return Result{}, err
 	}

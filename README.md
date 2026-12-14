@@ -53,3 +53,7 @@ The editor's tests also need Node.js 22 or newer.
 
 Python source is in `src/` and its tests in `tests/`, the capstone is in
 `capstone/`, and the book is in `doc/`.
+
+## License
+
+[MIT](LICENSE)

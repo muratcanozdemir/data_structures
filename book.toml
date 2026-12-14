@@ -1,6 +1,6 @@
 [book]
 title = "Data Structures"
-description = "Small, tested implementations of data structures and distributed-systems algorithms in Python"
+description = "Data structures and distributed-systems algorithms in Python, and the systems built from them in Go"
 authors = ["Murat Can Ozdemir"]
 language = "en"
 src = "doc"

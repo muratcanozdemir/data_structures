@@ -19,6 +19,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/broker"
@@ -38,6 +39,9 @@ type Config struct {
 	Size     int64  `json:"size_ms"`     // length of a window
 	Slide    int64  `json:"slide_ms"`    // between the starts of two; zero means Size
 	Lateness int64  `json:"lateness_ms"` // how far out of order events may be
+	// Idle is how long a partition may have nothing new before the job gives up
+	// waiting for it, by writing a marker into it. Zero waits for ever.
+	Idle int64 `json:"idle_ms"`
 }
 
 // Options tune the job. Zero values select the defaults.
@@ -56,10 +60,11 @@ type Job struct {
 	client  *http.Client
 	spec    string // identifies what is computed, from what
 
-	windows        *windows // nil until the checkpoint has been read
-	pending        []output // numbered, and not yet known to be stored
-	unsaved        int      // messages read since the last checkpoint
-	broker, object int      // which node to ask next
+	windows        *windows    // nil until the checkpoint has been read
+	pending        []output    // numbered, and not yet known to be stored
+	unsaved        int         // messages read since the last checkpoint
+	broker, object int         // which node to ask next
+	heard          []time.Time // by partition: when it last had something new
 }
 
 // ErrLost means that input the job still needs is no longer retained, so it
@@ -80,6 +85,8 @@ func New(config Config, options Options) (*Job, error) {
 		return nil, errors.New("stream: need 0 < slide <= size <= 1000 slides")
 	case config.Lateness < 0 || config.Lateness >= maxTime:
 		return nil, errors.New("stream: lateness cannot be negative")
+	case config.Idle < 0:
+		return nil, errors.New("stream: idle time cannot be negative")
 	}
 	if options.Batch <= 0 {
 		options.Batch = 100
@@ -95,7 +102,7 @@ func New(config Config, options Options) (*Job, error) {
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%q %d %q %d %d %d", config.Input, config.Partitions,
 		config.Output, config.Size, config.Slide, config.Lateness))
-	return &Job{config: config, options: options, spec: fmt.Sprintf("%x", sum[:8]),
+	return &Job{config: config, options: options, heard: make([]time.Time, config.Partitions), spec: fmt.Sprintf("%x", sum[:8]),
 		client: &http.Client{Transport: options.Transport, Timeout: options.Timeout}}, nil
 }
 
@@ -151,8 +158,11 @@ func (j *Job) Step(ctx context.Context) (read int, err error) {
 				ErrLost, partition, messages[0].Offset, j.windows.Offsets[partition])
 		}
 		for _, m := range messages {
-			j.windows.add(partition, m)
+			j.windows.add(partition, m, j.config.Name)
 			j.pending = append(j.pending, j.windows.ripe()...)
+		}
+		if err := j.watch(ctx, partition, len(messages)); err != nil {
+			return read, err
 		}
 		read += len(messages)
 		j.unsaved += len(messages)
@@ -169,6 +179,40 @@ func (j *Job) Step(ctx context.Context) (read int, err error) {
 	}
 	return read, nil
 }
+
+// ANCHOR: idle
+
+// watch gives up on a partition that has had nothing new for too long, if it is
+// holding others back. The decision goes into the partition itself, so that it
+// is part of the input: a job that reads again, and another copy of this one,
+// meet it in the same place and arrive at the same results.
+func (j *Job) watch(ctx context.Context, partition, read int) error {
+	now := time.Now()
+	if read > 0 || j.heard[partition].IsZero() {
+		j.heard[partition] = now
+	}
+	idle := time.Duration(j.config.Idle) * time.Millisecond
+	ahead := slices.Max(j.windows.Latest)
+	if idle == 0 || now.Sub(j.heard[partition]) < idle || j.windows.Latest[partition] >= ahead {
+		return nil
+	}
+	value, err := json.Marshal(marker{Idle: j.config.Name, Time: ahead})
+	if err != nil {
+		return err
+	}
+	// No producer number: a marker written twice does what one does.
+	in := struct {
+		Partition int    `json:"partition"`
+		Value     string `json:"value"`
+	}{partition, string(value)}
+	if err := j.ask(ctx, http.MethodPost, "/topics/"+url.PathEscape(j.config.Input)+"/messages", in, nil); err != nil {
+		return err
+	}
+	j.heard[partition] = now
+	return nil
+}
+
+// ANCHOR_END: idle
 
 // flush writes the pending results in order, each stored before the next is
 // sent, so that a number the broker has seen means all below it were stored.

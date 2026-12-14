@@ -130,7 +130,8 @@ func (p *pipeline) start(s *sim, id string) node {
 
 func streamConfig(s *sim) stream.Config {
 	config := stream.Config{Name: "lab", Input: "events", Partitions: streamParts, Output: "windows",
-		Size: streamSize, Slide: streamSlide, Lateness: streamLateness}
+		Size: streamSize, Slide: streamSlide, Lateness: streamLateness,
+		Idle: int64(20 * tick / time.Millisecond)}
 	for _, id := range s.ids[:3] {
 		config.Brokers = append(config.Brokers, s.address(id))
 	}
@@ -152,9 +153,16 @@ func (p *pipeline) check(s *sim) string {
 	for part := range streamParts {
 		latest := int64(-1)
 		for _, m := range p.logs[fmt.Sprintf("events/partitions/%d", part)] {
-			var e stream.Event
+			var e struct {
+				stream.Event
+				Idle string
+			}
 			if err := json.Unmarshal([]byte(m.Value), &e); err != nil {
 				return err.Error()
+			}
+			if e.Idle != "" { // the job gave up waiting here
+				latest = max(latest, e.Time)
+				continue
 			}
 			if latest >= 0 && e.Time < latest-streamLateness {
 				late++

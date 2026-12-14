@@ -47,6 +47,10 @@ replicated state machine, so it survives a change of leader:
 offset. If it dies between the last two, its successor processes those messages
 again. Committing first would give at-most-once instead.
 
+A message goes to the partition its key hashes to, unless the producer names one
+with `"partition"`. The [stream processor](stream_processor.md#a-quiet-partition)
+does that to write into a partition that has gone quiet.
+
 **Order holds within a partition,** not across a topic.
 
 **Reads are current.** A leader confirms that it still leads before answering,

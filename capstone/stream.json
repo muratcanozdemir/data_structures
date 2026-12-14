@@ -6,5 +6,6 @@
   "partitions": 6,
   "output": "windows",
   "size_ms": 60000,
-  "lateness_ms": 5000
+  "lateness_ms": 5000,
+  "idle_ms": 30000
 }

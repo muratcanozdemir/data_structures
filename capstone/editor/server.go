@@ -1,14 +1,11 @@
 package editor
 
 import (
-	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash/fnv"
-	"io"
 	"maps"
 	"math/rand/v2"
 	"mime"
@@ -17,6 +14,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
 )
 
@@ -134,27 +132,6 @@ func (n *Node) Handler() http.Handler {
 	return mux
 }
 
-func (n *Node) post(ctx context.Context, url string, in, out any) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	response, err := n.client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", url, response.Status)
-	}
-	return json.NewDecoder(io.LimitReader(response.Body, maxBody)).Decode(out)
-}
-
 // Gossip performs one round: pick a peer, swap heartbeats and clocks, and
 // bring each document that differs up to date on both sides.
 func (n *Node) Gossip(ctx context.Context) error {
@@ -164,7 +141,7 @@ func (n *Node) Gossip(ctx context.Context) error {
 	}
 	mine := n.store.Clocks()
 	var theirs view
-	if err := n.post(ctx, n.peers[peer]+"/gossip", view{beats, mine}, &theirs); err != nil {
+	if err := jsonhttp.Call(ctx, n.client, http.MethodPost, n.peers[peer]+"/gossip", view{beats, mine}, &theirs, maxBody); err != nil {
 		return err
 	}
 	n.detector.Merge(theirs.Beats)
@@ -189,7 +166,7 @@ func (n *Node) level(ctx context.Context, peer, name string, theirs vclock.Clock
 			return err
 		}
 		var in Message
-		if err := n.post(ctx, n.peers[peer]+"/docs/"+name, out, &in); err != nil {
+		if err := jsonhttp.Call(ctx, n.client, http.MethodPost, n.peers[peer]+"/docs/"+name, out, &in, maxBody); err != nil {
 			return err
 		}
 		if _, err := n.store.Exchange(name, Message{Clock: in.Clock, Ops: in.Ops}); err != nil {

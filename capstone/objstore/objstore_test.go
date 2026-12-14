@@ -3,13 +3,17 @@ package objstore
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"encoding/hex"
 	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,6 +29,23 @@ type cluster struct {
 	dirs      map[string]string
 	addresses map[string]string
 	all       []string // ids, and any that joined
+
+	mu     sync.Mutex
+	minted []string // every version a node has made up, in order
+}
+
+func (c *cluster) newVersion() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b := binary.BigEndian.AppendUint64(binary.BigEndian.AppendUint64(nil, rand.Uint64()), rand.Uint64())
+	c.minted = append(c.minted, hex.EncodeToString(b))
+	return c.minted[len(c.minted)-1]
+}
+
+func (c *cluster) versions() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.minted)
 }
 
 // newCluster runs six nodes with a 4+2 code, five shards needed to write, that
@@ -104,7 +125,7 @@ func (c *cluster) start(id string) {
 	s, err := Open(id, c.dirs[id], c.config, Options{Tick: 30 * time.Millisecond,
 		CallTimeout: 2 * time.Second, ScrubEvery: -1, Address: c.addresses[id],
 		GossipEvery: 20 * time.Millisecond, SuspectAfter: 500 * time.Millisecond, DeadAfter: time.Hour,
-		ReplaceAfter: time.Hour})
+		ReplaceAfter: time.Hour, NewVersion: c.newVersion})
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -162,8 +183,34 @@ func (c *cluster) do(method, name string, body []byte) (int, []byte) {
 
 func (c *cluster) put(name string, data []byte) {
 	c.t.Helper()
+	before := len(c.versions())
 	if status, body := c.do(http.MethodPut, name, data); status != http.StatusCreated {
 		c.t.Fatalf("put %s: %d %s", name, status, body)
+	}
+	// A put refused after its shards were stored, say by a change of leader,
+	// leaves them behind for a scrub to clear. The tests count files, so clear
+	// them here: every version tried but the last.
+	if tried := c.versions()[before:]; len(tried) > 1 {
+		for _, version := range tried[:len(tried)-1] {
+			c.discard(version)
+		}
+	}
+}
+
+// discard removes the files of an abandoned version, waiting out any write of
+// one that is still going.
+func (c *cluster) discard(version string) {
+	c.t.Helper()
+	for quiet := 0; quiet < 10; time.Sleep(10 * time.Millisecond) {
+		quiet++
+		for _, id := range c.all {
+			for _, file := range c.files(id) {
+				if strings.HasPrefix(filepath.Base(file), version+".") {
+					os.Remove(file)
+					quiet = 0
+				}
+			}
+		}
 	}
 }
 

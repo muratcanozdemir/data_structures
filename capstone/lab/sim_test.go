@@ -118,6 +118,10 @@ type system struct {
 	setup func(s *sim) []request
 	// rots lets a bit of one node's disk go bad.
 	rots bool
+	// clocks also pauses nodes and makes their clocks run at different rates.
+	clocks bool
+	// check, if set, looks for wrongs that no model covers.
+	check func(s *sim) string
 	// final returns reads that show the end state of everything.
 	final func(s *sim) []request
 }
@@ -149,6 +153,9 @@ type sim struct {
 	history map[string][]Op // by model, then checked by key
 	models  map[string]Model
 	values  int
+	timers  map[string]timer    // each node's monotonic clock
+	paused  map[string]bool     // nodes that are not running
+	held    map[string][]func() // client requests waiting for a paused node
 	trace   []string
 }
 
@@ -311,6 +318,9 @@ func (s *sim) deliver() {
 			continue
 		case s.cut[[2]string{m.from, m.to}]:
 			continue
+		case s.paused[m.from] || s.paused[m.to]: // held until it runs again
+			later = append(later, m)
+			continue
 		case m.response != nil:
 			m.reply <- *m.response // nobody may be waiting any more
 		case s.nodes[m.to] == nil:
@@ -382,6 +392,7 @@ func (s *sim) start(id string) {
 	}
 	s.now++
 	time.Sleep(time.Until(s.began.Add(time.Duration(s.now) * tick)))
+	s.startClock(id)
 	if n := s.system.start(s, id); n.handler != nil {
 		s.nodes[id] = &n
 	}
@@ -391,6 +402,8 @@ func (s *sim) start(id string) {
 func (s *sim) stop(id string) {
 	s.mu.Lock()
 	s.lives[id]++ // from here on it is cut off from everyone
+	delete(s.paused, id)
+	delete(s.held, id)
 	s.mu.Unlock()
 	s.disks[id].After(0, nil) // any power cut still to come no longer will
 	if err := s.nodes[id].close(); err != nil {
@@ -554,12 +567,19 @@ func (s *sim) send(c int, to string) {
 	}
 	handler := s.nodes[to].handler
 	r := httptest.NewRequest(p.method, "http://"+s.address(to)+p.path, strings.NewReader(p.body))
-	go func() {
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		reply <- w
-	}()
-	s.nudge()
+	serve := func() {
+		go func() {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			reply <- w
+		}()
+		s.nudge()
+	}
+	if s.paused[to] {
+		s.held[to] = append(s.held[to], serve)
+		return
+	}
+	serve()
 }
 
 func (s *sim) issue(c int, p request) {
@@ -623,9 +643,11 @@ func (s *sim) collect() {
 			if s.system.matching > 0 {
 				w = s.agreed(c)
 			} else {
-				select {
-				case w = <-s.clients[c].reply:
-				default:
+				if !s.paused[s.clients[c].node] { // it can say nothing
+					select {
+					case w = <-s.clients[c].reply:
+					default:
+					}
 				}
 				if s.lives[s.clients[c].node] != s.clients[c].life {
 					w = &httptest.ResponseRecorder{} // the connection died with the node
@@ -706,6 +728,7 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		s = &sim{t: t, system: sys, seed: seed, rng: rand.New(rand.NewPCG(seed, 17)), dir: t.TempDir(),
 			nodes: map[string]*node{}, cut: map[[2]string]bool{},
 			lives: map[string]int{}, disks: map[string]*disk.Mem{}, began: time.Now(),
+			timers: map[string]timer{}, paused: map[string]bool{}, held: map[string][]func(){},
 			clients: make([]client, clientCount), history: map[string][]Op{}, models: map[string]Model{}}
 		for i := range cmp.Or(sys.nodes, 3) {
 			s.ids = append(s.ids, fmt.Sprint("n", i+1))
@@ -731,6 +754,8 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 			if step%40 == 39 {
 				if sys.fault != nil {
 					sys.fault(s)
+				} else if sys.clocks {
+					s.clockFault()
 				} else {
 					s.fault()
 				}
@@ -771,6 +796,10 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		s.loss = 0
 		s.note("mend all")
 		for _, id := range s.ids {
+			s.setRate(id, 1)
+			s.resume(id)
+		}
+		for _, id := range s.ids {
 			s.disks[id].After(0, nil) // a power cut still to come would undo it
 		}
 		for _, id := range s.ids {
@@ -801,6 +830,11 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		}
 		drain(400)
 		stop()
+		if sys.check != nil {
+			if wrong := sys.check(s); wrong != "" {
+				t.Errorf("%s, seed %d: %s\nreplay with: -args -seed=%d -trace", sys.name, seed, wrong, seed)
+			}
+		}
 	})
 	return s
 }

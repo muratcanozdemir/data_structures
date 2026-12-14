@@ -44,12 +44,17 @@ type Config struct {
 // Options tune timing and testing. Zero values select the defaults.
 type Options struct {
 	Tick          time.Duration
-	SnapshotEvery uint64 // slots between log compactions
-	Now           func() time.Time
+	SnapshotEvery uint64                     // slots between log compactions
 	Blocked       func(from, to string) bool // simulates a partition
 	Transport     http.RoundTripper          // nil means real HTTP
-	Seed          uint64                     // makes gossip repeatable; zero means random
-	Disk          disk.FS                    // nil means the real disk
+	// Clock is a monotonic clock, for measuring how long has passed: what it
+	// reads means nothing by itself. Nil means this process's.
+	Clock func() time.Duration
+	// Stalled, if set, is asked before each tick whether to miss it, which
+	// simulates a paused process.
+	Stalled func() bool
+	Seed    uint64  // makes gossip repeatable; zero means random
+	Disk    disk.FS // nil means the real disk
 }
 
 type outcome struct {
@@ -99,15 +104,16 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 	if options.SnapshotEvery == 0 {
 		options.SnapshotEvery = 10_000
 	}
-	if options.Now == nil {
-		options.Now = time.Now
+	if options.Clock == nil {
+		start := time.Now()
+		options.Clock = func() time.Duration { return time.Since(start) } // monotonic
 	}
 	peers := slices.DeleteFunc(slices.Sorted(maps.Keys(config.Nodes)), func(n string) bool { return n == id })
 	node, err := paxos.OpenOn(disk.Or(options.Disk), id, peers, path)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{id: id, config: config, options: options, node: node, table: newTable(),
+	s := &Server{id: id, config: config, options: options, node: node, table: newTable(options.Clock),
 		detector: gossip.New(id, peers, 10*options.Tick),
 		queues:   map[string]chan envelope{}, pending: map[uint64]waiter{},
 		client: &http.Client{Timeout: 2 * time.Second, Transport: options.Transport}}
@@ -129,7 +135,9 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 		for {
 			select {
 			case <-ticker.C:
-				s.tick()
+				if options.Stalled == nil || !options.Stalled() {
+					s.tick()
+				}
 			case <-s.done.Done():
 				return
 			}
@@ -205,7 +213,7 @@ func (s *Server) drain() {
 	}
 	snapshot, entries := s.node.Chosen()
 	if snapshot != nil {
-		restored, err := restoreTable(snapshot.Data)
+		restored, err := restoreTable(snapshot.Data, s.options.Clock)
 		must(err)
 		s.table = restored
 		for slot, w := range s.pending {
@@ -242,7 +250,7 @@ func (s *Server) execute(ctx context.Context, c Command) (Result, error) {
 	c.ID = rand.Text()
 	done := make(chan outcome, 1)
 	s.mu.Lock()
-	c.Now = s.options.Now()
+	c.Lapsed = s.table.lapsed()
 	var buffer bytes.Buffer
 	if err := gob.NewEncoder(&buffer).Encode(c); err != nil {
 		s.mu.Unlock()

@@ -42,7 +42,7 @@ type prepared struct {
 	Primary string // the shard that records the decision
 	Writes  []write
 	Reads   []span
-	Since   time.Time
+	At      uint64 // the log entry that prepared it
 }
 
 // lock identifies a transaction that is in someone's way.
@@ -56,7 +56,7 @@ type command struct {
 	Op     string // prepare, commit, resolve, status or forget
 	Txn    prepared
 	Commit uint64 // zero in resolve means abort
-	Now    time.Time
+	Lapsed bool   // status: the leader has seen Txn, prepared at Txn.At, wait too long
 }
 
 // outcome is what applying a command found.
@@ -73,7 +73,6 @@ type shardState struct {
 	Committed map[uint64]uint64 // at the primary only: start -> commit
 	Aborted   map[uint64]bool   // so that a late prepare is refused
 	Newest    uint64
-	Clock     time.Time
 }
 
 // shard is the state machine of one Raft group, held in memory and rebuilt from
@@ -81,11 +80,14 @@ type shardState struct {
 type shard struct {
 	state   shardState
 	applied uint64
+	now     func() time.Duration
+	since   map[uint64]time.Duration // transaction -> when this node applied its prepare
 }
 
-func newShard() *shard {
+func newShard(now func() time.Duration) *shard {
 	return &shard{state: shardState{Versions: map[string][]version{}, Prepared: map[uint64]prepared{},
-		Committed: map[uint64]uint64{}, Aborted: map[uint64]bool{}}}
+		Committed: map[uint64]uint64{}, Aborted: map[uint64]bool{}},
+		now: now, since: map[uint64]time.Duration{}}
 }
 
 // horizon is the oldest timestamp that can still be read.
@@ -169,6 +171,7 @@ func (s *shard) prepare(p prepared) outcome {
 		return outcome{} // too old to check, or given up on
 	}
 	s.state.Prepared[p.Start] = p
+	s.since[p.Start] = s.now()
 	return outcome{OK: true}
 }
 
@@ -176,6 +179,7 @@ func (s *shard) prepare(p prepared) outcome {
 
 // finish releases a prepared transaction, applying its writes if it committed.
 func (s *shard) finish(txn, commit uint64) {
+	delete(s.since, txn) // every path below ends what was prepared
 	if commit == 0 {
 		s.state.Aborted[txn] = true // even if it was never prepared here
 		delete(s.state.Prepared, txn)
@@ -197,6 +201,16 @@ func (s *shard) finish(txn, commit uint64) {
 		}
 		s.state.Versions[w.Key] = versions
 	}
+}
+
+// expired marks a question about a transaction that this node has seen wait
+// too long, counting from when it applied the prepare.
+func (s *shard) expired(c command) command {
+	c.Lapsed = false
+	if p, ok := s.state.Prepared[c.Txn.Start]; ok && s.now()-s.since[p.Start] >= lockTTL {
+		c.Lapsed, c.Txn.At = true, p.At
+	}
+	return c
 }
 
 // ANCHOR: decide
@@ -221,7 +235,7 @@ func (s *shard) decide(c command) outcome {
 		if commit, ok := s.state.Committed[txn]; ok {
 			return outcome{OK: true, Commit: commit}
 		}
-		if p, ok := s.state.Prepared[txn]; ok && s.state.Clock.Sub(p.Since) < lockTTL {
+		if p, ok := s.state.Prepared[txn]; ok && !(c.Lapsed && c.Txn.At == p.At) {
 			return outcome{OK: true, Pending: true}
 		}
 		s.finish(txn, 0) // its coordinator is too slow or gone
@@ -245,11 +259,8 @@ func (s *shard) Apply(index uint64, data []byte) (any, error) {
 	if err := decode(data, &c); err != nil {
 		return nil, err
 	}
-	if c.Now.After(s.state.Clock) {
-		s.state.Clock = c.Now
-	}
 	if c.Op == "prepare" {
-		c.Txn.Since = s.state.Clock
+		c.Txn.At = index
 		return s.prepare(c.Txn), nil
 	}
 	return s.decide(c), nil
@@ -263,11 +274,15 @@ func (s *shard) Restore(index uint64, snapshot []byte) error {
 	if index <= s.applied {
 		return nil
 	}
-	state := newShard().state
+	state := newShard(s.now).state
 	if err := decode(snapshot, &state); err != nil {
 		return err
 	}
 	s.state, s.applied = state, index
+	s.since = map[uint64]time.Duration{}
+	for txn := range state.Prepared { // how long each has waited is not known
+		s.since[txn] = s.now()
+	}
 	return nil
 }
 

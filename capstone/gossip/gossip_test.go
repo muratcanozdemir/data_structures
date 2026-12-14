@@ -10,9 +10,9 @@ import (
 func TestMergeKeepsTheLatest(t *testing.T) {
 	d := New("a", []string{"b"}, time.Hour)
 	_, own := d.Beat()
-	got := d.Merge(Heartbeats{"a": own["a"] + 100, "b": 5})
+	got := d.Merge(Heartbeats{"a": own["a"] - 100, "b": 5})
 	if got["a"] != own["a"] || got["b"] != 5 {
-		t.Errorf("%v: another node's word about this one must be ignored", got)
+		t.Errorf("%v: an old word about this node won", got)
 	}
 	if got = d.Merge(Heartbeats{"b": 3}); got["b"] != 5 {
 		t.Errorf("an old heartbeat won: %v", got)
@@ -23,6 +23,23 @@ func TestMergeKeepsTheLatest(t *testing.T) {
 	}
 	if _, next := d.Beat(); next["a"] != own["a"]+1 {
 		t.Errorf("heartbeat went from %d to %d", own["a"], next["a"])
+	}
+}
+
+// A node restarted with its clock set back must not count from behind its old
+// self, or those who remember that self see no news of it.
+func TestARestartedNodeOvertakesItsOldSelf(t *testing.T) {
+	old := New("a", []string{"b"}, time.Hour)
+	peer := New("b", []string{"a"}, time.Hour)
+	_, beats := old.Beat()
+	beats["a"] += uint64(time.Hour.Milliseconds()) // the old clock was ahead
+	peer.Merge(beats)
+
+	restarted := New("a", []string{"b"}, time.Hour)
+	_, word := peer.Beat()
+	restarted.Merge(word)
+	if _, next := restarted.Beat(); next["a"] <= beats["a"] {
+		t.Errorf("counting from %d, behind %d", next["a"], beats["a"])
 	}
 }
 

@@ -44,7 +44,15 @@ var Log = Model{Step: func(state string, op Op) (string, bool) {
 
 // Acquire and Release are the lock operations; both answer with a Grant.
 type (
-	Acquire struct{ Owner string }
+	Acquire struct {
+		Owner string
+		Sent  int // when the client asked, for locks that expire
+	}
+	Renew struct {
+		Owner string
+		Token uint64
+		Sent  int
+	}
 	Release struct {
 		Owner string
 		Token uint64
@@ -53,6 +61,7 @@ type (
 		OK     bool
 		Holder string
 		Token  uint64
+		Got    int // when the client heard, for locks that expire
 	}
 )
 
@@ -92,6 +101,71 @@ var Lock = Model{Initial: "- 0 0", Step: func(state string, op Op) (string, bool
 	}
 	return state, false
 }}
+
+// ANCHOR: leases
+
+// Leases is a lock that expires, for a test that knows when each request was
+// sent and answered. However the clocks behave, nothing may take the lock from
+// its holder until soonest has passed since the holder last asked for it.
+// Fencing tokens must still only grow. The state is "holder token highest
+// since".
+func Leases(soonest int) Model {
+	return Model{Initial: "- 0 0 0", Step: func(state string, op Op) (string, bool) {
+		var holder string
+		var token, highest uint64
+		var since int
+		fmt.Sscan(state, &holder, &token, &highest, &since)
+		out, _ := op.Output.(Grant)
+		var owner string
+		var sent int
+		var with uint64
+		switch in := op.Input.(type) {
+		case Acquire:
+			owner, sent = in.Owner, in.Sent
+		case Renew:
+			owner, sent, with = in.Owner, in.Sent, in.Token
+		case Release:
+			owner, with = in.Owner, in.Token
+		}
+		encode := func(holder string, token, highest uint64, since int) string {
+			return fmt.Sprint(holder, " ", token, " ", highest, " ", since)
+		}
+		// The lease may have run out by the time this was answered.
+		over := holder != "-" && (op.Unknown || out.Got-since >= soonest)
+		free := encode("-", 0, highest, 0)
+
+		if _, acquire := op.Input.(Acquire); acquire {
+			switch {
+			case op.Unknown && (holder == "-" || holder == owner || over):
+				return encode(owner, 0, highest, sent), true
+			case op.Unknown:
+				return state, true
+			case out.OK:
+				ok := (holder == "-" || holder == owner || over) && out.Token > highest
+				return encode(owner, out.Token, out.Token, sent), ok
+			}
+			return state, holder != "-" && holder != owner && out.Holder == holder
+		}
+		if holder == owner && token == with && with != 0 && (op.Unknown || out.OK) {
+			if _, renew := op.Input.(Renew); renew {
+				return encode(holder, token, highest, sent), true
+			}
+			return free, true
+		}
+		switch {
+		case op.Unknown:
+			return state, true
+		case out.OK:
+			return state, false
+		case out.Holder == "" && (holder == "-" || over):
+			return free, true
+		}
+		// Refused, naming the holder: not the asker's lease, or not its token.
+		return state, holder != "-" && out.Holder == holder && (holder != owner || token != with)
+	}}
+}
+
+// ANCHOR_END: leases
 
 // ANCHOR: bank
 

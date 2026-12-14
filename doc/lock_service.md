@@ -48,16 +48,31 @@ resource refuses any token older than one it has seen:
 
 ## Expiry in a replicated machine
 
-Replicas must agree on whether a lease had expired, so they never read their own
-clocks. The leader writes the time into each command, and the table only lets
-time move forward:
+Replicas must agree on whether a lease had expired, but their clocks do not
+agree, so no time goes into the log. The leader instead times each lease itself,
+on a monotonic clock, from when it applied the grant:
+
+```go
+{{#include ../capstone/lockd/locks.go:lapsed}}
+```
+
+It puts the leases that have run out into the next command, and every replica
+drops them at the same point in the log:
 
 ```go
 {{#include ../capstone/lockd/locks.go:apply}}
 ```
 
-A leader with a fast clock can still end a lease early. That is the same hazard
-as a paused holder, and fencing covers it.
+A node applies a grant after the holder asked for it, so its count starts late,
+never early. A new leader may be later still, and one that has restarted starts
+every lease again. A lease can therefore outlast its length but not fall short of
+it, unless the leader's clock runs fast, and then by no more than that rate.
+
+The first version had the leader write its wall-clock time into each command, and
+the table kept the latest it had seen. The [lab](correctness_lab.md#clocks)
+showed both ways that goes wrong: with clocks apart, leases ended early, and
+after a clock that ran ahead, the table's time stood still and an abandoned lock
+stayed taken.
 
 ## What a new leader must do
 

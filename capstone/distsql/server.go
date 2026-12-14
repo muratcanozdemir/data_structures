@@ -75,8 +75,13 @@ func Open(id, dir string, config Config, options group.Options) (*Server, error)
 		client:   &http.Client{Timeout: hopTimeout, Transport: options.Transport},
 		sessions: map[uint64]*session{}, leaders: map[string]string{}}
 	s.ring = ring.New(s.shards, 100)
+	clock := options.Clock
+	if clock == nil {
+		start := time.Now()
+		clock = func() time.Duration { return time.Since(start) } // monotonic
+	}
 	for _, name := range append([]string{oracleGroup}, s.shards...) {
-		var machine group.Machine = newShard()
+		var machine group.Machine = newShard(clock)
 		if name == oracleGroup {
 			machine = &oracle{}
 		}
@@ -134,6 +139,9 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 	case "time":
 		data = []byte{1}
 	case "write":
+		if in.Command.Op == "status" { // only the leader says what has expired
+			s.host.Read(name, func(m group.Machine) { in.Command = m.(*shard).expired(in.Command) })
+		}
 		var err error
 		if data, err = encode(in.Command); err != nil {
 			return out, err
@@ -280,7 +288,6 @@ func (s *Server) timestamp(ctx context.Context) (uint64, error) {
 }
 
 func (s *Server) write(ctx context.Context, name string, c command) (outcome, error) {
-	c.Now = time.Now()
 	out, err := s.call(ctx, name, request{Op: "write", Command: c})
 	return out.Outcome, err
 }

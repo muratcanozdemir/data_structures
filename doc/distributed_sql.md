@@ -79,7 +79,9 @@ The textbook weakness of two-phase commit is a coordinator that dies between the
 phases, leaving everyone waiting. Here the decision is not the coordinator's to
 keep. It is an entry in the log of one shard, the **primary**, so anyone who
 finds a lock can ask what happened, and abort a transaction that has been
-undecided for too long:
+undecided for too long. The primary's leader judges how long that is, on its own
+monotonic clock, as the [lock service](lock_service.md#expiry-in-a-replicated-machine)
+does:
 
 ```go
 {{#include ../capstone/distsql/shard.go:decide}}

@@ -13,7 +13,7 @@ func TestChecker(t *testing.T) {
 		return Op{Input: Append{v}, Output: offset, Call: call, Return: ret}
 	}
 	grant := func(owner string, token uint64, call int64) Op {
-		return Op{Input: Acquire{owner}, Output: Grant{true, owner, token}, Call: call, Return: call + 1}
+		return Op{Input: Acquire{Owner: owner}, Output: Grant{OK: true, Holder: owner, Token: token}, Call: call, Return: call + 1}
 	}
 	release := func(owner string, token uint64, call int64) Op {
 		return Op{Input: Release{owner, token}, Output: Grant{OK: true}, Call: call, Return: call + 1}

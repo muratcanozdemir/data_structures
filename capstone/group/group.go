@@ -45,8 +45,14 @@ type Options struct {
 	Blocked func(from, to string) bool
 	// Transport carries messages to peers; nil means real HTTP.
 	Transport http.RoundTripper
-	Seed      uint64  // makes election timeouts repeatable; zero means random
-	Disk      disk.FS // where state is kept; nil means the real disk
+	// Clock is a monotonic clock, for measuring how long has passed: what it
+	// reads means nothing by itself. Nil means this process's.
+	Clock func() time.Duration
+	// Stalled, if set, is asked before each tick whether to miss it, which
+	// simulates a paused process.
+	Stalled func() bool
+	Seed    uint64  // makes election timeouts repeatable; zero means random
+	Disk    disk.FS // where state is kept; nil means the real disk
 	// Resolve gives the address of a node that was not in New's list, or "" if
 	// it is not known. It is called from many goroutines.
 	Resolve func(id string) string
@@ -159,7 +165,9 @@ func (h *Host) Start() {
 			for {
 				select {
 				case <-ticker.C:
-					h.locked(name, r, r.node.Tick)
+					if h.options.Stalled == nil || !h.options.Stalled() {
+						h.locked(name, r, r.node.Tick)
+					}
 				case <-h.done.Done():
 					return
 				}

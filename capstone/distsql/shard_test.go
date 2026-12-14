@@ -1,10 +1,13 @@
 package distsql
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Retries mean a shard may see a prepare again, long after the first copy.
 func TestAnAbortedTransactionStaysAborted(t *testing.T) {
-	s := newShard()
+	s := newShard(func() time.Duration { return 0 })
 	p := prepared{Start: 10, Primary: "a", Writes: []write{{Key: "k", Value: []byte("v")}}}
 	if !s.prepare(p).OK {
 		t.Fatal("prepare refused")

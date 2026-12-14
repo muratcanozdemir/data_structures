@@ -60,6 +60,10 @@ again. Each change of membership starts a new **generation**, and a commit from
 an older one is refused, so a consumer that stalled and woke up cannot move an
 offset that now belongs to someone else.
 
+A session is timed by the group coordinator's leader on its own monotonic clock,
+like a [lock lease](lock_service.md#expiry-in-a-replicated-machine), so servers
+whose clocks disagree cannot drop a member early.
+
 ## Limitations
 
 - Partitions are held in memory and copied whole into snapshots. Retention is a

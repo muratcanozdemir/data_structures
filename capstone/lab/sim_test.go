@@ -120,6 +120,9 @@ type system struct {
 	rots bool
 	// clocks also pauses nodes and makes their clocks run at different rates.
 	clocks bool
+	// settled, if set, looks at the servers once all is mended, for work that
+	// should have been finished.
+	settled func(s *sim) string
 	// check, if set, looks for wrongs that no model covers.
 	check func(s *sim) string
 	// final returns reads that show the end state of everything.
@@ -829,9 +832,16 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 			}
 		}
 		drain(400)
+		var wrong string
+		if sys.settled != nil {
+			wrong = sys.settled(s)
+		}
 		stop()
-		if sys.check != nil {
-			if wrong := sys.check(s); wrong != "" {
+		if sys.check != nil || wrong != "" {
+			if sys.check != nil {
+				wrong = cmp.Or(wrong, sys.check(s))
+			}
+			if wrong != "" {
 				t.Errorf("%s, seed %d: %s\nreplay with: -args -seed=%d -trace", sys.name, seed, wrong, seed)
 			}
 		}

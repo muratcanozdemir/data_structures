@@ -268,7 +268,7 @@ func TestSameSeedSameRun(t *testing.T) {
 	t.Parallel()
 	for _, sys := range []system{kvSystem, membershipSystem, lockSystem, brokerSystem, sqlSystem,
 		bftSystem, withLiar(bftSystem), withYesMan(kvSystem), objectSystem(),
-		withBadClocks(kvSystem), leaseSystem, groupSystem, withBadClocks(sqlSystem)} {
+		withBadClocks(kvSystem), leaseSystem, groupSystem, withBadClocks(sqlSystem), splitSystem} {
 		t.Run(sys.name, func(t *testing.T) {
 			t.Parallel()
 			seed := cmp.Or(*onlySeed, 7)

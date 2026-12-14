@@ -38,7 +38,7 @@ func (c *cluster) start(id string, l net.Listener) {
 
 func newCluster(t *testing.T) *cluster {
 	c := &cluster{t: t, dir: t.TempDir(), servers: map[string]*Server{}, stop: map[string]func(){},
-		config: Config{Nodes: map[string]string{}, Shards: map[string][]string{}}}
+		config: Config{Nodes: map[string]string{}, Shards: map[string][]string{}, Spare: []string{"d"}}}
 	listeners := map[string]net.Listener{}
 	for _, id := range []string{"n1", "n2", "n3"} {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -47,7 +47,7 @@ func newCluster(t *testing.T) *cluster {
 		}
 		listeners[id], c.config.Nodes[id] = l, l.Addr().String()
 	}
-	for _, shard := range []string{"a", "b", "c"} {
+	for _, shard := range []string{"a", "b", "c", "d"} {
 		c.config.Shards[shard] = []string{"n1", "n2", "n3"}
 	}
 	for id, l := range listeners {
@@ -110,7 +110,7 @@ func TestSQLAcrossShardsAndNodeLoss(t *testing.T) {
 	c.sql("n3", "CREATE INDEX ON accounts (owner)")
 	used := map[string]bool{}
 	for i := range 8 {
-		used[c.servers["n1"].ring.Shard("r/accounts/"+fmt.Sprint(i))] = true
+		used[c.servers["n1"].placement().owner("r/accounts/"+fmt.Sprint(i))] = true
 	}
 	if len(used) < 2 {
 		t.Fatal("rows are not spread over shards")

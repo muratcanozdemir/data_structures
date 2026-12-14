@@ -32,12 +32,21 @@ type session struct {
 //	POST /tx/{id}            a statement in that transaction
 //	POST /tx/{id}/commit
 //	POST /tx/{id}/rollback
+//	GET  /shards, /shards/{shard}
+//	POST /shards/{shard}/split/{to}          hand half its keys to another
+//	POST /shards/{shard}/move/{to}           hand over all of them
+//	POST /shards/{shard}/{change}/{node}     add, promote or remove a replica
 //
 // A transaction lives on the node that began it: send the rest there.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
 	mux.HandleFunc("POST /shard/{group}", s.serveShard)
+	mux.HandleFunc("GET /shards", s.showShards)
+	mux.HandleFunc("GET /shards/{shard}", s.showShard)
+	mux.HandleFunc("POST /shards/{shard}/split/{to}", s.startMove(true))
+	mux.HandleFunc("POST /shards/{shard}/move/{to}", s.startMove(false))
+	mux.HandleFunc("POST /shards/{shard}/{change}/{node}", s.changeReplicas)
 	mux.HandleFunc("POST /sql", s.serveSQL)
 	mux.HandleFunc("POST /tx", s.serveBegin)
 	mux.HandleFunc("POST /tx/{id}", s.inSession(func(w http.ResponseWriter, r *http.Request, open *session) {

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"slices"
 )
 
@@ -66,3 +67,28 @@ func hash(s string) uint64 {
 	sum := sha256.Sum256([]byte(s))
 	return binary.BigEndian.Uint64(sum[:])
 }
+
+// Arc is a stretch of the hash space, both ends included.
+type Arc struct{ Lo, Hi uint64 }
+
+// Arcs returns the stretches of the hash space that each shard owns, in order.
+func (r Ring) Arcs() map[string][]Arc {
+	out := map[string][]Arc{}
+	if len(r.points) == 0 {
+		return out
+	}
+	lo := uint64(0)
+	for _, p := range r.points {
+		if p.hash >= lo { // two points may share a hash: the first has it
+			out[p.shard] = append(out[p.shard], Arc{lo, p.hash})
+			lo = p.hash + 1
+		}
+	}
+	if last := r.points[len(r.points)-1].hash; last != math.MaxUint64 {
+		out[r.points[0].shard] = append(out[r.points[0].shard], Arc{last + 1, math.MaxUint64})
+	}
+	return out
+}
+
+// Hash is where on the circle key falls.
+func Hash(key string) uint64 { return hash(key) }

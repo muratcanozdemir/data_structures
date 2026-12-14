@@ -9,7 +9,7 @@ that touches more than one is still all or nothing.
 ```text
  client ──► any node: parse, plan, coordinate the transaction
                 │
-                ├──► oracle group   hands out timestamps
+                ├──► oracle group   hands out timestamps, keeps the shard map
                 ├──► shard a ─┐
                 ├──► shard b  ├─ each a Raft group holding versions and locks
                 └──► shard c ─┘
@@ -19,7 +19,7 @@ that touches more than one is still all or nothing.
 |---|---|---|
 | `sqldb` | the same lexer, parser and executor, over a different store | [SQL database](sql_database.md) |
 | `group` | runs many Raft groups on each node | [Raft](raft.md) |
-| `ring` | decides which shard holds a key | [Consistent hashing](consistent_hashing.md) |
+| `ring` | decides which shard holds a key at first | [Consistent hashing](consistent_hashing.md) |
 
 The executor needs only to get, scan, set and delete keys, so it is written
 against an interface with those operations. One node's transaction implements
@@ -54,6 +54,58 @@ curl -X POST localhost:8401/tx/7/commit
 
 `409` means another transaction got there first and nothing was written. `504`
 means the reply to the commit was lost, so it may or may not have happened.
+
+## Splitting and moving shards
+
+At first each shard serves the stretches of the hash space that a consistent
+hashing ring gives it. A shard listed under `spare` starts with none. While the
+database is in use, a shard can hand half of its keys, or all of them, to
+another:
+
+```sh
+curl -X POST localhost:8401/shards/a/split/d   # half of a's keys go to d
+curl -X POST localhost:8401/shards/d/move/b    # everything d has goes to b
+curl localhost:8401/shards                     # who serves what
+```
+
+The request answers `202` at once. The oracle group records the move, and its
+leader carries it out: the source stops taking on transactions that touch what is
+leaving, the ones already prepared are settled, the versions are copied, the
+source lets go, the destination starts serving, and only then does the map
+change.
+
+```go
+{{#include ../capstone/distsql/move.go:carry}}
+```
+
+The leader may die at any step, and the next one starts again from the top. So a
+step can be asked for twice, or a copy of one can arrive long after the move is
+over. Each shard remembers the number of the last move that changed it, and
+ignores steps of that one or earlier:
+
+```go
+{{#include ../capstone/distsql/move.go:reshape}}
+```
+
+A node coordinating a transaction may have an old map. A shard it asks for one
+key knows whether that key is still its own. A range of keys is harder, since
+hashing may have put them anywhere, including on a shard the old map does not
+mention. So a scan says which map it goes by, and a shard that has changed since
+refuses it; the coordinator then fetches the new map and reads again. A
+transaction that tried to lock a range by an old map aborts.
+
+```go
+{{#include ../capstone/distsql/move.go:takes}}
+```
+
+A shard's replicas can also be moved to other nodes, one
+[membership change](raft.md) at a time:
+
+```sh
+curl -X POST localhost:8401/shards/a/add/n4      # n4 copies the log
+curl -X POST localhost:8401/shards/a/promote/n4  # and gets a vote
+curl -X POST localhost:8401/shards/a/remove/n1
+```
 
 ## Reading a snapshot
 
@@ -100,7 +152,12 @@ shards.
 
 ## Limitations
 
-- The shards are fixed by the configuration. There is no moving or splitting.
+- The groups are fixed by the configuration: splitting needs a spare one.
+- Nothing decides to split or move; an operator asks. One move runs at a time,
+  and cannot be called off.
+- While keys are moving, writes to them abort, as do serializable transactions
+  that scanned.
+- Every node keeps a log for every group, in case it becomes a member.
 - Hashing scatters neighbouring keys, so every range scan asks every shard.
 - Shards live in memory and are rebuilt from snapshots and logs. Each snapshot
   writes the whole shard, and deleted keys are never reclaimed.

@@ -305,3 +305,10 @@ func TestBloomNeverForgets(t *testing.T) {
 		t.Fatalf("%d false positives", wrong)
 	}
 }
+
+// FuzzPostings checks that no stored list crashes its decoder.
+func FuzzPostings(f *testing.F) {
+	f.Add(encodePostings([]posting{{doc: 3, positions: []int{1, 4}}, {doc: 9, positions: []int{2}}}))
+	f.Add([]byte{200, 200})
+	f.Fuzz(func(t *testing.T, data []byte) { decodePostings(data) })
+}

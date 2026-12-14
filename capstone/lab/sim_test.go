@@ -267,7 +267,9 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func (s *sim) note(format string, args ...any) {
-	s.trace = append(s.trace, fmt.Sprintf("tick %4d  ", s.now)+fmt.Sprintf(format, args...))
+	// An error may name a file, under a directory that differs between runs.
+	line := strings.ReplaceAll(fmt.Sprintf(format, args...), s.dir, "")
+	s.trace = append(s.trace, fmt.Sprintf("tick %4d  ", s.now)+line)
 }
 
 // wake is a caller of a node's Raft host, waiting to be let go.
@@ -845,8 +847,7 @@ func (s *sim) collect() {
 			// Go words a timed-out call one of two ways, depending on which of
 			// two goroutines got there first.
 			said, _, _ := strings.Cut(strings.TrimSpace(w.Body.String()), " (Client.Timeout")
-			// An error may name a file, under a directory that differs between runs.
-			s.note("client %d <- %d %s", c, w.Code, strings.ReplaceAll(said, s.dir, ""))
+			s.note("client %d <- %d %s", c, w.Code, said)
 			s.record(c, output, result)
 		}
 	}

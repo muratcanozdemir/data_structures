@@ -55,8 +55,7 @@ func newCluster(t *testing.T) *cluster {
 
 	dir := t.TempDir()
 	stops := map[string]func(){}
-	var start func(id string)
-	start = func(id string) {
+	start := func(id string) {
 		listener := listeners[id]
 		if listener == nil {
 			var err error

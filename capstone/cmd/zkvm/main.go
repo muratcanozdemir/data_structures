@@ -33,7 +33,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: zkvm run|prove|verify -program file.asm ...")
+		return errors.New("usage: zkvm run|prove|verify -program file.asm [flags]")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ExitOnError)
 	path := flags.String("program", "", "assembly file")

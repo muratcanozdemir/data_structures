@@ -32,7 +32,12 @@ func encodeKey(v Value) string {
 // after returns the first string greater than every one starting with prefix,
 // which must hold a byte other than 0xff.
 func after(prefix string) string {
-	end := []byte(strings.TrimRight(prefix, "\xff"))
+	// By byte: strings.TrimRight would read the cutset as UTF-8, and drop any
+	// byte that is not valid text.
+	end := []byte(prefix)
+	for end[len(end)-1] == 0xff {
+		end = end[:len(end)-1]
+	}
 	end[len(end)-1]++
 	return string(end)
 }

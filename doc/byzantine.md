@@ -95,6 +95,45 @@ that at least one honest replica stands behind it:
 {{#include ../capstone/bftkv/client.go:client}}
 ```
 
+## Changing the replicas
+
+A liar, once found, has to be replaced. So does a dead machine. The store can
+change its replicas while it serves, and a liar in the set must not be able to
+use that.
+
+**Who may ask.** A leader chooses what goes into a block, so a change cannot
+rest on a leader's word, or the liar would vote the honest replicas out. A
+change names the whole new set and is signed by an administrator. It must name
+at least four replicas, each with its own key: one liar under two names would
+have two votes.
+
+**When it takes effect.** Time is divided into *epochs*, one replica set each.
+The set orders blocks as usual until a block carrying a change commits. That
+block is the last of its epoch. The blocks built on it, which were needed to
+commit it, are dropped, and their commands are proposed again. Every honest
+replica therefore ends the epoch at the same block, however late it learns of
+the commit, and the next set starts from there.
+
+**Old signatures.** Every block, vote and timeout names its epoch. A vote cast
+by the old set cannot count in the new one, even from a replica that is in both.
+
+**Who was not looking.** A replica in an earlier epoch is sent the certificate
+that committed the change. It checks it with the keys it already has, commits
+the block as it would any other, fetching what it lacks, and moves on. One
+change at a time, it can cross any number of them.
+
+```go
+{{#include ../capstone/hotstuff/reconfig.go:handover}}
+```
+
+Because the old set finishes before the new one starts, the two need not share a
+single member.
+
+Clients must follow too: a client that still counts replies from retired
+replicas is trusting machines nobody is looking after. A client asks the
+replicas for the changes, and believes one that *f* + 1 of the set it replaces
+report and the administrator signed.
+
 ## The same attack
 
 The liar in the lab is a real replica whose messages are tampered with. When it
@@ -109,8 +148,12 @@ answers clients at once with an invention.
 On top of that the lab splits the honest replicas, crashes them, and loses
 messages.
 
+In a second run, five servers take turns: the set is changed again and again,
+with a replica replaced, added or removed each time, while all of the above goes
+on. The liar is often in the set, and proposes changes it signed itself.
+
 ```sh
-go test ./lab -run TestHotStuff -v           # with and without a liar
+go test ./lab -run TestHotStuff -v           # with and without a liar, fixed and changing
 go test ./lab -run TestTrustingOneReplica -v # a client that takes one reply
 ```
 
@@ -135,6 +178,22 @@ The lab misses two because they matter only when messages arrive in particular
 orders that random faults, and this liar, do not arrange. Tests that build those
 messages by hand cover them, in `capstone/hotstuff/rules_test.go`.
 
+The same was done for changing replicas, with seven bugs:
+
+| Planted bug | Caught by the lab | Caught by a direct test |
+|---|---|---|
+| Blocks built on the change count too | yes: stops recovering | yes |
+| The administrator's signature is not checked | yes | yes |
+| A replica behind is told nothing | yes: stops recovering | yes |
+| Signatures do not name the epoch | **no** | yes |
+| A set may list one key twice | **no** | yes |
+| A newcomer never asks what it missed | **no** | yes |
+| The new set starts at a view that depends on who committed | **no** | yes |
+
+The lab's administrator only signs sensible sets, and its liar does not collect
+old signatures to use again, so those need the direct tests in
+`capstone/hotstuff/reconfig_test.go`.
+
 ## Run it
 
 From `capstone/`:
@@ -147,6 +206,15 @@ go run ./cmd/bftkv get greeting
 
 `-id b1` runs a single replica, so each can have its own terminal. Stop one and
 try again: the store carries on. Stop two and it waits.
+
+The config also lists a standby, `b5`. To give it `b4`'s place:
+
+```sh
+go run ./cmd/bftkv members
+go run ./cmd/bftkv replace b4 b5    # also: add ID, remove ID
+```
+
+The administrator's key is generated next to the others.
 
 ## What it costs
 
@@ -167,8 +235,15 @@ either of them lies.
   liar might find something it does not.
 - Blocks and data are kept in memory and the log on disk is never compacted. An
   idle cluster still appends empty blocks, a few a second.
-- A restarted replica replays every block from the beginning.
-- Replicas and clients are fixed, and keys are generated into one directory.
+- A restarted or new replica replays every block from the beginning.
+- Clients are fixed, and keys are generated into one directory.
+- The administrator is trusted completely. One key decides who the replicas are.
+- A retired set must stay honest until everyone has moved on. If three of its
+  four keys are later stolen, a replica or client that never saw the change can
+  be shown a different history.
+- Retire old replicas only after the new ones have caught up: it is from them
+  that a newcomer learns what happened.
+- The ledger built on this consensus still has a fixed set.
 - No TLS, so anyone can read the traffic. Signatures stop forgery, not flooding.
 - One command at a time from each client identity.
 

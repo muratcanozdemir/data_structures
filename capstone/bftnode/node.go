@@ -10,6 +10,7 @@ import (
 	"encoding/gob"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,7 +23,8 @@ const maxMessage = 256 << 20
 type Config struct {
 	ID       string
 	Nodes    map[string]string            // replica ID -> host:port
-	Replicas map[string]ed25519.PublicKey // replica ID -> key
+	Replicas map[string]ed25519.PublicKey // replica ID -> key, of the first set
+	Admin    ed25519.PublicKey            // who may change the set; nil means no one
 	Key      ed25519.PrivateKey
 	Dir      string
 	Tick     time.Duration // zero selects 100ms
@@ -33,19 +35,26 @@ type Config struct {
 	Apply func(commands [][]byte)
 }
 
+type peer struct {
+	address string
+	queue   chan hotstuff.Message
+}
+
 // Node is one replica.
 type Node struct {
+	id      string
 	client  *http.Client
-	queues  map[string]chan hotstuff.Message
 	storage *hotstuff.FileStorage
 	apply   func([][]byte)
 	done    context.Context
 	stop    context.CancelFunc
 	workers sync.WaitGroup
 
-	mu     sync.Mutex // also guards the state machine
-	node   *hotstuff.Node
-	closed bool
+	mu      sync.Mutex // also guards the state machine
+	node    *hotstuff.Node
+	peers   map[string]peer
+	changes []hotstuff.Change // committed, oldest first
+	closed  bool
 }
 
 // Open recovers the replica's state from its directory and starts it.
@@ -58,21 +67,17 @@ func Open(config Config) (*Node, error) {
 		return nil, err
 	}
 	node, err := hotstuff.New(hotstuff.Config{ID: config.ID, Replicas: config.Replicas,
-		Key: config.Key, Storage: storage})
+		Admin: config.Admin, Key: config.Key, Storage: storage})
 	if err != nil {
 		storage.Close()
 		return nil, err
 	}
-	n := &Node{storage: storage, node: node, apply: config.Apply,
+	n := &Node{id: config.ID, storage: storage, node: node, apply: config.Apply,
 		client: &http.Client{Timeout: 10 * time.Second, Transport: config.Transport},
-		queues: map[string]chan hotstuff.Message{}}
+		peers:  map[string]peer{}}
 	n.done, n.stop = context.WithCancel(context.Background())
-	for peer, address := range config.Nodes {
-		if peer != config.ID {
-			queue := make(chan hotstuff.Message, 1024)
-			n.queues[peer] = queue
-			n.workers.Go(func() { n.deliver(address, queue) })
-		}
+	for id, address := range config.Nodes {
+		n.dial(id, address)
 	}
 	n.Locked(func() {}) // replay what is already on disk
 	n.workers.Go(func() {
@@ -90,13 +95,23 @@ func Open(config Config) (*Node, error) {
 	return n, nil
 }
 
+// dial starts delivering to a replica at address.
+func (n *Node) dial(id, address string) {
+	if id == n.id || address == "" || n.peers[id].address == address {
+		return
+	}
+	queue := make(chan hotstuff.Message, 1024)
+	n.peers[id] = peer{address, queue}
+	n.workers.Go(func() { n.deliver(address, queue) })
+}
+
 // Close stops the replica.
 func (n *Node) Close() error {
-	n.stop()
-	n.workers.Wait()
 	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.closed = true
+	n.closed = true // nothing starts another worker from here on
+	n.stop()
+	n.mu.Unlock()
+	n.workers.Wait()
 	return n.storage.Close()
 }
 
@@ -112,16 +127,35 @@ func (n *Node) Locked(act func()) {
 		return
 	}
 	act()
-	for _, m := range n.node.Messages() {
+	messages := n.node.Messages() // saves, before anything is applied or sent
+	for _, block := range n.node.Committed() {
+		n.apply(block.Commands)
+		if c := block.Change; c != nil {
+			n.changes = append(n.changes, *c)
+			for id, m := range c.Members {
+				n.dial(id, m.Address)
+			}
+		}
+	}
+	for _, m := range messages {
 		select { // never block: consensus copes with lost messages
-		case n.queues[m.To] <- m:
+		case n.peers[m.To].queue <- m: // nil, so never, if there is no address
 		default:
 		}
 	}
-	for _, block := range n.node.Committed() {
-		n.apply(block.Commands)
-	}
 }
+
+// Reconfigure queues a change to the replica set. Like Submit, it must be
+// called from within Locked.
+func (n *Node) Reconfigure(change hotstuff.Change) error { return n.node.Reconfigure(change) }
+
+// Changes returns the changes committed so far, oldest first. It must be called
+// from within Locked.
+func (n *Node) Changes() []hotstuff.Change { return slices.Clone(n.changes) }
+
+// Member reports whether this replica is in the current set. It must be called
+// from within Locked.
+func (n *Node) Member() bool { return n.node.Member() }
 
 // Submit queues a command to be ordered. It must be called from within Locked.
 func (n *Node) Submit(command []byte) { n.node.Submit(command) }

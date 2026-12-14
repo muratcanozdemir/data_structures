@@ -3,7 +3,7 @@
 // raft it is a state machine with no goroutines, clocks or network of its own:
 // the caller feeds it ticks, messages and commands, sends what Messages returns
 // and applies what Committed returns. It is not safe for concurrent use.
-// Membership is fixed.
+// The replica set can be changed by an administrator; see Change.
 //
 // Commands are opaque, and a lying leader can make them up. The state machine
 // must check that each really came from a client, and skip repeats.
@@ -30,7 +30,8 @@ const (
 // Config describes one replica. Zero tick counts select the defaults.
 type Config struct {
 	ID             string
-	Replicas       map[string]ed25519.PublicKey // every member, this one included
+	Replicas       map[string]ed25519.PublicKey // the first epoch's members
+	Admin          ed25519.PublicKey            // who may change them; nil means no one
 	Key            ed25519.PrivateKey
 	TimeoutTicks   int // how long a view may take, before doubling
 	HeartbeatTicks int // how long an idle leader waits to propose
@@ -40,13 +41,19 @@ type Config struct {
 // Node is one replica.
 type Node struct {
 	config Config
-	ids    []string // sorted
-	faults int      // how many liars are tolerated
+
+	// The current epoch's.
+	epoch    uint64
+	replicas map[string]ed25519.PublicKey
+	ids      []string        // sorted
+	faults   int             // how many liars are tolerated
+	base     Hash            // the block it builds on
+	change   *Change         // to be proposed
+	known    map[string]bool // members of this epoch or an earlier one
 
 	state    State
 	blocks   map[Hash]*Block // each one's parent is here too
-	genesis  Hash
-	tc       *TC // set if view was entered because the one before timed out
+	tc       *TC             // set if view was entered because the one before timed out
 	proposed uint64
 	timedOut uint64 // newest view this replica gave up on
 	failures int    // views in a row that timed out
@@ -70,7 +77,8 @@ type vote struct {
 }
 
 // New creates a replica, resuming from whatever its storage holds. Committed
-// then returns everything committed before, from the beginning.
+// then returns everything committed before, from the beginning. A replica that
+// is not among Replicas waits to be added.
 func New(config Config) (*Node, error) {
 	if config.TimeoutTicks == 0 {
 		config.TimeoutTicks = 10
@@ -78,16 +86,20 @@ func New(config Config) (*Node, error) {
 	if config.HeartbeatTicks == 0 {
 		config.HeartbeatTicks = 3
 	}
-	if !config.Key.Public().(ed25519.PublicKey).Equal(config.Replicas[config.ID]) {
+	if key, ok := config.Replicas[config.ID]; ok && !config.Key.Public().(ed25519.PublicKey).Equal(key) {
 		return nil, fmt.Errorf("the key given is not %q's", config.ID)
 	}
-	n := &Node{config: config, ids: slices.Sorted(maps.Keys(config.Replicas)),
+	n := &Node{config: config, replicas: config.Replicas, known: map[string]bool{config.ID: true},
+		ids:    slices.Sorted(maps.Keys(config.Replicas)),
 		blocks: map[Hash]*Block{}, votes: map[uint64]map[string]vote{},
 		timeouts: map[uint64]map[string][]byte{}, pooled: map[string]bool{}}
 	n.faults = (len(n.ids) - 1) / 3
-	genesis := &Block{}
-	n.genesis = genesis.Hash()
-	n.blocks[n.genesis] = genesis
+	for _, id := range n.ids {
+		n.known[id] = true
+	}
+	first := &Block{}
+	n.base = first.Hash()
+	n.blocks[n.base] = first
 
 	state, blocks, err := config.Storage.Load()
 	if err != nil {
@@ -97,11 +109,11 @@ func New(config Config) (*Node, error) {
 		n.blocks[b.Hash()] = &b
 	}
 	if state.View == 0 { // never run before
-		first := QC{Block: n.genesis}
-		state = State{View: 1, Locked: first, High: first, Committed: n.genesis}
+		first := QC{Block: n.base}
+		state = State{View: 1, Locked: first, High: first, Committed: n.base}
 	}
 	n.state = state
-	for hash := state.Committed; hash != n.genesis; {
+	for hash, genesis := state.Committed, n.base; hash != genesis; {
 		b := n.blocks[hash]
 		if b == nil {
 			return nil, errors.New("storage lacks a committed block")
@@ -110,6 +122,11 @@ func New(config Config) (*Node, error) {
 		hash = b.Justify.Block
 	}
 	slices.Reverse(n.decided)
+	for _, b := range n.decided {
+		if b.Change != nil {
+			n.adopt(&b)
+		}
+	}
 	return n, nil
 }
 
@@ -164,14 +181,23 @@ func (n *Node) Tick() {
 	n.elapsed++
 	// Doubling lets the timeout outgrow any delay in the network.
 	late := n.elapsed - n.config.TimeoutTicks<<min(n.failures, 4)
-	if late >= 0 && late%n.config.TimeoutTicks == 0 {
+	if n.Member() && late >= 0 && late%n.config.TimeoutTicks == 0 {
 		n.giveUp(n.state.View)
+	}
+	// Outside the set nothing comes unasked, and a set made only of newcomers
+	// would never hear that it exists. So ask, now and then, what is new.
+	if !n.Member() && n.elapsed%n.config.TimeoutTicks == 0 {
+		n.broadcast(Message{Type: Behind, Epoch: n.epoch})
 	}
 	n.propose()
 }
 
 // Step processes a message from another replica.
 func (n *Node) Step(m Message) {
+	if m.Epoch != n.epoch && m.Type != Fetch { // blocks are served to anyone
+		n.otherEpoch(m)
+		return
+	}
 	switch m.Type {
 	case Proposal:
 		n.onProposal(m)
@@ -183,6 +209,10 @@ func (n *Node) Step(m Message) {
 		n.onFetch(m)
 	case Chain:
 		n.onChain(m)
+	case Handover:
+		if qc := m.HighQC; qc != nil && n.validQC(*qc) {
+			n.learn(m, *qc)
+		}
 	}
 	n.propose()
 }
@@ -200,8 +230,9 @@ func (n *Node) propose() {
 	}
 	// Commands already in blocks that are still undecided are left out. Those
 	// blocks also need successors before they can commit.
-	inFlight := map[string]bool{}
+	inFlight, changing := map[string]bool{}, false
 	for b := n.blocks[n.state.High.Block]; b != nil && b.View > n.committedView(); b = n.blocks[b.Justify.Block] {
+		changing = changing || b.Change != nil
 		for _, c := range b.Commands {
 			inFlight[string(c)] = true
 		}
@@ -212,12 +243,17 @@ func (n *Node) propose() {
 			commands = append(commands, []byte(c))
 		}
 	}
-	if len(commands) == 0 && len(inFlight) == 0 && n.elapsed < n.config.HeartbeatTicks {
+	var change *Change
+	if !changing {
+		change = n.change
+	}
+	if len(commands) == 0 && len(inFlight) == 0 && change == nil && !changing &&
+		n.elapsed < n.config.HeartbeatTicks {
 		return // nothing to hurry for
 	}
-	block := &Block{View: view, Justify: n.state.High, Commands: commands}
+	block := &Block{Epoch: n.epoch, View: view, Justify: n.state.High, Commands: commands, Change: change}
 	hash := block.Hash()
-	m := Message{Type: Proposal, Block: block, Signature: n.sign("propose", view, hash)}
+	m := Message{Type: Proposal, Epoch: n.epoch, Block: block, Signature: n.sign("propose", view, hash)}
 	if n.state.High.View+1 != view {
 		m.TC = n.tc
 	}
@@ -231,7 +267,8 @@ func (n *Node) propose() {
 
 func (n *Node) onProposal(m Message) {
 	block := m.Block
-	if block == nil || m.From != n.Leader(block.View) {
+	if block == nil || block.Epoch != n.epoch || m.From != n.Leader(block.View) ||
+		block.Change != nil && (block.Change.Epoch != n.epoch || block.Change.Verify(n.config.Admin) != nil) {
 		return
 	}
 	hash := block.Hash()
@@ -253,18 +290,21 @@ func (n *Node) onProposal(m Message) {
 	}
 	n.add(hash, block)
 	n.certified(block.Justify)
+	if block.Epoch != n.epoch {
+		return // that certificate ended the epoch
+	}
 	if skipped {
 		n.enter(block.View, m.TC)
 	}
 	// One vote per view, and never against the lock, unless a newer certificate
 	// shows that a quorum has moved on from it.
-	if block.View != n.state.View || block.View <= n.state.Voted ||
+	if !n.Member() || block.View != n.state.View || block.View <= n.state.Voted ||
 		!(n.extends(hash, n.state.Locked.Block) || block.Justify.View > n.state.Locked.View) {
 		return
 	}
 	n.state.Voted, n.dirty = block.View, true
-	reply := Message{Type: Vote, From: n.config.ID, To: n.Leader(block.View + 1), View: block.View,
-		Hash: hash, Signature: n.sign("vote", block.View, hash)}
+	reply := Message{Type: Vote, Epoch: n.epoch, From: n.config.ID, To: n.Leader(block.View + 1),
+		View: block.View, Hash: hash, Signature: n.sign("vote", block.View, hash)}
 	if reply.To == n.config.ID {
 		n.onVote(reply)
 	} else {
@@ -310,17 +350,21 @@ func (n *Node) certified(qc QC) {
 		n.state.High, n.dirty = qc, true
 	}
 	block := n.blocks[qc.Block]
-	if qc.Block != n.genesis {
+	if qc.Block != n.base {
 		// A quorum has seen the parent's certificate: lock on the parent.
 		if block.Justify.View > n.state.Locked.View {
 			n.state.Locked, n.dirty = block.Justify, true
 		}
 		// Three certified blocks in consecutive views commit the first.
 		parent := n.blocks[block.Justify.Block]
-		if block.Justify.Block != n.genesis && parent.Justify.Block != n.genesis {
+		if block.Justify.Block != n.base && parent.Justify.Block != n.base {
 			grandparent := n.blocks[parent.Justify.Block]
 			if block.View == parent.View+1 && parent.View == grandparent.View+1 {
-				n.commit(parent.Justify.Block)
+				epoch := n.epoch
+				n.commit(parent.Justify.Block, qc)
+				if n.epoch != epoch {
+					return // qc's view belongs to the epoch that just ended
+				}
 			}
 		}
 	}
@@ -329,7 +373,8 @@ func (n *Node) certified(qc QC) {
 
 // ANCHOR_END: commit
 
-func (n *Node) commit(hash Hash) {
+// commit commits a block and those before it, on the strength of proof.
+func (n *Node) commit(hash Hash, proof QC) {
 	last := n.committedView()
 	var chain []Block
 	h := hash
@@ -343,6 +388,12 @@ func (n *Node) commit(hash Hash) {
 		return
 	}
 	slices.Reverse(chain)
+	// The first change ends the epoch: nothing after it counts.
+	end := slices.IndexFunc(chain, func(b Block) bool { return b.Change != nil })
+	if end >= 0 {
+		chain = chain[:end+1]
+		hash = chain[end].Hash()
+	}
 	n.decided = append(n.decided, chain...)
 	n.state.Committed, n.dirty = hash, true
 	for _, b := range chain {
@@ -351,6 +402,9 @@ func (n *Node) commit(hash Hash) {
 		}
 	}
 	n.pool = slices.DeleteFunc(n.pool, func(c string) bool { return !n.pooled[c] })
+	if end >= 0 {
+		n.handover(&chain[end], proof)
+	}
 }
 
 // ANCHOR: timeout
@@ -360,7 +414,7 @@ func (n *Node) commit(hash Hash) {
 func (n *Node) giveUp(view uint64) {
 	n.timedOut = view
 	high := n.state.High // a copy: the message may outlive this certificate
-	m := Message{Type: Timeout, View: view, HighQC: &high, TC: n.tc,
+	m := Message{Type: Timeout, Epoch: n.epoch, View: view, HighQC: &high, TC: n.tc,
 		Signature: n.sign("timeout", view, Hash{})}
 	n.broadcast(m)
 	n.count(view, n.config.ID, m.Signature)
@@ -376,7 +430,7 @@ func (n *Node) count(view uint64, from string, signature []byte) {
 		n.timeouts[view] = map[string][]byte{}
 	}
 	n.timeouts[view][from] = signature
-	if len(n.timeouts[view]) > n.faults && n.timedOut < view {
+	if n.Member() && len(n.timeouts[view]) > n.faults && n.timedOut < view {
 		n.giveUp(view)
 	}
 	if view >= n.state.View && len(n.timeouts[view]) >= n.Quorum() {
@@ -394,13 +448,21 @@ func (n *Node) onTimeout(m Message) {
 		n.enter(afterTimeout(m.TC.View), m.TC)
 	}
 	if qc := m.HighQC; qc != nil && qc.View > n.state.High.View && n.validQC(*qc) {
-		if n.blocks[qc.Block] == nil {
-			n.fetch(m, qc.Block)
-		} else {
-			n.certified(*qc)
-		}
+		n.learn(m, *qc)
+	}
+	if m.Epoch != n.epoch {
+		return
 	}
 	n.count(m.View, m.From, m.Signature)
+}
+
+// learn acts on a certificate that came in m, fetching its block if need be.
+func (n *Node) learn(m Message, qc QC) {
+	if n.blocks[qc.Block] == nil {
+		n.fetch(m, qc.Block)
+	} else {
+		n.certified(qc)
+	}
 }
 
 // enter moves to a later view, on the strength of a certificate: a QC for the
@@ -428,11 +490,12 @@ func (n *Node) fetch(m Message, hash Hash) {
 
 // ask requests a block and those before it that are newer than view.
 func (n *Node) ask(from string, hash Hash, view uint64) {
-	n.outbox = append(n.outbox, Message{Type: Fetch, From: n.config.ID, To: from, View: view, Hash: hash})
+	n.outbox = append(n.outbox, Message{Type: Fetch, Epoch: n.epoch, From: n.config.ID, To: from,
+		View: view, Hash: hash})
 }
 
 func (n *Node) onFetch(m Message) {
-	if _, ok := n.config.Replicas[m.From]; !ok {
+	if !n.known[m.From] {
 		return
 	}
 	var chain []Block
@@ -444,7 +507,7 @@ func (n *Node) onFetch(m Message) {
 	}
 	slices.Reverse(chain)
 	// The oldest first, so that they connect. The asker can come back for more.
-	n.outbox = append(n.outbox, Message{Type: Chain, From: n.config.ID, To: m.From, Hash: m.Hash,
+	n.outbox = append(n.outbox, Message{Type: Chain, Epoch: m.Epoch, From: n.config.ID, To: m.From, Hash: m.Hash,
 		Blocks: chain[:min(len(chain), maxChain)]})
 }
 
@@ -452,14 +515,15 @@ func (n *Node) onFetch(m Message) {
 // certificate, and was asked for by its hash. Only a reply that brings
 // something new leads to anything more, so that asking cannot go on for ever.
 func (n *Node) onChain(m Message) {
-	added, last := false, uint64(0)
+	added, last, epoch := false, uint64(0), n.epoch
 	for _, b := range m.Blocks {
 		hash := b.Hash()
 		if n.blocks[hash] != nil {
 			continue
 		}
 		parent := n.blocks[b.Justify.Block]
-		if parent == nil || parent.View != b.Justify.View || b.View <= parent.View || !n.validQC(b.Justify) {
+		if b.Epoch != n.epoch || parent == nil || parent.View != b.Justify.View ||
+			b.View <= parent.View || !n.validQC(b.Justify) {
 			continue
 		}
 		n.add(hash, &b)
@@ -467,7 +531,7 @@ func (n *Node) onChain(m Message) {
 		added, last = true, b.View
 	}
 	switch {
-	case !added:
+	case !added || n.epoch != epoch:
 	case n.blocks[m.Hash] == nil: // there was too much for one reply
 		n.ask(m.From, m.Hash, last)
 	case n.waiting != nil:
@@ -509,12 +573,12 @@ func (n *Node) broadcast(m Message) {
 }
 
 func (n *Node) sign(kind string, view uint64, block Hash) []byte {
-	return ed25519.Sign(n.config.Key, Statement(kind, view, block))
+	return ed25519.Sign(n.config.Key, Statement(kind, n.epoch, view, block))
 }
 
 func (n *Node) signedBy(id, kind string, view uint64, block Hash, signature []byte) bool {
-	key, ok := n.config.Replicas[id]
-	return ok && ed25519.Verify(key, Statement(kind, view, block), signature)
+	key, ok := n.replicas[id]
+	return ok && ed25519.Verify(key, Statement(kind, n.epoch, view, block), signature)
 }
 
 func (n *Node) quorumSigned(signatures map[string][]byte, kind string, view uint64, block Hash) bool {
@@ -528,8 +592,10 @@ func (n *Node) quorumSigned(signatures map[string][]byte, kind string, view uint
 }
 
 func (n *Node) validQC(qc QC) bool {
-	if qc.View == 0 {
-		return qc.Block == n.genesis
+	// The block an epoch builds on was committed by the set before, and needs
+	// no certificate from this one.
+	if qc.Block == n.base {
+		return qc.View == n.blocks[n.base].View
 	}
 	return n.quorumSigned(qc.Signatures, "vote", qc.View, qc.Block)
 }

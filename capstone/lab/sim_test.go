@@ -176,6 +176,10 @@ type sim struct {
 	paused  map[string]bool     // nodes that are not running
 	held    map[string][]func() // client requests waiting for a paused node
 	trace   []string
+	// the replica sets the administrator of a HotStuff store has asked for,
+	// one an epoch, and the change that asks for the last
+	sets   [][]string
+	change []byte
 	// what distributed SQL's shards did, to check against its specification
 	recorded *distsql.Trace
 }

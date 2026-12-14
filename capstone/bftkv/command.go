@@ -1,7 +1,8 @@
 // Package bftkv is a key-value store replicated with HotStuff, correct while
 // fewer than a third of its replicas lie. Clients sign what they ask, so that
 // no replica can make up a write, and believe only what more replicas say than
-// could all be lying.
+// could all be lying. An administrator, with a key of their own, can change
+// which replicas those are.
 //
 // There is no TLS, and no limit on who may send consensus messages: signatures
 // stop forgery, not flooding. Run it only on a trusted network.
@@ -47,11 +48,12 @@ type Reply struct {
 	Value []byte `json:"value,omitempty"`
 }
 
-// Config is the same for every replica and client. Membership is fixed.
+// Config is the same for every replica and client.
 type Config struct {
-	Nodes    map[string]string            // replica ID -> host:port
-	Replicas map[string]ed25519.PublicKey // replica ID -> key
+	Nodes    map[string]string            // replica ID -> host:port, standbys too
+	Replicas map[string]ed25519.PublicKey // replica ID -> key, of the first set
 	Clients  map[string]ed25519.PublicKey // who may issue commands
+	Admin    ed25519.PublicKey            // who may change the set; nil means no one
 }
 
 // authentic reports whether the client named really issued the command.
@@ -59,7 +61,3 @@ func (c Config) authentic(command Command) bool {
 	key, ok := c.Clients[command.Client]
 	return ok && ed25519.Verify(key, command.signed(), command.Signature)
 }
-
-// Matching is how many replicas must give a client the same reply: one more
-// than could all be lying.
-func (c Config) Matching() int { return (len(c.Nodes)-1)/3 + 1 }

@@ -24,20 +24,26 @@ type TC struct {
 
 // Block is what a leader proposes. Its parent is the block Justify certifies.
 type Block struct {
+	Epoch    uint64
 	View     uint64
 	Justify  QC
 	Commands [][]byte
+	Change   *Change // ends the epoch once the block commits
 }
 
 // Hash covers everything but the signatures in Justify, which are checked on
 // their own and differ with whoever collected them.
 func (b *Block) Hash() Hash {
-	data := binary.BigEndian.AppendUint64(nil, b.View)
+	data := binary.BigEndian.AppendUint64(nil, b.Epoch)
+	data = binary.BigEndian.AppendUint64(data, b.View)
 	data = binary.BigEndian.AppendUint64(data, b.Justify.View)
 	data = append(data, b.Justify.Block[:]...)
 	for _, c := range b.Commands {
 		data = binary.BigEndian.AppendUint64(data, uint64(len(c)))
 		data = append(data, c...)
+	}
+	if b.Change != nil {
+		data = append(append(data, b.Change.signed()...), b.Change.Signature...)
 	}
 	return sha256.Sum256(data)
 }
@@ -51,16 +57,19 @@ const (
 	Timeout                         // sent to everyone
 	Fetch                           // asks for a block and its ancestors
 	Chain                           // answers Fetch
+	Behind                          // says the sender is in an earlier epoch than the receiver
+	Handover                        // gives the certificate that ended an epoch
 )
 
 // Message is everything one replica says to another.
 type Message struct {
 	Type     MessageType
 	From, To string
+	Epoch    uint64 // the sender's; in Chain and Handover, the receiver's
 	View     uint64 // of the vote or timeout, or the asker's last commit in Fetch
 	Block    *Block // Proposal
 	Hash     Hash   // the block voted for, asked for or led up to
-	HighQC   *QC    // Timeout: the newest certificate the sender knows
+	HighQC   *QC    // Timeout: the newest certificate the sender knows; Handover
 	TC       *TC    // why the sender is in its view, if the last one timed out
 	Blocks   []Block
 	// Signature is the sender's, on a proposal, vote or timeout.
@@ -68,7 +77,8 @@ type Message struct {
 }
 
 // Statement is what a replica signs: kind is "propose", "vote" or "timeout".
-// The kind keeps one statement from being passed off as another.
-func Statement(kind string, view uint64, block Hash) []byte {
-	return fmt.Appendf(nil, "hotstuff/%s\n%d\n%x\n", kind, view, block)
+// The kind keeps one statement from being passed off as another, and the epoch
+// keeps one replica set's from counting in another.
+func Statement(kind string, epoch, view uint64, block Hash) []byte {
+	return fmt.Appendf(nil, "hotstuff/%s\n%d\n%d\n%x\n", kind, epoch, view, block)
 }

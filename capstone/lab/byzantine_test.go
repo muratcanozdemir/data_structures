@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -111,14 +112,30 @@ func labKey(name string) ed25519.PrivateKey {
 func bftConfig(s *sim) bftkv.Config {
 	config := bftkv.Config{Nodes: s.addresses(),
 		Replicas: map[string]ed25519.PublicKey{}, Clients: map[string]ed25519.PublicKey{}}
-	for _, id := range s.ids {
+	for _, id := range s.replicaSet(0) {
 		config.Replicas[id] = labKey(id).Public().(ed25519.PublicKey)
 	}
+	config.Admin = labKey("admin").Public().(ed25519.PublicKey)
 	for c := range clientCount {
 		name := fmt.Sprint("c", c)
 		config.Clients[name] = labKey(name).Public().(ed25519.PublicKey)
 	}
 	return config
+}
+
+// replicaSet is the set of an epoch: at first the last four servers, so that the
+// liar is one of them.
+func (s *sim) replicaSet(epoch uint64) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.sets) == 0 {
+		s.sets = [][]string{s.ids[len(s.ids)-4:]}
+	}
+	if epoch >= uint64(len(s.sets)) {
+		s.t.Errorf("a change the administrator never signed took effect: epoch %d", epoch)
+		return s.sets[len(s.sets)-1]
+	}
+	return s.sets[epoch]
 }
 
 func openReplica(s *sim, id string, send http.RoundTripper) *bftkv.Server {
@@ -206,7 +223,8 @@ func (c *corrupter) RoundTrip(r *http.Request) (*http.Response, error) {
 	to := strings.TrimSuffix(r.URL.Host, ".lab:1")
 	if m.Type == hotstuff.Proposal {
 		view := m.Block.View
-		honest := c.s.ids[:len(c.s.ids)-1]
+		set := c.s.replicaSet(m.Epoch)
+		honest := slices.DeleteFunc(slices.Clone(set), func(id string) bool { return id == c.s.liar() })
 		other := *m.Block
 		switch {
 		case view%2 == 0:
@@ -214,14 +232,19 @@ func (c *corrupter) RoundTrip(r *http.Request) (*http.Response, error) {
 		case to == honest[view%uint64(len(honest))]:
 			other.Commands = c.inventions(view)
 		}
+		// Where the set can be changed, it tries to change it itself.
+		if view%8 == 4 && len(c.s.ids) > 4 {
+			change := labChange(c.s, m.Epoch, honest[:3], c.id).Sign(labKey(c.id))
+			other.Change = &change
+		}
 		hash := other.Hash()
 		// It backs its own versions too. Each peer is sent to by one
 		// goroutine, and only the one for whoever collects the votes adds
 		// them, so that a run can be replayed.
-		if next := c.s.leaderAfter(view); to == next || (next == c.id && to == honest[0]) {
-			c.vote(view, hash)
+		if next := c.s.leaderAfter(m.Epoch, view); to == next || (next == c.id && to == honest[0]) {
+			c.vote(m.Epoch, view, hash)
 		}
-		m.Block, m.Signature = &other, c.sign("propose", view, hash)
+		m.Block, m.Signature = &other, c.sign("propose", m.Epoch, view, hash)
 	}
 	post(c.s, c.send, to, r.URL.Path, m)
 	return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
@@ -241,19 +264,22 @@ func (c *corrupter) inventions(view uint64) [][]byte {
 	return commands
 }
 
-func (c *corrupter) sign(kind string, view uint64, block hotstuff.Hash) []byte {
-	return ed25519.Sign(labKey(c.id), hotstuff.Statement(kind, view, block))
+func (c *corrupter) sign(kind string, epoch, view uint64, block hotstuff.Hash) []byte {
+	return ed25519.Sign(labKey(c.id), hotstuff.Statement(kind, epoch, view, block))
 }
 
 // vote sends the liar's vote for a block to whoever collects them.
-func (c *corrupter) vote(view uint64, block hotstuff.Hash) {
-	next := c.s.leaderAfter(view)
-	post(c.s, c.send, next, "/hotstuff", hotstuff.Message{Type: hotstuff.Vote, From: c.id,
-		To: next, View: view, Hash: block, Signature: c.sign("vote", view, block)})
+func (c *corrupter) vote(epoch, view uint64, block hotstuff.Hash) {
+	next := c.s.leaderAfter(epoch, view)
+	post(c.s, c.send, next, "/hotstuff", hotstuff.Message{Type: hotstuff.Vote, Epoch: epoch, From: c.id,
+		To: next, View: view, Hash: block, Signature: c.sign("vote", epoch, view, block)})
 }
 
 // leaderAfter is who collects the votes cast in a view.
-func (s *sim) leaderAfter(view uint64) string { return s.ids[(view+1)/4%uint64(len(s.ids))] }
+func (s *sim) leaderAfter(epoch, view uint64) string {
+	set := s.replicaSet(epoch)
+	return set[(view+1)/4%uint64(len(set))]
+}
 
 // byzantine is a replica that takes part, and also lies: it corrupts what it
 // proposes, votes for every block it sees, and tells clients whatever it likes.
@@ -285,7 +311,7 @@ func byzantine(s *sim, id string) node {
 			}
 			var m hotstuff.Message
 			if gob.NewDecoder(bytes.NewReader(body)).Decode(&m) == nil && m.Type == hotstuff.Proposal {
-				lies.vote(m.Block.View, m.Block.Hash())
+				lies.vote(m.Epoch, m.Block.View, m.Block.Hash())
 			}
 			handler.ServeHTTP(w, again)
 		})}

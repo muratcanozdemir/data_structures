@@ -45,7 +45,8 @@ type upstream struct{ s *sim }
 
 // RoundTrip answers with the tick at which it was asked.
 func (u upstream) RoundTrip(r *http.Request) (*http.Response, error) {
-	body := strconv.Itoa(u.s.now)
+	// Not u.s.now, which the simulator may be changing as a timer brings us here.
+	body := strconv.Itoa(int(time.Since(u.s.began) / tick))
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, ContentLength: int64(len(body)),
 		Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }

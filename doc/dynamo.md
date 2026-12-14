@@ -89,6 +89,15 @@ write that made it, separate from what its writer had seen:
 {{#include ../capstone/dynamo/record.go:version}}
 ```
 
+A write returns a context too, standing for what its writer had seen and the
+write itself. A vector clock cannot say "the second write of this node but not
+the first": covering a dot covers every earlier one under the same name. So while
+a node holds a value of its own that the writer has not seen, the write goes
+under a second name, `d1#1`, and there are only ever as many names as there have
+been such values at once. Before this, the writer's next write silently removed
+the other value. The [correctness lab](correctness_lab.md#systems-that-promise-less)
+found it.
+
 ## Limitations
 
 - A successful write is **not** guaranteed to be visible to the next read.
@@ -99,6 +108,9 @@ write that made it, separate from what its writer had seen:
 - A sum of hashes is not safe against a client who chooses keys or values to
   make two different sets look equal.
 - Fixed membership, no authentication or TLS: **trusted networks only.**
+
+The [correctness lab](correctness_lab.md#systems-that-promise-less) checks what
+survives partitions, power cuts and a damaged disk.
 
 The source is in
 [`capstone/dynamo`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/dynamo).

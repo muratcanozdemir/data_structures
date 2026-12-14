@@ -247,8 +247,8 @@ the while it swaps the nodes that keep the metadata, and leaves the dead ones fo
 the leader to replace. It checks
 that what clients saw is linearizable, that four objects written once survive all
 of it, and, at the end, that two more disks can be emptied and everything still
-read. In forty seeds, disks were damaged 109 times, 39 of those by a node dying,
-333 shards were moved, and the leader replaced 13 dead metadata nodes.
+read. In forty seeds, disks were damaged 88 times, 29 of those by a node dying,
+392 shards were moved, and the leader replaced 12 dead metadata nodes.
 
 Twenty-four bugs were planted, one at a time, and the lab run on forty seeds
 with each. Eleven are in storing and repair:

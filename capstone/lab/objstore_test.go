@@ -64,11 +64,14 @@ type scrub struct {
 	node    string
 	started int
 	done    chan scrubbed
+	// What collect took from done, for the round that is waiting on it too.
+	got *scrubbed
 }
 
 type scrubbed struct {
-	got objstore.Scrubbed
-	err error
+	got  objstore.Scrubbed
+	err  error
+	over bool
 }
 
 func (o *objects) start(s *sim, id string) node {
@@ -108,10 +111,10 @@ func (o *objects) scrub(s *sim, id string) scrub {
 	server, done := o.servers[id], make(chan scrubbed, 1)
 	go func() {
 		got, err := server.Scrub(context.Background())
-		done <- scrubbed{got, err}
+		done <- scrubbed{got: got, err: err}
 	}()
 	s.nudge()
-	return scrub{id, s.now, done}
+	return scrub{id, s.now, done, new(scrubbed)}
 }
 
 // collect takes in the scrubs that have finished.
@@ -120,6 +123,8 @@ func (o *objects) collect(s *sim) {
 	for _, c := range o.scrubs {
 		select {
 		case r := <-c.done:
+			r.over = true
+			*c.got = r
 			o.repaired += r.got.Repaired
 			o.moved += r.got.Moved
 			s.note("scrub of %s: %+v %v", c.node, r.got, r.err)
@@ -286,22 +291,20 @@ func (o *objects) watch(s *sim) {
 	}
 	if o.round != nil {
 		for _, c := range o.round {
-			select {
-			case r := <-c.done:
-				c.done <- r // for collect
-			default:
+			if !c.got.over {
 				return // still running
 			}
 		}
 		for _, c := range o.round {
-			r := <-c.done
-			c.done <- r
+			r := *c.got
 			o.clean = o.clean && r.err == nil && r.got.Repaired == 0 && r.got.Moved == 0
 		}
 		if o.round = nil; o.clean {
 			o.damaged = ""
+			return
 		}
-		return
+		// Go straight on to the next round, so that the next damage is not
+		// kept waiting.
 	}
 	// The round must begin after anything under way at the time of the damage
 	// is over: no request lasts 300 ticks. A death is noticed only later.

@@ -164,3 +164,21 @@ func TestCache(t *testing.T) {
 		t.Fatal("personal request answered from cache")
 	}
 }
+
+// Sketches are large, so only a gateway's latest runs keep theirs.
+func TestOldRunsAreDropped(t *testing.T) {
+	all := newState()
+	for i := range 10 {
+		for _, id := range []string{"a", "b"} {
+			one := newState()
+			one.record(fmt.Sprintf("%s@%016x", id, i), "client", true)
+			all.merge(one)
+		}
+	}
+	if len(all.Sketches) != 2*keptRuns || all.Sketches["a@0000000000000009"] == nil {
+		t.Errorf("%d sketches kept", len(all.Sketches))
+	}
+	if all.Allowed.Value() != 20 {
+		t.Errorf("counted %d requests, want 20", all.Allowed.Value())
+	}
+}

@@ -4,21 +4,25 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/muratcanozdemir/data_structures/capstone/crdt"
 	"github.com/muratcanozdemir/data_structures/capstone/sketch"
 )
 
-const maxCandidates = 100 // clients tracked as possible heavy hitters
+const (
+	maxCandidates = 100 // clients tracked as possible heavy hitters
+	keptRuns      = 4   // sketches of one gateway's runs, which are large
+)
 
 // ANCHOR: state
 // State is what gateways share. Every part merges without conflict: counters
-// and HyperLogLog by maximum, and each gateway's own count-min sketch by taking
-// the newer copy.
+// and HyperLogLog by maximum, and each count-min sketch by taking the newer
+// copy. Counters and sketches are kept by the run of the gateway that counted.
 type State struct {
 	Allowed, Limited crdt.GCounter
 	Clients          sketch.HyperLogLog
-	Sketches         map[string]*sketch.CountMin // by the gateway that counted
+	Sketches         map[string]*sketch.CountMin
 	Candidates       map[string]bool
 }
 
@@ -55,8 +59,21 @@ func (s *State) merge(other State) {
 			s.Sketches[node] = theirs
 		}
 	}
+	s.dropOldRuns()
 	maps.Copy(s.Candidates, other.Candidates)
 	s.trim(2 * maxCandidates)
+}
+
+// dropOldRuns keeps the sketches of each gateway's latest runs. The names of a
+// gateway's runs sort by when they began.
+func (s *State) dropOldRuns() {
+	newer := map[string]int{}
+	for _, run := range slices.Backward(slices.Sorted(maps.Keys(s.Sketches))) {
+		gateway := run[:max(0, strings.LastIndexByte(run, '@'))]
+		if newer[gateway]++; newer[gateway] > keptRuns {
+			delete(s.Sketches, run)
+		}
+	}
 }
 
 func (s *State) clone() State {

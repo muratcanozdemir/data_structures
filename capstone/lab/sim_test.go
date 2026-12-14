@@ -115,6 +115,8 @@ type system struct {
 	// Left to the callers' own timers, calls begun at one instant would give up
 	// at one instant and race.
 	timesOut bool
+	// punctual keeps any message from being overtaken.
+	punctual bool
 	// matching, if set, makes clients send each request to every node and
 	// believe a reply only once this many have given it.
 	matching int
@@ -316,7 +318,7 @@ func (s *sim) settle() {
 			continue
 		}
 		m.due = s.now + 1
-		if !local && s.rng.IntN(20) == 0 {
+		if !local && !s.system.punctual && s.rng.IntN(20) == 0 {
 			m.due += s.rng.IntN(20) // a straggler, overtaken by later ones
 		}
 		s.network = append(s.network, m)

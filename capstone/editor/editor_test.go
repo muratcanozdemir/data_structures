@@ -99,7 +99,7 @@ func cluster(t *testing.T) (nodes []*Node, urls []string) {
 				others[peer] = url
 			}
 		}
-		node := NewNode(name, open(t, t.TempDir()), others)
+		node := NewNode(name, open(t, t.TempDir()), others, Options{})
 		servers[i].Config.Handler = node.Handler()
 		servers[i].Start()
 		nodes = append(nodes, node)

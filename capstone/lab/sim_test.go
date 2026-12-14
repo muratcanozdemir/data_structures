@@ -49,6 +49,7 @@ type node struct {
 
 type message struct {
 	from, to, path string
+	header         http.Header
 	body           []byte
 	due            int
 	reply          chan answer // set for a call that waits for its answer
@@ -214,7 +215,7 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, body: body}
+	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, header: r.Header, body: body}
 	if strings.HasPrefix(m.path, "/shard/") || (t.s.system.calls != nil && t.s.system.calls(m.path)) {
 		m.reply, m.sent = make(chan answer, 1), t.s.now
 	}
@@ -367,6 +368,7 @@ func (s *sim) deliver() {
 
 func (s *sim) handle(m message) {
 	r := httptest.NewRequest(http.MethodPost, "http://"+s.address(m.to)+m.path, bytes.NewReader(m.body))
+	maps.Copy(r.Header, m.header)
 	handler, w := s.nodes[m.to].handler, httptest.NewRecorder()
 	if m.reply == nil {
 		handler.ServeHTTP(w, r)

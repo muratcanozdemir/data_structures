@@ -51,7 +51,7 @@ func run(config, id, data string) error {
 				peers[peer] = "http://" + other
 			}
 		}
-		node := editor.NewNode(name, store, peers)
+		node := editor.NewNode(name, store, peers, editor.Options{})
 		go node.Run(ctx, 300*time.Millisecond)
 		handlers[address] = node.Handler()
 	}

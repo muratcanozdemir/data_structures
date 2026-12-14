@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sync"
 	"unicode/utf8"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
 )
@@ -77,7 +77,7 @@ func (d *document) add(op Op) {
 // Store holds the documents of one server. It is safe for concurrent use.
 type Store struct {
 	mu   sync.Mutex
-	disk *record.Log
+	log  *record.Log
 	docs map[string]*document
 }
 
@@ -87,25 +87,28 @@ type entry struct {
 }
 
 // Open loads the documents stored in dir.
-func Open(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+func Open(dir string) (*Store, error) { return OpenOn(disk.OS, dir) }
+
+// OpenOn is Open on the given disk.
+func OpenOn(on disk.FS, dir string) (*Store, error) {
+	if err := on.MkdirAll(dir); err != nil {
 		return nil, err
 	}
-	disk, records, err := record.Open(filepath.Join(dir, "ops.log"))
+	log, records, err := record.OpenOn(on, filepath.Join(dir, "ops.log"))
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{disk: disk, docs: map[string]*document{}}
+	s := &Store{log: log, docs: map[string]*document{}}
 	for _, data := range records {
 		var e entry
 		if err := json.Unmarshal(data, &e); err != nil {
-			disk.Close()
+			log.Close()
 			return nil, fmt.Errorf("reading %s: %w", dir, err)
 		}
 		d := s.document(e.Doc)
 		for _, op := range e.Ops {
 			if !d.admits(op) {
-				disk.Close()
+				log.Close()
 				return nil, errors.New("stored operations are out of order in " + dir)
 			}
 			d.add(op)
@@ -115,7 +118,7 @@ func Open(dir string) (*Store, error) {
 }
 
 // Close closes the log.
-func (s *Store) Close() error { return s.disk.Close() }
+func (s *Store) Close() error { return s.log.Close() }
 
 func (s *Store) document(name string) *document {
 	d := s.docs[name]
@@ -155,7 +158,7 @@ func (s *Store) Exchange(name string, in Message) (Message, error) {
 		if err != nil {
 			return Message{}, err
 		}
-		if err := s.disk.Append(data); err != nil {
+		if err := s.log.Append(data); err != nil {
 			return Message{}, err
 		}
 		d, s.docs[name] = next, next

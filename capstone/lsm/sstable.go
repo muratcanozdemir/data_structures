@@ -91,13 +91,35 @@ func openTable(d disk.FS, path, name string) (*table, error) {
 	if crc32.ChecksumIEEE(body) != sum {
 		return nil, corrupt
 	}
-	metaOffset := int(binary.BigEndian.Uint64(body[len(body)-8:]))
-	t := &table{name: name, dataEnd: metaOffset}
-	if err := gob.NewDecoder(bytes.NewReader(body[metaOffset : len(body)-8])).Decode(&t.meta); err != nil {
-		return nil, err
+	// The checksum shows the file is as it was written, not that the writer
+	// wrote something a reader can follow.
+	body, footer := body[:len(body)-8], body[len(body)-8:]
+	offset := binary.BigEndian.Uint64(footer)
+	if offset > uint64(len(body)) {
+		return nil, corrupt
+	}
+	t := &table{name: name, dataEnd: int(offset)}
+	if err := gob.NewDecoder(bytes.NewReader(body[offset:])).Decode(&t.meta); err != nil {
+		return nil, fmt.Errorf("%w: %w", corrupt, err)
+	}
+	if !t.meta.valid(t.dataEnd) {
+		return nil, corrupt
 	}
 	t.file, err = d.Open(path)
 	return t, err
+}
+
+// valid reports whether there is a filter, and the blocks are in order and
+// within the dataEnd bytes of entries.
+func (m tableMeta) valid(dataEnd int) bool {
+	previous := -1
+	for _, block := range m.Index {
+		if block.Offset <= previous || block.Offset >= dataEnd {
+			return false
+		}
+		previous = block.Offset
+	}
+	return len(m.Bloom) > 0
 }
 
 // get returns the entry for key, which may be a tombstone.
@@ -134,6 +156,14 @@ func (t *table) read(from, to int) ([]Op, error) {
 	if err := t.check(data, from); err != nil {
 		return nil, err
 	}
+	entries, err := parseEntries(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: table %s, entries at %d: %w", record.ErrCorrupt, t.name, from, err)
+	}
+	return entries, nil
+}
+
+func parseEntries(data []byte) ([]Op, error) {
 	reader := bytes.NewReader(data)
 	var entries []Op
 	for reader.Len() > 0 {
@@ -183,6 +213,10 @@ func readBytes(reader *bytes.Reader) ([]byte, error) {
 	length, err := binary.ReadUvarint(reader)
 	if err != nil {
 		return nil, err
+	}
+	// Checked first, so that a wrong length cannot ask for any amount of memory.
+	if length > uint64(reader.Len()) {
+		return nil, io.ErrUnexpectedEOF
 	}
 	value := make([]byte, length)
 	_, err = io.ReadFull(reader, value)

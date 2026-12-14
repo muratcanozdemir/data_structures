@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/gob"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"hash/fnv"
 	"os"
@@ -49,6 +50,7 @@ type footer struct {
 // Tree is safe for use by one goroutine at a time.
 type Tree struct {
 	file   *os.File
+	size   int // of the pages, which the file ends after
 	footer footer
 	cache  *lru.Cache[int, *page]
 	// PagesRead counts pages fetched from disk.
@@ -119,8 +121,16 @@ func Open(path string) (*Tree, error) {
 		_, err = file.ReadAt(tail[:], info.Size()-8)
 	}
 	if err == nil {
-		offset := int(binary.BigEndian.Uint64(tail[:]))
-		err = t.read(span{offset, int(info.Size()) - 8 - offset}, &t.footer)
+		t.size = max(0, int(info.Size())-8)
+		offset := binary.BigEndian.Uint64(tail[:])
+		if offset > uint64(t.size) {
+			err = corrupt("footer at %d", offset)
+		} else {
+			err = t.read(span{int(offset), t.size - int(offset)}, &t.footer)
+		}
+	}
+	if err == nil && len(t.footer.Bloom) == 0 {
+		err = corrupt("no filter")
 	}
 	if err != nil {
 		file.Close()
@@ -135,18 +145,27 @@ func (t *Tree) Meta() uint64 { return t.footer.Meta }
 // Close closes the file.
 func (t *Tree) Close() error { return t.file.Close() }
 
+// corrupt says what is wrong with a file. A page's checksum shows it is as it
+// was written, not that the writer wrote something a reader can follow.
+func corrupt(format string, args ...any) error {
+	return fmt.Errorf("%w: bptree: "+format, append([]any{record.ErrCorrupt}, args...)...)
+}
+
 func (t *Tree) read(at span, into any) error {
-	if at.Length < 8 || at.Offset < 0 {
-		return errors.New("bptree: corrupt file")
+	if at.Length < 8 || at.Offset < 0 || at.Length > t.size || at.Offset > t.size-at.Length {
+		return corrupt("page of %d bytes at %d", at.Length, at.Offset)
 	}
 	framed := make([]byte, at.Length)
 	if _, err := t.file.ReadAt(framed, int64(at.Offset)); err != nil {
 		return err
 	}
 	if crc32.ChecksumIEEE(framed[8:]) != binary.BigEndian.Uint32(framed[4:]) {
-		return errors.New("bptree: checksum mismatch")
+		return corrupt("checksum mismatch at %d", at.Offset)
 	}
-	return gob.NewDecoder(bytes.NewReader(framed[8:])).Decode(into)
+	if err := gob.NewDecoder(bytes.NewReader(framed[8:])).Decode(into); err != nil {
+		return corrupt("page at %d: %w", at.Offset, err)
+	}
+	return nil
 }
 
 func (t *Tree) page(at span) (*page, error) {
@@ -157,6 +176,9 @@ func (t *Tree) page(at span) (*page, error) {
 	if err := t.read(at, p); err != nil {
 		return nil, err
 	}
+	if !p.valid(at.Offset) {
+		return nil, corrupt("malformed page at %d", at.Offset)
+	}
 	for i, v := range p.Values {
 		if v == nil { // gob reads an empty value back as nil, which means absent
 			p.Values[i] = []byte{}
@@ -165,6 +187,29 @@ func (t *Tree) page(at span) (*page, error) {
 	t.PagesRead++
 	t.cache.Put(at.Offset, p)
 	return p, nil
+}
+
+// valid reports whether p, found at offset, is a leaf or a node. Write puts
+// children before their parent, so requiring it rules out cycles.
+func (p *page) valid(offset int) bool {
+	if p.Children == nil {
+		return len(p.Values) == len(p.Keys)
+	}
+	for _, child := range p.Children {
+		if child.Offset >= offset {
+			return false
+		}
+	}
+	return p.Values == nil && len(p.Keys) > 0 && len(p.Children) == len(p.Keys)
+}
+
+// leaf returns a page that the footer lists as a leaf.
+func (t *Tree) leaf(at span) (*page, error) {
+	p, err := t.page(at)
+	if err == nil && p.Children != nil {
+		err = corrupt("node listed as a leaf at %d", at.Offset)
+	}
+	return p, err
 }
 
 // child returns the index of the entry whose range holds key.
@@ -196,7 +241,7 @@ func (t *Tree) Scan(from, to string, visit func(Pair)) error {
 	// Find the leaf that could hold from, then walk the leaves to the right.
 	var failed error
 	start := max(0, sort.Search(len(t.footer.Leaves), func(i int) bool {
-		p, err := t.page(t.footer.Leaves[i])
+		p, err := t.leaf(t.footer.Leaves[i])
 		if err != nil {
 			failed = err
 			return true
@@ -207,7 +252,7 @@ func (t *Tree) Scan(from, to string, visit func(Pair)) error {
 		return failed
 	}
 	for _, at := range t.footer.Leaves[start:] {
-		p, err := t.page(at)
+		p, err := t.leaf(at)
 		if err != nil {
 			return err
 		}
@@ -226,7 +271,7 @@ func (t *Tree) Scan(from, to string, visit func(Pair)) error {
 // All calls visit for every pair, in order.
 func (t *Tree) All(visit func(Pair)) error {
 	for _, at := range t.footer.Leaves {
-		p, err := t.page(at)
+		p, err := t.leaf(at)
 		if err != nil {
 			return err
 		}

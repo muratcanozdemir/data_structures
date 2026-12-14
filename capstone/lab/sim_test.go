@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +53,8 @@ type message struct {
 	due            int
 	reply          chan answer // set for a call that waits for its answer
 	response       *answer     // set on the way back
+	gaveUp         bool        // the response is only the caller's timeout
+	sent           int         // when the call was made, in ticks
 }
 
 type answer struct {
@@ -66,6 +69,9 @@ type request struct {
 	model              Model
 	input              any
 	method, path, body string
+	header             http.Header
+	// heard, if set, is given the headers of each reply.
+	heard func(http.Header)
 	// then, if set, makes this a conversation: it returns the next request to
 	// send to the same node, or nil when answer should judge this reply.
 	then func(status int, body string) *request
@@ -103,6 +109,12 @@ type system struct {
 	next  func(s *sim, c int) request
 	// nodes is how many servers to run, if not three.
 	nodes int
+	// calls, if set, names the paths whose callers wait for an answer.
+	calls func(path string) bool
+	// timesOut makes the simulator end a call whose request or answer is lost.
+	// Left to the callers' own timers, calls begun at one instant would give up
+	// at one instant and race.
+	timesOut bool
 	// matching, if set, makes clients send each request to every node and
 	// believe a reply only once this many have given it.
 	matching int
@@ -201,8 +213,8 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, body: body}
-	if strings.HasPrefix(m.path, "/shard/") {
-		m.reply = make(chan answer, 1)
+	if strings.HasPrefix(m.path, "/shard/") || (t.s.system.calls != nil && t.s.system.calls(m.path)) {
+		m.reply, m.sent = make(chan answer, 1), t.s.now
 	}
 	t.s.mu.Lock()
 	alive := t.s.lives[t.from] == t.life // a crashed node says nothing more
@@ -279,12 +291,12 @@ func (s *sim) settle() {
 	for _, c := range s.serving {
 		if s.lives[c.m.to] != c.life { // the connection died with the node
 			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply,
-				response: &answer{err: syscall.ECONNRESET}})
+				response: &answer{err: syscall.ECONNRESET}, sent: c.m.sent})
 			continue
 		}
 		select {
 		case a := <-c.done:
-			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, response: &a})
+			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, response: &a, sent: c.m.sent})
 		default:
 			waiting = append(waiting, c)
 		}
@@ -300,12 +312,22 @@ func (s *sim) settle() {
 	for _, m := range batch {
 		local := m.from == m.to // a node's calls to itself are never lost
 		if !local && s.rng.Float64() < s.loss {
+			s.giveUp(m)
 			continue
 		}
 		m.due = s.now + 1
 		if !local && s.rng.IntN(20) == 0 {
 			m.due += s.rng.IntN(20) // a straggler, overtaken by later ones
 		}
+		s.network = append(s.network, m)
+	}
+}
+
+// giveUp arranges for the caller of a lost message to hear that it timed out,
+// well before its own timer, which is 50 ticks, would have said so.
+func (s *sim) giveUp(m message) {
+	if m.reply != nil && s.system.timesOut {
+		m.due, m.gaveUp, m.response = max(s.now+1, m.sent+45), true, &answer{err: syscall.ETIMEDOUT}
 		s.network = append(s.network, m)
 	}
 }
@@ -319,7 +341,10 @@ func (s *sim) deliver() {
 		case m.due > s.now:
 			later = append(later, m)
 			continue
+		case m.gaveUp:
+			m.reply <- *m.response
 		case s.cut[[2]string{m.from, m.to}]:
+			s.giveUp(m)
 			continue
 		case s.paused[m.from] || s.paused[m.to]: // held until it runs again
 			later = append(later, m)
@@ -570,6 +595,7 @@ func (s *sim) send(c int, to string) {
 	}
 	handler := s.nodes[to].handler
 	r := httptest.NewRequest(p.method, "http://"+s.address(to)+p.path, strings.NewReader(p.body))
+	maps.Copy(r.Header, p.header)
 	serve := func() {
 		go func() {
 			w := httptest.NewRecorder()
@@ -675,6 +701,9 @@ func (s *sim) collect() {
 				}
 				s.clients[c].pending = nil // only redirected, so never carried out
 				break
+			}
+			if p.heard != nil {
+				p.heard(w.Header())
 			}
 			if p.then != nil {
 				if next := p.then(w.Code, w.Body.String()); next != nil {
@@ -843,6 +872,9 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 			}
 			if wrong != "" {
 				t.Errorf("%s, seed %d: %s\nreplay with: -args -seed=%d -trace", sys.name, seed, wrong, seed)
+				if *printTrace {
+					t.Log("\n" + strings.Join(s.trace, "\n"))
+				}
 			}
 		}
 	})

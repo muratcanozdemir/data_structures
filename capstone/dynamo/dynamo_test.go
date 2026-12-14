@@ -224,3 +224,33 @@ func TestMergeIsOrderIndependent(t *testing.T) {
 		}
 	}
 }
+
+// The context a write returns stands for what its writer had seen and the write
+// itself, not for another value that went through the same node.
+func TestWriteContextDoesNotCoverTheUnseen(t *testing.T) {
+	node := start(t).nodes["n1"]
+	put := func(value string, past vclock.Clock) vclock.Clock {
+		next, err := node.Put("k", []byte(value), false, past)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	put("a", nil)      // one client
+	b := put("b", nil) // another, which has not read
+	put("c", b)        // it replaces its own value only
+	d := put("d", nil) // a third
+	put("e", d)
+	record, err := node.Get("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, v := range record.Values() {
+		got = append(got, string(v))
+	}
+	slices.Sort(got)
+	if want := []string{"a", "c", "e"}; !slices.Equal(got, want) {
+		t.Errorf("values %v, want %v", got, want)
+	}
+}

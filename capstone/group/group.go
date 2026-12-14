@@ -3,13 +3,11 @@
 package group
 
 import (
-	"bytes"
 	"context"
 	"encoding/gob"
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
@@ -18,6 +16,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/raft"
 )
 
@@ -368,7 +367,15 @@ func (h *Host) queue(id string) chan<- envelope {
 	if queue == nil && h.done.Err() == nil {
 		queue = make(chan envelope, 1024)
 		h.queues[id] = queue
-		h.workers.Go(func() { h.deliver(id, queue) })
+		h.workers.Go(func() {
+			outbox.Deliver(h.done, h.client, queue, func(e envelope) (string, any) {
+				address := h.address(id) // it may have moved
+				if address == "" {
+					return "", nil
+				}
+				return "http://" + address + "/raft/" + e.group, e.message
+			})
+		})
 	}
 	return queue
 }
@@ -382,33 +389,6 @@ func (h *Host) address(id string) string {
 		return h.options.Resolve(id)
 	}
 	return ""
-}
-
-func (h *Host) deliver(to string, queue <-chan envelope) {
-	for {
-		select {
-		case <-h.done.Done():
-			return
-		case e := <-queue:
-			address := h.address(to) // it may have moved
-			if address == "" {
-				continue
-			}
-			var body bytes.Buffer
-			if err := gob.NewEncoder(&body).Encode(e.message); err != nil {
-				continue
-			}
-			request, err := http.NewRequestWithContext(h.done, http.MethodPost,
-				"http://"+address+"/raft/"+e.group, &body)
-			if err != nil {
-				continue
-			}
-			if response, err := h.client.Do(request); err == nil {
-				io.Copy(io.Discard, response.Body)
-				response.Body.Close()
-			}
-		}
-	}
 }
 
 // ServeRaft handles POST /raft/{group}. It has no authentication.

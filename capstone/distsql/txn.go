@@ -46,7 +46,8 @@ func (s *Server) Begin(ctx context.Context, serializable bool) (*Txn, error) {
 	return &Txn{server: s, ctx: ctx, start: start, writes: map[string]write{}, seen: map[string][]byte{}, serializable: serializable}, nil
 }
 
-// read repeats a request until no undecided transaction is in its way.
+// read repeats a request until no undecided transaction is in its way. It
+// returns with Moved set if the map the request went by is out of date.
 func (t *Txn) read(name string, in request) (response, error) {
 	in.At = t.start
 	for range retries {
@@ -54,20 +55,46 @@ func (t *Txn) read(name string, in request) (response, error) {
 		switch {
 		case err != nil: // whatever happened to a read, nothing was committed
 			return out, fmt.Errorf("%w: %v", errUnreached, err)
+		case out.Moved:
+			return out, nil
 		case out.TooOld:
 			return out, ErrConflict
 		case out.Blocked == nil:
 			return out, nil
 		}
 		if !t.server.settle(t.ctx, name, *out.Blocked) {
-			select {
-			case <-time.After(20 * time.Millisecond):
-			case <-t.ctx.Done():
-				return out, t.ctx.Err()
+			if err := t.wait(); err != nil {
+				return out, err
 			}
 		}
 	}
 	return response{}, ErrConflict
+}
+
+// wait gives whatever is in the way a moment to finish.
+func (t *Txn) wait() error {
+	select {
+	case <-time.After(20 * time.Millisecond):
+		return nil
+	case <-t.ctx.Done():
+		return t.ctx.Err()
+	}
+}
+
+// routed runs a read against the map, and again with a newer one if a shard
+// says that it has moved on. Reading a snapshot twice does no harm.
+func (t *Txn) routed(read func(shardMap) (moved bool, err error)) error {
+	for range retries {
+		moved, err := read(t.server.placement())
+		if err != nil || !moved {
+			return err
+		}
+		t.server.refresh(t.ctx)
+		if err := t.wait(); err != nil { // the move may not be finished
+			return err
+		}
+	}
+	return ErrConflict
 }
 
 func (t *Txn) track(from, to string) {
@@ -103,7 +130,11 @@ func (t *Txn) Get(key string) ([]byte, error) {
 	if value, ok := t.seen[key]; ok {
 		return value, nil
 	}
-	out, err := t.read(t.server.ring.Shard(key), request{Op: "get", Key: key})
+	var out response
+	err := t.routed(func(m shardMap) (moved bool, err error) {
+		out, err = t.read(m.owner(key), request{Op: "get", Key: key})
+		return out.Moved, err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -115,19 +146,27 @@ func (t *Txn) Get(key string) ([]byte, error) {
 	return value, nil
 }
 
-// Scan implements sqldb.Store. Hashing scatters a range, so every shard is asked.
+// Scan implements sqldb.Store. Hashing scatters a range, so every shard that
+// serves any keys is asked.
 func (t *Txn) Scan(from, to string) ([]bptree.Pair, error) {
 	t.track(from, to)
-	found := map[string][]byte{}
-	for _, name := range t.server.shards {
-		out, err := t.read(name, request{Op: "scan", Range: span{from, to}})
-		if err != nil {
-			return nil, err
+	var found map[string][]byte
+	err := t.routed(func(m shardMap) (bool, error) {
+		found = map[string][]byte{}
+		for _, name := range m.serving() {
+			out, err := t.read(name, request{Op: "scan", Range: span{from, to}, Epoch: m.Epoch})
+			if err != nil || out.Moved {
+				return out.Moved, err
+			}
+			for _, p := range out.Pairs {
+				found[p.Key] = append([]byte{}, p.Value...)
+				t.seen[p.Key] = found[p.Key]
+			}
 		}
-		for _, p := range out.Pairs {
-			found[p.Key] = append([]byte{}, p.Value...)
-			t.seen[p.Key] = found[p.Key]
-		}
+		return false, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	for key, w := range t.writes {
 		switch {
@@ -147,21 +186,22 @@ func (t *Txn) Scan(from, to string) ([]bptree.Pair, error) {
 
 // participants groups what must be prepared by shard.
 func (t *Txn) participants() map[string]*prepared {
+	m := t.server.placement()
 	out := map[string]*prepared{}
 	of := func(name string) *prepared {
 		if out[name] == nil {
-			out[name] = &prepared{Start: t.start}
+			out[name] = &prepared{Start: t.start, Epoch: m.Epoch}
 		}
 		return out[name]
 	}
 	for _, key := range slices.Sorted(maps.Keys(t.writes)) {
-		p := of(t.server.ring.Shard(key))
+		p := of(m.owner(key))
 		p.Writes = append(p.Writes, t.writes[key])
 	}
 	for _, r := range t.reads {
-		names := t.server.shards
-		if r.To == r.From+"\x00" { // one key lives on one shard
-			names = []string{t.server.ring.Shard(r.From)}
+		names := m.serving()
+		if r.single() { // one key lives on one shard
+			names = []string{m.owner(r.From)}
 		}
 		for _, name := range names {
 			of(name).Reads = append(of(name).Reads, r)
@@ -198,6 +238,7 @@ func (t *Txn) Commit() error {
 		return ErrConflict
 	}
 
+	moved := false
 	for _, name := range names { // phase one
 		p := *parts[name]
 		p.Primary = primary
@@ -205,7 +246,11 @@ func (t *Txn) Commit() error {
 		if err == nil && result.Conflict != nil && s.settle(t.ctx, name, *result.Conflict) {
 			result, err = s.write(t.ctx, name, command{Op: "prepare", Txn: p})
 		}
+		moved = moved || result.Moved
 		if err != nil || !result.OK {
+			if moved { // so that running it again has a chance
+				s.refresh(t.ctx)
+			}
 			return abort()
 		}
 	}

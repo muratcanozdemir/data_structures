@@ -62,7 +62,7 @@ func statement(sql string) request {
 func balances(body string) (string, []int) {
 	var result struct{ Rows [][]int }
 	json.Unmarshal([]byte(body), &result)
-	out := make([]int, len(result.Rows))
+	out := make([]int, Accounts) // a row that is missing reads as empty
 	for _, row := range result.Rows {
 		if row[0] >= 0 && row[0] < len(out) {
 			out[row[0]] = row[1]

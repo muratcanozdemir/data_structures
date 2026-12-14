@@ -43,6 +43,7 @@ type prepared struct {
 	Writes  []write
 	Reads   []span
 	At      uint64 // the log entry that prepared it
+	Epoch   uint64 // of the map its coordinator went by
 }
 
 // lock identifies a transaction that is in someone's way.
@@ -53,16 +54,21 @@ type lock struct {
 
 // command changes a shard, through its Raft log.
 type command struct {
-	Op     string // prepare, commit, resolve, status or forget
+	Op     string // prepare, commit, resolve, status, forget, freeze, install, release or accept
 	Txn    prepared
 	Commit uint64 // zero in resolve means abort
 	Lapsed bool   // status: the leader has seen Txn, prepared at Txn.At, wait too long
+
+	Move     move                 // of freeze, install, release and accept
+	Versions map[string][]version // install: some of what is moving
+	Newest   uint64               // install: the newest commit where it comes from
 }
 
 // outcome is what applying a command found.
 type outcome struct {
 	OK       bool
 	Conflict *lock  // another transaction holds what was asked for
+	Moved    bool   // prepare: the shard does not, or will not, hold all of this
 	Commit   uint64 // status: when the transaction committed, if it did
 	Pending  bool   // status: not yet decided
 }
@@ -73,21 +79,32 @@ type shardState struct {
 	Committed map[uint64]uint64 // at the primary only: start -> commit
 	Aborted   map[uint64]bool   // so that a late prepare is refused
 	Newest    uint64
+
+	Placed bool   // false only in a snapshot from before shards could move
+	Owned  []arc  // the hashes of the keys this shard serves
+	Epoch  uint64 // of the last move that changed Owned
+	Frozen *move  // what is on its way out
 }
 
 // shard is the state machine of one Raft group, held in memory and rebuilt from
 // its snapshot and log.
 type shard struct {
+	initial []arc // what it owned before anything moved
 	state   shardState
 	applied uint64
 	now     func() time.Duration
 	since   map[uint64]time.Duration // transaction -> when this node applied its prepare
 }
 
-func newShard(now func() time.Duration) *shard {
-	return &shard{state: shardState{Versions: map[string][]version{}, Prepared: map[uint64]prepared{},
-		Committed: map[uint64]uint64{}, Aborted: map[uint64]bool{}},
-		now: now, since: map[uint64]time.Duration{}}
+func emptyState() shardState {
+	return shardState{Versions: map[string][]version{}, Prepared: map[uint64]prepared{},
+		Committed: map[uint64]uint64{}, Aborted: map[uint64]bool{}}
+}
+
+func newShard(now func() time.Duration, owned []arc) *shard {
+	state := emptyState()
+	state.Placed, state.Owned = true, owned
+	return &shard{initial: owned, state: state, now: now, since: map[uint64]time.Duration{}}
 }
 
 // horizon is the oldest timestamp that can still be read.
@@ -120,7 +137,7 @@ func (s *shard) blocking(r span, ts uint64) *lock {
 func (s *shard) scan(r span, ts uint64) []bptree.Pair {
 	var out []bptree.Pair
 	for _, key := range slices.Sorted(maps.Keys(s.state.Versions)) {
-		if r.holds(key) {
+		if r.holds(key) && s.owns(key) {
 			if value, ok := s.at(key, ts); ok {
 				out = append(out, bptree.Pair{Key: key, Value: value})
 			}
@@ -134,6 +151,9 @@ func (s *shard) scan(r span, ts uint64) []bptree.Pair {
 // prepare is the first phase. It checks, and then holds, everything the
 // transaction needs, so that committing it later cannot fail.
 func (s *shard) prepare(p prepared) outcome {
+	if !s.takes(p) {
+		return outcome{Moved: true}
+	}
 	changed := func(key string) bool {
 		versions := s.state.Versions[key]
 		return len(versions) > 0 && versions[len(versions)-1].Commit > p.Start
@@ -259,9 +279,12 @@ func (s *shard) Apply(index uint64, data []byte) (any, error) {
 	if err := decode(data, &c); err != nil {
 		return nil, err
 	}
-	if c.Op == "prepare" {
+	switch c.Op {
+	case "prepare":
 		c.Txn.At = index
 		return s.prepare(c.Txn), nil
+	case "freeze", "install", "release", "accept":
+		return s.reshape(c), nil
 	}
 	return s.decide(c), nil
 }
@@ -274,9 +297,12 @@ func (s *shard) Restore(index uint64, snapshot []byte) error {
 	if index <= s.applied {
 		return nil
 	}
-	state := newShard(s.now).state
+	state := emptyState() // gob leaves out what is empty, so start with that
 	if err := decode(snapshot, &state); err != nil {
 		return err
+	}
+	if !state.Placed {
+		state.Placed, state.Owned = true, s.initial
 	}
 	s.state, s.applied = state, index
 	s.since = map[uint64]time.Duration{}
@@ -284,31 +310,6 @@ func (s *shard) Restore(index uint64, snapshot []byte) error {
 		s.since[txn] = s.now()
 	}
 	return nil
-}
-
-// oracle hands out timestamps, each greater than all before it.
-type oracle struct {
-	last, applied uint64
-}
-
-func (o *oracle) Apply(index uint64, data []byte) (any, error) {
-	o.applied = index
-	if len(data) > 0 {
-		o.last++
-	}
-	return o.last, nil
-}
-
-func (o *oracle) Applied() uint64           { return o.applied }
-func (o *oracle) Close() error              { return nil }
-func (o *oracle) Snapshot() ([]byte, error) { return encode(o.last) }
-
-func (o *oracle) Restore(index uint64, snapshot []byte) error {
-	if index <= o.applied {
-		return nil
-	}
-	o.applied = index
-	return decode(snapshot, &o.last)
 }
 
 func encode(value any) ([]byte, error) {

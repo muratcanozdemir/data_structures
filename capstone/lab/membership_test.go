@@ -33,7 +33,7 @@ var membershipSystem = func() system {
 		if s.rng.IntN(2) == 0 {
 			s.fault()
 		} else {
-			s.changeMembers()
+			s.changeMembers("s")
 		}
 	}
 	return sys
@@ -42,16 +42,18 @@ var membershipSystem = func() system {
 type shardView struct {
 	Voters, Learners []string
 	Leader           string
+	Epoch            uint64 // distributed SQL only
+	Moving           bool   // likewise
 }
 
 // leaderView is the membership according to a node that believes it leads.
-func (s *sim) leaderView() (view shardView, ok bool) {
+func (s *sim) leaderView(shard string) (view shardView, ok bool) {
 	for _, id := range s.ids {
 		if s.nodes[id] == nil {
 			continue
 		}
 		w := httptest.NewRecorder()
-		s.nodes[id].handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/shards/s", nil))
+		s.nodes[id].handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/shards/"+shard, nil))
 		var v shardView
 		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
 			s.t.Fatal(err)
@@ -64,8 +66,8 @@ func (s *sim) leaderView() (view shardView, ok bool) {
 }
 
 // changeMembers asks for the next step of swapping one server for another.
-func (s *sim) changeMembers() {
-	view, ok := s.leaderView()
+func (s *sim) changeMembers(shard string) {
+	view, ok := s.leaderView(shard)
 	if !ok {
 		return
 	}
@@ -99,7 +101,8 @@ func (s *sim) changeMembers() {
 			continue
 		}
 		handler := s.nodes[id].handler
-		r := httptest.NewRequest(http.MethodPost, "http://"+s.address(id)+"/shards/s/"+path, nil)
+		r := httptest.NewRequest(http.MethodPost, "http://"+s.address(id)+"/shards/"+shard+"/"+path, nil)
+		r.Host = r.URL.Host
 		go handler.ServeHTTP(httptest.NewRecorder(), r)
 		s.nudge()
 	}

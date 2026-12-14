@@ -1,6 +1,8 @@
-// Package distsql is a SQL database spread over Raft groups. Keys are placed in
-// shards by consistent hashing, a replicated oracle orders transactions, and
-// two-phase commit makes a transaction that touches several shards atomic.
+// Package distsql is a SQL database spread over Raft groups. Each shard serves
+// the keys whose hashes are in its ranges, and can hand some or all of them to
+// another while the database is in use. A replicated oracle orders transactions
+// and keeps the map of who serves what, and two-phase commit makes a
+// transaction that touches several shards atomic.
 //
 // There is no authentication or TLS: run it only on a trusted network.
 package distsql
@@ -18,11 +20,11 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
-	"github.com/muratcanozdemir/data_structures/capstone/ring"
 )
 
 const (
@@ -38,8 +40,12 @@ var errUnreached = errors.New("could not reach the shard's leader")
 
 // Config is the same for every node.
 type Config struct {
-	Nodes  map[string]string   `json:"nodes"`  // node ID -> host:port
-	Shards map[string][]string `json:"shards"` // shard name -> member node IDs
+	Nodes map[string]string `json:"nodes"` // node ID -> host:port
+	// Shards says which nodes each shard starts on: shard name -> node IDs.
+	// Later changes are recorded in the shard's log, not here.
+	Shards map[string][]string `json:"shards"`
+	// Spare names the shards that start with no keys, to be split or moved into.
+	Spare []string `json:"spare"`
 }
 
 // Server is one node. It holds replicas of the shards that list it, and can
@@ -49,13 +55,17 @@ type Server struct {
 	config  Config
 	options group.Options
 	host    *group.Host
-	ring    ring.Ring
 	shards  []string // sorted
 	client  *http.Client
+	turn    atomic.Uint64 // which member to redirect to next
+
+	stop  context.CancelFunc // ends the mover
+	mover sync.WaitGroup
 
 	mu       sync.Mutex
 	sessions map[uint64]*session
 	leaders  map[string]string // last known, by group
+	placed   shardMap          // the newest this node has heard of
 }
 
 // Open recovers the node's replicas from dir and starts it.
@@ -66,6 +76,10 @@ func Open(id, dir string, config Config, options group.Options) (*Server, error)
 	if _, taken := config.Shards[oracleGroup]; taken {
 		return nil, fmt.Errorf("%q cannot name a shard", oracleGroup)
 	}
+	initial, err := initialMap(config)
+	if err != nil {
+		return nil, err
+	}
 	host, err := group.New(id, config.Nodes, options)
 	if err != nil {
 		return nil, err
@@ -73,33 +87,39 @@ func Open(id, dir string, config Config, options group.Options) (*Server, error)
 	s := &Server{id: id, config: config, options: options, host: host,
 		shards:   slices.Sorted(maps.Keys(config.Shards)),
 		client:   &http.Client{Timeout: hopTimeout, Transport: options.Transport},
-		sessions: map[uint64]*session{}, leaders: map[string]string{}}
-	s.ring = ring.New(s.shards, 100)
+		sessions: map[uint64]*session{}, leaders: map[string]string{}, placed: initial}
 	clock := options.Clock
 	if clock == nil {
 		start := time.Now()
 		clock = func() time.Duration { return time.Since(start) } // monotonic
 	}
 	for _, name := range append([]string{oracleGroup}, s.shards...) {
-		var machine group.Machine = newShard(clock)
+		var machine group.Machine = newShard(clock, initial.Arcs[name])
 		if name == oracleGroup {
-			machine = &oracle{}
+			machine = newOracle(initial)
 		}
-		if members := s.members(name); slices.Contains(members, id) {
-			if err := host.Add(name, members, filepath.Join(dir, name), machine); err != nil {
-				host.Close()
-				return nil, err
-			}
+		// A node has a replica of every group, which stays empty and silent
+		// unless the node is, or becomes, a member.
+		if err := host.Add(name, s.members(name), filepath.Join(dir, name), machine); err != nil {
+			host.Close()
+			return nil, err
 		}
 	}
 	host.Start()
+	ctx, stop := context.WithCancel(context.Background())
+	s.stop = stop
+	s.mover.Go(func() { s.run(ctx) })
 	return s, nil
 }
 
 // Close stops the node.
-func (s *Server) Close() error { return s.host.Close() }
+func (s *Server) Close() error {
+	s.stop()
+	s.mover.Wait()
+	return s.host.Close()
+}
 
-// members lists who replicates a group. Every node takes part in the oracle.
+// members lists who a group started on. Every node takes part in the oracle.
 func (s *Server) members(name string) []string {
 	if name == oracleGroup {
 		return slices.Sorted(maps.Keys(s.config.Nodes))
@@ -109,7 +129,9 @@ func (s *Server) members(name string) []string {
 
 // request is one operation on a group, sent to its leader.
 type request struct {
-	Op      string // time, get, scan or write
+	Op      string // time, map, move, get, scan, export or write
+	Epoch   uint64 // of the map the request goes by
+	Move    move   // to propose, or to export
 	Key     string
 	Range   span
 	At      uint64
@@ -126,6 +148,14 @@ type response struct {
 	Blocked   *lock
 	TooOld    bool
 	Outcome   outcome
+
+	Moved    bool // the shard does not serve this, or not by so old a map
+	Map      shardMap
+	Moving   move // under way, or none
+	Versions map[string][]version
+	Newest   uint64
+	Locks    []lock // that stand in the way of an export
+	Next     string // where the next part of an export starts, if there is more
 }
 
 // local carries out a request on this node, if it leads the group.
@@ -138,6 +168,11 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 	switch in.Op {
 	case "time":
 		data = []byte{1}
+	case "move":
+		var err error
+		if data, err = encode(in.Move); err != nil {
+			return out, err
+		}
 	case "write":
 		if in.Command.Op == "status" { // only the leader says what has expired
 			s.host.Read(name, func(m group.Machine) { in.Command = m.(*shard).expired(in.Command) })
@@ -157,6 +192,15 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 	switch in.Op {
 	case "time":
 		out.Time = result.(uint64)
+	case "move":
+		out.Outcome = result.(outcome)
+	case "map":
+		s.host.Read(name, func(m group.Machine) {
+			state := &m.(*oracle).state
+			out.Map, out.Moving = state.Map.clone(), state.Moving
+		})
+	case "export":
+		s.host.Read(name, func(m group.Machine) { out = m.(*shard).export(in.Move, in.Key) })
 	case "write":
 		out.Outcome = result.(outcome)
 	default:
@@ -167,6 +211,9 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 				wanted = span{in.Key, in.Key + "\x00"}
 			}
 			switch {
+			case in.Op == "get" && !shard.owns(in.Key),
+				in.Op == "scan" && in.Epoch < shard.state.Epoch:
+				out.Moved = true
 			case in.At < shard.horizon():
 				out.TooOld = true
 			case shard.blocking(wanted, in.At) != nil:
@@ -186,7 +233,7 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 // reply just means trying the next member. It returns errUnreached only if the
 // request was certainly never carried out.
 func (s *Server) call(ctx context.Context, name string, in request) (response, error) {
-	members := s.members(name)
+	members := s.candidates(name)
 	s.mu.Lock()
 	target := s.leaders[name]
 	s.mu.Unlock()
@@ -263,13 +310,16 @@ func (s *Server) serveShard(w http.ResponseWriter, r *http.Request) {
 		err = decode(data, &in)
 	}
 	name := r.PathValue("group")
-	if err != nil || !s.host.Member(name) {
+	if err != nil || !s.isGroup(name) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 	defer cancel()
-	out, err := s.local(ctx, name, in)
+	out := response{NotLeader: true}
+	if s.host.Member(name) {
+		out, err = s.local(ctx, name, in)
+	}
 	if err != nil {
 		http.Error(w, "outcome unknown: "+err.Error(), http.StatusGatewayTimeout)
 		return

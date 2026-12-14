@@ -173,6 +173,14 @@ in the new code, at 20 seeds each:
 | a lapse drops a group member heard from since | caught |
 | a lapse ends a lease renewed since | missed; a unit test catches it |
 
+## Keys that move
+
+Distributed SQL's bank is also run while its accounts are
+[split and moved](distributed_sql.md#splitting-and-moving-shards) between four
+shards, one empty at first, and while the replicas of one shard are moved between
+four nodes, all under the same faults. A run makes a dozen moves or more. Once
+the faults are mended, no move may be left unfinished.
+
 ## Disks that fail
 
 A crash stops a server but keeps everything it wrote, synced or not. A power cut

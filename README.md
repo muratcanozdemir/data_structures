@@ -38,6 +38,7 @@ with eighteen systems built from them.
 | Object store | Reed-Solomon shards, repair, and relocation from dead nodes, at 1.5 times the space |
 | Provable VM | an assembler and processor with RAM, and a STARK that a program ran |
 | Stream processor | event-time windows over a topic, checkpoints, exactly-once output |
+| Reliable UDP | retransmission, flow control, Reno and BBR, compared with TCP |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
 clients experienced.

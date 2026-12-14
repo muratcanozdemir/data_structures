@@ -303,6 +303,14 @@ var commands = map[string]func(t *testing.T, dir string){
 			time.Sleep(100 * time.Millisecond)
 		}
 	},
+	"netcompare": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "", "netcompare", "-sim", "-size", "1"), "reno", "bbr", "loss  5.0%")
+		out := succeed(t, dir, "", "netcompare", "-size", "1")
+		wantIn(t, out, "tcp ", "rudp reno", "rudp bbr")
+		if out, err := run(t, dir, "", "netcompare", "-protocols", "carrier-pigeon"); err == nil {
+			t.Errorf("sent by carrier pigeon: %s", out)
+		}
+	},
 	"compare": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "compare", "-keys", "5"), "5 keys", "acknowledged writes lost")
 	},

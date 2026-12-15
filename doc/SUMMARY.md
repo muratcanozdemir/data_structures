@@ -69,6 +69,7 @@
 - [Verified ledger](ledger.md)
 - [Erasure-coded object store](object_store.md)
 - [Provable virtual machine](zkvm.md)
+  - [A compiler for it](compiler.md)
 - [Stream processor](stream_processor.md)
 - [Reliable transport over UDP](reliable_udp.md)
 - [Memory allocator and garbage collector](memory_manager.md)

@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with twenty-two systems built from them.
+with twenty-three systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -38,6 +38,7 @@ with twenty-two systems built from them.
 | Verified ledger | HotStuff ordering, a transparency log, and a STARK for every batch |
 | Object store | Reed-Solomon shards, repair, and relocation from dead nodes, at 1.5 times the space |
 | Provable VM | an assembler and processor with RAM, and a STARK that a program ran |
+| Compiler to the VM | a typed language with registers allocated for a machine that has eight, so its programs can be proved |
 | Stream processor | event-time windows over a topic, checkpoints, exactly-once output |
 | Reliable UDP | retransmission, flow control, Reno and BBR, compared with TCP |
 | Allocator and GC | slab and page allocator, precise mark-sweep, checked against a model and by fuzzing |

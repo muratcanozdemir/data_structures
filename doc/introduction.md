@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Twenty-two capstones, written in Go, put these to work:
+Twenty-three capstones, written in Go, put these to work:
 
 - a [Raft key-value store](capstone.md) that stays consistent,
 - a [leaderless store](dynamo.md) that stays writable, and an
@@ -33,7 +33,7 @@ Twenty-two capstones, written in Go, put these to work:
   [small STARK](stark.md),
 - a [verified ledger](ledger.md) with a proof for every batch,
 - an [object store](object_store.md) that survives losing disks,
-- a [provable virtual machine](zkvm.md),
+- a [provable virtual machine](zkvm.md) and a [compiler](compiler.md) for it,
 - a [stream processor](stream_processor.md) that writes each result exactly once,
 - a [reliable transport over UDP](reliable_udp.md) with Reno and BBR,
 - a [memory allocator and garbage collector](memory_manager.md) that is checked

@@ -1,0 +1,26 @@
+// The smallest, middle and largest of some secret numbers, by insertion sort
+// in memory. Input: how many, from 1 to 16.
+input n
+let v: [16]u32
+let i = 0
+while i < n {
+	let x = secret()
+	let j = i
+	let moving = i != 0
+	while moving {
+		if x < v[j - 1] {
+			v[j] = v[j - 1]
+			j = j - 1
+			moving = j != 0
+		} else {
+			moving = false
+		}
+	}
+	v[j] = x
+	i = i + 1
+}
+let half = 0
+while half + half + 1 < n - 1 {
+	half = half + 1
+}
+output v[0], v[half], v[n - 1]

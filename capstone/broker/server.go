@@ -199,12 +199,20 @@ func (s *Server) produce(w http.ResponseWriter, r *http.Request) {
 		Seq      uint64 `json:"seq"`
 		Key      string `json:"key"`
 		Value    string `json:"value"`
+		// Partition, if given, overrides the choice the key would make.
+		Partition *int `json:"partition"`
 	}
 	if !readBody(w, r, &in) {
 		return
 	}
 	// The same key always lands in the same partition, so it stays in order.
 	p, _ := strconv.Atoi(keys.Shard(in.Key))
+	if in.Partition != nil {
+		if p = *in.Partition; p < 0 || p >= s.config.Topics[topic] {
+			http.Error(w, "no such partition", http.StatusNotFound)
+			return
+		}
+	}
 	name := partitionName(topic, p)
 	if !s.leads(w, r, name) {
 		return

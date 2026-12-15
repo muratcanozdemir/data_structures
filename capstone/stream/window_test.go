@@ -26,7 +26,7 @@ func TestWindows(t *testing.T) {
 	w := newWindows(10, 5, 3, empty(2))
 	var got []string
 	feed := func(partition int, key string, time, value int64) {
-		w.add(partition, message(w.Offsets[partition], key, time, value))
+		w.add(partition, message(w.Offsets[partition], key, time, value), "test")
 		for _, o := range w.ripe() {
 			r := o.Result
 			got = append(got, fmt.Sprintf("%d %s [%d,%d) %d %d %d %d", o.Number, o.Key, r.Start, r.End, r.Count, r.Sum, r.Min, r.Max))
@@ -49,8 +49,8 @@ func TestWindows(t *testing.T) {
 	if !slices.Equal(got, want) || w.Late != 1 {
 		t.Fatalf("late %d\n%q", w.Late, got)
 	}
-	w.add(0, broker.Message{Offset: 4, Value: "not an event"})
-	w.add(0, broker.Message{Offset: 5, Value: `{"time":-1,"value":1}`})
+	w.add(0, broker.Message{Offset: 4, Value: "not an event"}, "test")
+	w.add(0, broker.Message{Offset: 5, Value: `{"time":-1,"value":1}`}, "test")
 	if w.Bad != 2 || w.Offsets[0] != 6 {
 		t.Fatal(w.Bad, w.Offsets)
 	}
@@ -82,7 +82,7 @@ func TestOrderOfPartitionsDoesNotMatter(t *testing.T) {
 				return out, w.Late
 			}
 			p := left[rng.IntN(len(left))]
-			w.add(p, logs[p][w.Offsets[p]])
+			w.add(p, logs[p][w.Offsets[p]], "test")
 			out = append(out, w.ripe()...)
 			if rng.IntN(50) == 0 {
 				data, err := json.Marshal(w.checkpoint())
@@ -105,5 +105,27 @@ func TestOrderOfPartitionsDoesNotMatter(t *testing.T) {
 		if again, lateAgain := run(); !slices.Equal(again, first) || lateAgain != late {
 			t.Fatal("two runs over the same logs differ")
 		}
+	}
+}
+
+// A marker moves a quiet partition on without being counted, but only for the
+// job that wrote it.
+func TestMarker(t *testing.T) {
+	w := newWindows(10, 10, 0, empty(2))
+	w.add(0, message(0, "a", 3, 1), "test")
+	w.add(0, message(1, "a", 25, 1), "test")
+	w.add(1, broker.Message{Offset: 0, Value: `{"idle":"other","time":25}`}, "test")
+	if got := w.ripe(); got != nil {
+		t.Fatal("another job's marker was heeded:", got)
+	}
+	w.add(1, broker.Message{Offset: 1, Value: `{"idle":"test","time":25}`}, "test")
+	got := w.ripe()
+	if len(got) != 1 || got[0].Result.End != 10 || got[0].Result.Count != 1 || w.Bad != 0 || w.Offsets[1] != 2 {
+		t.Fatalf("%+v, bad %d", got, w.Bad)
+	}
+	// What comes later to that partition is judged against the marker.
+	w.add(1, message(2, "a", 24, 1), "test")
+	if w.Late != 1 {
+		t.Error("late:", w.Late)
 	}
 }

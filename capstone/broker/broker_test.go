@@ -195,6 +195,14 @@ func TestClusterKeepsOrderThroughLossAndRestart(t *testing.T) {
 		}
 	}
 
+	// A producer may name the partition, whatever the key would have chosen.
+	other := (partition + 1) % 3
+	var receipt Receipt
+	c.call("POST", "/topics/jobs/messages", map[string]any{"partition": other, "key": "k", "value": "there"}, &receipt)
+	if receipt.Partition != other || receipt.Offset != 0 {
+		t.Fatalf("%+v", receipt)
+	}
+
 	var a Assignment
 	c.call("POST", "/groups/workers/topics/jobs/join", map[string]any{"member": "w1"}, &a)
 	if len(a.Partitions) != 3 {

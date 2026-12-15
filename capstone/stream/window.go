@@ -20,6 +20,13 @@ type Event struct {
 	Value int64 `json:"value"`
 }
 
+// marker is what a job writes into a partition of its input that has gone
+// quiet: it is taken to have reached Time. Idle names the job.
+type marker struct {
+	Idle string `json:"idle"`
+	Time int64  `json:"time"`
+}
+
 // Result is what a message on the output topic holds: the events of one key in
 // one window, from Start up to but not including End.
 type Result struct {
@@ -96,11 +103,22 @@ func (w *windows) checkpoint() state {
 
 // ANCHOR: add
 
-// add takes the next message of a partition.
-func (w *windows) add(partition int, m broker.Message) {
+// add takes the next message of a partition, for the job of the given name.
+func (w *windows) add(partition int, m broker.Message, job string) {
 	w.Offsets[partition] = m.Offset + 1
-	var e struct{ Time, Value *int64 }
-	if json.Unmarshal([]byte(m.Value), &e) != nil || e.Time == nil || e.Value == nil || *e.Time < 0 || *e.Time >= maxTime {
+	var e struct {
+		Time, Value *int64
+		Idle        *string
+	}
+	err := json.Unmarshal([]byte(m.Value), &e)
+	if err == nil && e.Idle != nil && e.Time != nil && *e.Time >= 0 && *e.Time < maxTime {
+		// Another job's markers are its own business.
+		if *e.Idle == job {
+			w.Latest[partition] = max(w.Latest[partition], *e.Time)
+		}
+		return
+	}
+	if err != nil || e.Time == nil || e.Value == nil || *e.Time < 0 || *e.Time >= maxTime {
 		w.Bad++
 		return
 	}
@@ -129,7 +147,7 @@ func (w *windows) add(partition int, m broker.Message) {
 
 // watermark is the time before which no more events will be counted: every
 // partition has got this far, less the lateness allowed. A partition with no
-// events yet holds it back.
+// events yet, nor a marker, holds it back.
 func (w *windows) watermark() int64 {
 	return slices.Min(w.Latest) - w.lateness
 }

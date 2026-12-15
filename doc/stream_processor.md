@@ -31,7 +31,8 @@ curl -L 'localhost:8201/topics/windows/partitions/0'
 ```
 
 The sample job sums each key over each minute. A result appears only once every
-partition of the input has moved past the end of its window.
+partition of the input has moved past the end of its window, or been given up on
+for being quiet.
 
 ## Event time and watermarks
 
@@ -44,6 +45,24 @@ that is dropped.
 ```go
 {{#include ../capstone/stream/window.go:add}}
 ```
+
+## A quiet partition
+
+A partition that gets no events would hold back every window. Giving up on it
+after a while is easy to do and hard to do exactly: *when* a partition went quiet
+depends on who was looking. A job that restarted, or a second copy, would decide
+differently, count different events as late, and number its results differently.
+
+So the decision is made once and written down. A job that has seen nothing new in
+a partition for `idle_ms`, while others have moved ahead of it, writes a marker
+into that partition saying how far it is now taken to be. The marker is input
+like any other:
+
+```go
+{{#include ../capstone/stream/job.go:idle}}
+```
+
+An event that turns up afterwards, older than the marker allows, is late.
 
 ## Exactly once
 
@@ -95,6 +114,7 @@ To check the check, four bugs were planted one at a time, and it caught each:
 
 - Servers stop, and never lie.
 - Only the job writes to its output topic.
+- Others reading the input can tell a job's markers from events.
 - The input is retained until the job has processed it.
 - Events are no further out of order than the lateness allows; the rest are dropped.
 
@@ -107,13 +127,14 @@ To check the check, four bugs were planted one at a time, and it caught each:
 **Choices made**
 
 - **Results that depend only on the input**, instead of a transaction across the output and the checkpoint, which the broker does not offer.
-- **The watermark is the slowest partition**, with no timeout for a quiet one: a timeout would make results depend on timing.
+- **The watermark is the slowest partition**. A quiet one is moved on by a marker in the input, not by a clock in the job, so results still depend only on the input.
 - **One checkpoint object**, holding offsets and open windows.
 
 ## Limitations
 
-- A partition that gets no events holds back every window.
-- A window stays open until later events close it.
+- A window stays open until later events, in some partition, close it. If all
+  fall quiet, the last windows wait.
+- A producer slower than `idle_ms` has its events counted late.
 - One process reads every partition; there is no scaling out.
 - Each result is written by a request of its own.
 - The open windows must fit in one object of 8 MiB.

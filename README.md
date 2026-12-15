@@ -24,6 +24,7 @@ with twenty systems built from them.
 | API gateway | rate limits that hold across instances |
 | Proximity and routing | nearby search, autocomplete, shortest paths on a map |
 | SQL database | cost-based join order, hash and merge joins, MVCC with snapshot and serializable isolation |
+| Columnar engine | dictionary and run-length encoding, zone maps, batch scans, the SQL database's dialect |
 | Message broker | Kafka-style replicated partitions and consumer groups |
 | Build and workflow engine | parallel task graph that skips unchanged work |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
@@ -41,7 +42,8 @@ with twenty systems built from them.
 | Reliable UDP | retransmission, flow control, Reno and BBR, compared with TCP |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
-clients experienced.
+clients experienced, and `-rows 200000` times the SQL database against the
+columnar engine on one query set.
 
 ## Development
 

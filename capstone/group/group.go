@@ -60,6 +60,11 @@ type Options struct {
 	// would then run side by side; a simulator lets them go one at a time. It is
 	// called with the group locked, so it must only put wake aside.
 	Wake func(wake func())
+	// Fatal, if set, is called in place of a panic when a replica cannot keep
+	// its state: its disk has failed, or it cannot apply its log. The host must
+	// then be closed. It is called with the group locked, so it must only put
+	// the news aside.
+	Fatal func(error)
 }
 
 type waiter struct {
@@ -79,6 +84,7 @@ type replica struct {
 	machine Machine
 	pending map[uint64]waiter // by log index
 	closed  bool
+	failed  bool // it could not apply its log, and so does nothing more
 }
 
 type envelope struct {
@@ -134,7 +140,8 @@ func (h *Host) Add(name string, members []string, dir string, machine Machine) e
 		return err
 	}
 	peers := slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == h.id })
-	config := raft.Config{ID: h.id, Peers: peers, Join: !slices.Contains(members, h.id), Storage: storage}
+	config := raft.Config{ID: h.id, Peers: peers, Join: !slices.Contains(members, h.id), Storage: storage,
+		Fatal: h.options.Fatal}
 	if h.options.Seed != 0 {
 		hash := fnv.New64a()
 		hash.Write([]byte(h.id + "/" + name))
@@ -298,29 +305,39 @@ func (h *Host) wake(w waiter, o outcome) {
 }
 
 // locked runs act on the replica and then carries out what its node asks for. A
-// replica that cannot apply the log must not carry on, hence the panics.
+// replica that cannot apply the log must not carry on.
 func (h *Host) locked(name string, r *replica, act func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
+	if r.closed || r.failed {
 		return
 	}
 	act()
 	for _, m := range r.node.Messages() {
 		h.post(name, m)
 	}
-	must := func(err error) {
-		if err != nil {
+	failed := func(err error) bool {
+		switch {
+		case err == nil:
+			return false
+		case h.options.Fatal == nil:
 			panic(fmt.Sprintf("group %s: %v", name, err))
 		}
+		r.failed = true
+		h.options.Fatal(err)
+		return true
 	}
 	snapshot, entries := r.node.Committed()
 	if snapshot != nil {
-		must(r.machine.Restore(snapshot.Index, snapshot.Data))
+		if failed(r.machine.Restore(snapshot.Index, snapshot.Data)) {
+			return
+		}
 	}
 	for _, e := range entries {
 		result, err := r.machine.Apply(e.Index, e.Command)
-		must(err)
+		if failed(err) {
+			return
+		}
 		if w, ok := r.pending[e.Index]; ok {
 			delete(r.pending, e.Index)
 			if w.term == e.Term {
@@ -338,8 +355,9 @@ func (h *Host) locked(name string, r *replica, act func()) {
 	last := entries[len(entries)-1].Index
 	if r.machine.Applied() == last && last >= r.node.SnapshotIndex()+h.options.SnapshotEvery {
 		data, err := r.machine.Snapshot()
-		must(err)
-		must(r.node.Compact(last, data))
+		if !failed(err) {
+			failed(r.node.Compact(last, data))
+		}
 	}
 }
 

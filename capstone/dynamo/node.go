@@ -546,7 +546,9 @@ func (n *Node) answer(peer string, m syncMessage) (syncMessage, error) {
 			return out, err
 		}
 	}
-	for key, theirs := range incoming {
+	// In order, so that the same message does the same things to the disk.
+	for _, key := range slices.Sorted(maps.Keys(incoming)) {
+		theirs := incoming[key]
 		merged, err := n.update(dataPrefix+key, func(old Record) Record { return Merge(old, theirs) })
 		if err != nil {
 			return out, err

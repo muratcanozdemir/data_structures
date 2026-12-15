@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -88,5 +89,54 @@ func TestAfter(t *testing.T) {
 	write(t, d, "/f", "x", false) // creates, then writes
 	if cut == nil {
 		t.Fatal("not called after the second change")
+	}
+}
+
+// A failed sync loses what was waiting, but leaves it to be read: syncing again
+// succeeds and saves nothing. A failed write leaves part, and a full disk takes
+// nothing new.
+func TestFail(t *testing.T) {
+	d := NewMem()
+	write(t, d, "/f", "safe", true)
+	if err := d.SyncDir("/"); err != nil {
+		t.Fatal(err)
+	}
+	f, err := d.OpenAppend("/f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write([]byte("gone"))
+	failed := false
+	d.Fail(1, syscall.EIO, func() { failed = true })
+	if err := f.Sync(); !errors.Is(err, syscall.EIO) || !failed {
+		t.Fatal("sync:", err, failed)
+	}
+	write(t, d, "/f", "kept", true)
+	if data, _ := d.ReadFile("/f"); string(data) != "safegonekept" {
+		t.Fatalf("read %q", data)
+	}
+	after := d.Cut(rand.New(rand.NewPCG(1, 1)))
+	if data, _ := after.ReadFile("/f"); string(data) != "safe\x00\x00\x00\x00kept" {
+		t.Fatalf("after a power cut, %q", data)
+	}
+
+	d.FailRead(2, syscall.EIO, nil)
+	if _, err := d.ReadFile("/f"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ReadFile("/f"); !errors.Is(err, syscall.EIO) {
+		t.Fatal("read:", err)
+	}
+
+	d.Fail(1, syscall.EIO, nil)
+	if n, err := f.Write([]byte("half")); n != 2 || !errors.Is(err, syscall.EIO) {
+		t.Fatal("write:", n, err)
+	}
+	d.SetFull(true)
+	if _, err := f.Write([]byte("no")); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatal("write when full:", err)
+	}
+	if _, err := d.CreateTemp("/", "t-*"); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatal("create when full:", err)
 	}
 }

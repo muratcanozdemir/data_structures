@@ -11,11 +11,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // Mem is a filesystem in memory. It remembers what has been synced, apart from
-// what has only been written, and Cut shows what a power cut could leave. It is
-// safe for concurrent use.
+// what has only been written, and Cut shows what a power cut could leave. Its
+// operations can be made to fail. It is safe for concurrent use.
 type Mem struct {
 	mu sync.Mutex
 	// The names as they are now, and as they were when their directory was
@@ -24,11 +25,46 @@ type Mem struct {
 	temporaries  int
 	left         int // changes to go before then is called
 	then         func()
+
+	changes, reads fault
+	full           bool
+}
+
+// fault is an error that one operation to come will meet.
+type fault struct {
+	left int // operations to go, this one included
+	err  error
+	then func()
+}
+
+// due counts an operation, and returns the fault if this is the one it is for.
+func (f *fault) due() (then func(), err error) {
+	if f.left == 0 {
+		return nil, nil
+	}
+	if f.left--; f.left > 0 {
+		return nil, nil
+	}
+	return f.then, f.err
 }
 
 type inode struct {
 	dir          bool
 	data, synced []byte
+	// What a sync failed to write. It can still be read, but no later sync
+	// will put it on disk: the system believes it has nothing left to do.
+	lost []span
+}
+
+type span struct{ from, to int }
+
+// onDisk is data as a sync would leave it: with zeros for what was lost.
+func (file *inode) onDisk() []byte {
+	out := bytes.Clone(file.data)
+	for _, s := range file.lost {
+		clear(out[min(s.from, len(out)):min(s.to, len(out))])
+	}
+	return out
 }
 
 // NewMem returns an empty filesystem holding only "/".
@@ -45,16 +81,57 @@ func (m *Mem) After(n int, then func()) {
 	m.left, m.then = n, then
 }
 
-// change does one thing that alters the disk.
-func (m *Mem) change(act func() error) error {
+// Fail makes the nth change from now fail with err, and then calls then, if it
+// is not nil. A write that fails leaves some of its bytes; a sync that fails
+// loses what it was to write, though that can still be read; anything else that
+// fails is not done. n of zero withdraws a failure still to come.
+func (m *Mem) Fail(n int, err error, then func()) {
 	m.mu.Lock()
-	err := act()
+	defer m.mu.Unlock()
+	m.changes = fault{n, err, then}
+}
+
+// FailRead makes the nth read from now fail with err, as Fail does a change.
+func (m *Mem) FailRead(n int, err error, then func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reads = fault{n, err, then}
+}
+
+// SetFull says whether the disk has no space left, so that nothing can be
+// written or created on it.
+func (m *Mem) SetFull(full bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.full = full
+}
+
+// change does one thing that alters the disk. act is given the error that the
+// change is to fail with, if it is to fail.
+func (m *Mem) change(act func(fail error) error) error {
+	m.mu.Lock()
+	failed, fail := m.changes.due()
+	err := act(fail)
 	var then func()
 	if m.left > 0 {
 		if m.left--; m.left == 0 {
 			then = m.then
 		}
 	}
+	m.mu.Unlock()
+	if failed != nil {
+		failed()
+	}
+	if then != nil {
+		then()
+	}
+	return err
+}
+
+// read counts a read, and returns the error it is to fail with.
+func (m *Mem) read() error {
+	m.mu.Lock()
+	then, err := m.reads.due()
 	m.mu.Unlock()
 	if then != nil {
 		then()
@@ -99,15 +176,16 @@ func (m *Mem) Cut(rng *rand.Rand) *Mem {
 
 // survive picks what a file holds after the power has gone.
 func survive(file *inode, rng *rand.Rand) []byte {
-	tail, appended := bytes.CutPrefix(file.data, file.synced)
+	data := file.onDisk()
+	tail, appended := bytes.CutPrefix(data, file.synced)
 	switch {
 	case !appended: // truncated: either length may be the one that was kept
 		if rng.IntN(2) == 0 {
 			return bytes.Clone(file.synced)
 		}
-		return bytes.Clone(file.data)
+		return data
 	case len(tail) == 0:
-		return bytes.Clone(file.data)
+		return data
 	}
 	kept := bytes.Clone(tail[:rng.IntN(len(tail)+1)])
 	if rng.IntN(4) == 0 { // the length reached the disk, but not all the bytes
@@ -125,6 +203,9 @@ func (m *Mem) lookup(op, path string) (*inode, error) {
 
 // ReadFile implements FS.
 func (m *Mem) ReadFile(path string) ([]byte, error) {
+	if err := m.read(); err != nil {
+		return nil, &fs.PathError{Op: "read", Path: path, Err: err}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	file, err := m.lookup("read", path)
@@ -147,6 +228,9 @@ func (m *Mem) Open(path string) (File, error) {
 
 // create adds a file or directory, whose parent must exist.
 func (m *Mem) create(path string, dir bool) (*inode, error) {
+	if m.full {
+		return nil, &fs.PathError{Op: "create", Path: path, Err: syscall.ENOSPC}
+	}
 	if parent := m.now[filepath.Dir(path)]; parent == nil || !parent.dir {
 		return nil, &fs.PathError{Op: "create", Path: path, Err: fs.ErrNotExist}
 	}
@@ -164,7 +248,10 @@ func (m *Mem) OpenAppend(path string) (File, error) {
 	if file != nil {
 		return &handle{m, file, path}, nil
 	}
-	err := m.change(func() (err error) {
+	err := m.change(func(fail error) (err error) {
+		if fail != nil {
+			return &fs.PathError{Op: "create", Path: path, Err: fail}
+		}
 		file, err = m.create(path, false)
 		return err
 	})
@@ -178,7 +265,10 @@ func (m *Mem) OpenAppend(path string) (File, error) {
 func (m *Mem) CreateTemp(dir, pattern string) (File, error) {
 	var file *inode
 	var path string
-	err := m.change(func() (err error) {
+	err := m.change(func(fail error) (err error) {
+		if fail != nil {
+			return &fs.PathError{Op: "create", Path: dir, Err: fail}
+		}
 		m.temporaries++
 		path = filepath.Join(dir, strings.Replace(pattern, "*", fmt.Sprint(m.temporaries), 1))
 		file, err = m.create(path, false)
@@ -193,7 +283,10 @@ func (m *Mem) CreateTemp(dir, pattern string) (File, error) {
 // Rename implements FS, for files.
 func (m *Mem) Rename(from, to string) error {
 	from, to = filepath.Clean(from), filepath.Clean(to)
-	return m.change(func() error {
+	return m.change(func(fail error) error {
+		if fail != nil {
+			return &fs.PathError{Op: "rename", Path: from, Err: fail}
+		}
 		file, err := m.lookup("rename", from)
 		if err == nil {
 			m.now[to] = file
@@ -206,7 +299,10 @@ func (m *Mem) Rename(from, to string) error {
 // Remove implements FS, for files.
 func (m *Mem) Remove(path string) error {
 	path = filepath.Clean(path)
-	return m.change(func() error {
+	return m.change(func(fail error) error {
+		if fail != nil {
+			return &fs.PathError{Op: "remove", Path: path, Err: fail}
+		}
 		_, err := m.lookup("remove", path)
 		if err == nil {
 			delete(m.now, path)
@@ -229,7 +325,13 @@ func (m *Mem) MkdirAll(path string) error {
 	exists := m.now[path] != nil
 	m.mu.Unlock()
 	if !exists {
-		if err := m.change(func() error { _, err := m.create(path, true); return err }); err != nil {
+		if err := m.change(func(fail error) error {
+			if fail != nil {
+				return &fs.PathError{Op: "mkdir", Path: path, Err: fail}
+			}
+			_, err := m.create(path, true)
+			return err
+		}); err != nil {
 			return err
 		}
 	}
@@ -239,7 +341,10 @@ func (m *Mem) MkdirAll(path string) error {
 // SyncDir implements FS.
 func (m *Mem) SyncDir(dir string) error {
 	dir = filepath.Clean(dir)
-	return m.change(func() error {
+	return m.change(func(fail error) error {
+		if fail != nil {
+			return &fs.PathError{Op: "sync", Path: dir, Err: fail}
+		}
 		for name := range m.durable {
 			if filepath.Dir(name) == dir && m.now[name] == nil {
 				delete(m.durable, name)
@@ -263,15 +368,28 @@ type handle struct {
 func (h *handle) Name() string { return h.name }
 func (h *handle) Close() error { return nil }
 
-func (h *handle) Write(p []byte) (int, error) {
-	err := h.m.change(func() error {
-		h.file.data = append(h.file.data, p...)
+func (h *handle) Write(p []byte) (n int, err error) {
+	err = h.m.change(func(fail error) error {
+		n = len(p)
+		if h.m.full {
+			fail = syscall.ENOSPC
+		}
+		if fail != nil {
+			n /= 2
+		}
+		h.file.data = append(h.file.data, p[:n]...)
+		if fail != nil {
+			return &fs.PathError{Op: "write", Path: h.name, Err: fail}
+		}
 		return nil
 	})
-	return len(p), err
+	return n, err
 }
 
 func (h *handle) ReadAt(p []byte, off int64) (int, error) {
+	if err := h.m.read(); err != nil {
+		return 0, &fs.PathError{Op: "read", Path: h.name, Err: err}
+	}
 	h.m.mu.Lock()
 	defer h.m.mu.Unlock()
 	n := copy(p, h.file.data[min(off, int64(len(h.file.data))):])
@@ -282,15 +400,34 @@ func (h *handle) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (h *handle) Sync() error {
-	return h.m.change(func() error {
-		h.file.synced = bytes.Clone(h.file.data)
+	return h.m.change(func(fail error) error {
+		if fail != nil {
+			// Only what was appended since the last sync is waiting.
+			if bytes.HasPrefix(h.file.data, h.file.synced) && len(h.file.data) > len(h.file.synced) {
+				h.file.lost = append(h.file.lost, span{len(h.file.synced), len(h.file.data)})
+				h.file.synced = h.file.onDisk()
+			}
+			return &fs.PathError{Op: "sync", Path: h.name, Err: fail}
+		}
+		h.file.synced = h.file.onDisk()
 		return nil
 	})
 }
 
 func (h *handle) Truncate(size int64) error {
-	return h.m.change(func() error {
+	return h.m.change(func(fail error) error {
+		if fail != nil {
+			return &fs.PathError{Op: "truncate", Path: h.name, Err: fail}
+		}
 		h.file.data = h.file.data[:size:size]
+		// What is written from here on is new, and owes nothing to what was lost.
+		kept := h.file.lost[:0]
+		for _, s := range h.file.lost {
+			if s.from < int(size) {
+				kept = append(kept, span{s.from, min(s.to, int(size))})
+			}
+		}
+		h.file.lost = kept
 		return nil
 	})
 }

@@ -52,7 +52,7 @@ var (
 // differently. That argument needs both conditions checked first.
 func (n *Node) ProposeChange(change Change) (index, term uint64, err error) {
 	switch {
-	case n.role != Leader:
+	case n.role != Leader || n.failed:
 		return 0, 0, ErrNotLeader
 	case n.membersAt > n.commit:
 		// Two uncommitted changes could differ by two voters.

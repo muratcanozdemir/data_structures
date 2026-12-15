@@ -55,6 +55,10 @@ type Options struct {
 	Stalled func() bool
 	Seed    uint64  // makes gossip repeatable; zero means random
 	Disk    disk.FS // nil means the real disk
+	// Fatal, if set, is called in place of a panic when the node cannot keep
+	// its state: its disk has failed, or it cannot apply its log. The server
+	// must then be closed.
+	Fatal func(error)
 }
 
 type outcome struct {
@@ -81,6 +85,7 @@ type Server struct {
 	table   *table
 	pending map[uint64]waiter // by slot
 	idle    int               // ticks since this node last had a leader
+	failed  bool              // it could not apply its log, and so does nothing more
 
 	stop    context.CancelFunc
 	done    context.Context
@@ -113,6 +118,7 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	node.Fatal = options.Fatal
 	s := &Server{id: id, config: config, options: options, node: node, table: newTable(options.Clock),
 		detector: gossip.New(id, peers, 10*options.Tick),
 		queues:   map[string]chan envelope{}, pending: map[uint64]waiter{},
@@ -208,16 +214,27 @@ func (s *Server) drain() {
 	for _, m := range s.node.Messages() {
 		s.post(m.To, envelope{From: s.id, Paxos: &m})
 	}
+	if s.failed {
+		return
+	}
 	// As with promises, a node that cannot keep its state must stop.
-	must := func(err error) {
-		if err != nil {
+	failed := func(err error) bool {
+		switch {
+		case err == nil:
+			return false
+		case s.options.Fatal == nil:
 			panic(fmt.Sprintf("lockd %s: %v", s.id, err))
 		}
+		s.failed = true
+		s.options.Fatal(err)
+		return true
 	}
 	snapshot, entries := s.node.Chosen()
 	if snapshot != nil {
 		restored, err := restoreTable(snapshot.Data, s.options.Clock)
-		must(err)
+		if failed(err) {
+			return
+		}
 		s.table = restored
 		for slot, w := range s.pending {
 			if slot <= snapshot.Slot {
@@ -243,8 +260,9 @@ func (s *Server) drain() {
 	}
 	if n := len(entries); n > 0 && entries[n-1].Slot >= s.node.SnapshotSlot()+s.options.SnapshotEvery {
 		data, err := s.table.snapshot()
-		must(err)
-		must(s.node.Compact(entries[n-1].Slot, data))
+		if !failed(err) {
+			failed(s.node.Compact(entries[n-1].Slot, data))
+		}
 	}
 }
 

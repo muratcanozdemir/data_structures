@@ -58,6 +58,7 @@ type message struct {
 	response       *answer     // set on the way back
 	gaveUp         bool        // the response is only the caller's timeout
 	sent           int         // when the call was made, in ticks
+	by             string      // the node that made the call
 }
 
 type answer struct {
@@ -162,10 +163,12 @@ type sim struct {
 	nodes   map[string]*node // nil while down
 	lives   map[string]int   // how often each has been stopped
 	disks   map[string]*disk.Mem
-	failing []failure // nodes whose power has gone during this event
-	wakes   []wake    // callers that a commit has freed, not yet let go
-	rotten  string    // the node with a damaged disk, if any
-	lost    string    // the same, once it has refused to start
+	failing []failure       // nodes whose power has gone during this event
+	halting []string        // nodes that gave up on their disks during this event
+	sick    map[string]bool // nodes whose disks have failed or filled
+	wakes   []wake          // callers that a commit has freed, not yet let go
+	rotten  string          // the node with a damaged disk, if any
+	lost    string          // the same, once it has refused to start
 	serving []call
 	cut     map[[2]string]bool
 	loss    float64
@@ -233,7 +236,7 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	}
 	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, header: r.Header, body: body,
-		method: r.Method, query: r.URL.RawQuery}
+		method: r.Method, query: r.URL.RawQuery, by: t.from}
 	if strings.HasPrefix(m.path, "/shard/") || (t.s.system.calls != nil && t.s.system.calls(m.path)) {
 		m.reply = make(chan answer, 1)
 	}
@@ -265,7 +268,9 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func (s *sim) note(format string, args ...any) {
-	s.trace = append(s.trace, fmt.Sprintf("tick %4d  ", s.now)+fmt.Sprintf(format, args...))
+	// An error may name a file, under a directory that differs between runs.
+	line := strings.ReplaceAll(fmt.Sprintf(format, args...), s.dir, "")
+	s.trace = append(s.trace, fmt.Sprintf("tick %4d  ", s.now)+line)
 }
 
 // wake is a caller of a node's Raft host, waiting to be let go.
@@ -318,13 +323,13 @@ func (s *sim) settle() {
 	waiting := s.serving[:0]
 	for _, c := range s.serving {
 		if s.lives[c.m.to] != c.life { // the connection died with the node
-			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply,
+			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, by: c.m.by,
 				response: &answer{err: syscall.ECONNRESET}, sent: c.m.sent})
 			continue
 		}
 		select {
 		case a := <-c.done:
-			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, response: &a, sent: c.m.sent})
+			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, by: c.m.by, response: &a, sent: c.m.sent})
 		default:
 			waiting = append(waiting, c)
 		}
@@ -437,6 +442,10 @@ func (s *sim) cannotStart(id string, err error) node {
 		s.note("%s refuses to start", id)
 		return node{}
 	}
+	if injected(err) { // it can be started again once its disk answers
+		s.note("%s cannot start: %v", id, err)
+		return node{}
+	}
 	s.note("%s cannot start: %v", id, err)
 	s.t.Errorf("%s, seed %d: %s cannot start: %v\nreplay with: -args -seed=%d -trace",
 		s.system.name, s.seed, id, err, s.seed)
@@ -467,11 +476,42 @@ func (s *sim) stop(id string) {
 	delete(s.held, id)
 	s.mu.Unlock()
 	s.disks[id].After(0, nil) // any power cut still to come no longer will
+	s.mend(id)
+	s.abandon(id)
 	if err := s.nodes[id].close(); err != nil {
 		s.t.Fatal(err)
 	}
 	s.nodes[id] = nil
 	s.settle()
+}
+
+// abandon fails the calls a stopped node was waiting on, one at a time and in a
+// set order. Closing the node waits for them, and nothing else would answer
+// while the simulator does: the clock would run on until their own timers
+// expired, on every node at once, and what followed would be a race.
+func (s *sim) abandon(id string) {
+	synctest.Wait()
+	var calls []message
+	take := func(m message) bool {
+		if m.by != id || m.reply == nil {
+			return false
+		}
+		calls = append(calls, m)
+		return true
+	}
+	s.mu.Lock()
+	s.outbox = slices.DeleteFunc(s.outbox, take)
+	s.mu.Unlock()
+	s.network = slices.DeleteFunc(s.network, take)
+	s.serving = slices.DeleteFunc(s.serving, func(c call) bool { return take(c.m) })
+	slices.SortStableFunc(calls, func(a, b message) int {
+		return cmp.Or(strings.Compare(a.from+a.to+a.path+a.query, b.from+b.to+b.path+b.query), bytes.Compare(a.body, b.body))
+	})
+	for _, m := range calls {
+		m.reply <- answer{err: syscall.ECONNRESET}
+		synctest.Wait()
+		time.Sleep(time.Nanosecond)
+	}
 }
 
 // failure is a node that lost power in the middle of writing, and its disk as
@@ -499,17 +539,33 @@ func (s *sim) bury() {
 	s.mu.Lock()
 	failing := s.failing
 	s.failing = nil
+	halting := s.halting
+	s.halting = nil
 	s.mu.Unlock()
+	// A node that gave up on its disk exits, as the panic would have made it:
+	// the machine stays up, so what was written but not synced can still be read.
+	slices.Sort(halting)
+	for _, id := range slices.Compact(halting) {
+		if s.nodes[id] != nil {
+			s.note("%s gives up on its disk", id)
+			s.mu.Lock()
+			s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == id && m.reply == nil })
+			s.mu.Unlock()
+			s.stop(id)
+		}
+	}
 	slices.SortFunc(failing, func(a, b failure) int { return strings.Compare(a.id, b.id) })
 	for _, f := range failing {
 		s.powerOff(f.id, f.after)
 		s.mu.Lock()
-		s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == f.id })
+		s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == f.id && m.reply == nil })
 		s.mu.Unlock()
 	}
 	for _, f := range failing {
-		s.note("%s is without power", f.id)
-		s.stop(f.id)
+		if s.nodes[f.id] != nil {
+			s.note("%s is without power", f.id)
+			s.stop(f.id)
+		}
 	}
 }
 
@@ -571,12 +627,70 @@ func (s *sim) rot(id string, down int) {
 	}
 }
 
+// halt is what a node is given to call when it cannot go on.
+func (s *sim) halt(id string) func(error) {
+	return func(error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.halting = append(s.halting, id)
+	}
+}
+
+// injected reports whether err is one of the disk faults made up here.
+func injected(err error) bool {
+	return errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENOSPC)
+}
+
+// failDisk makes a node's disk refuse something soon: a write or a sync a few
+// changes from now, or a read.
+func (s *sim) failDisk(id string) {
+	d := s.disks[id]
+	s.sick[id] = true
+	if s.rng.IntN(4) == 0 {
+		n := 1 + s.rng.IntN(4)
+		s.note("read %d of %s's disk will fail", n, id)
+		d.FailRead(n, syscall.EIO, nil)
+		return
+	}
+	n := 1 + s.rng.IntN(12)
+	s.note("change %d to %s's disk will fail", n, id)
+	d.Fail(n, syscall.EIO, nil)
+}
+
+// fillDisk leaves a node's disk with no space.
+func (s *sim) fillDisk(id string) {
+	s.sick[id] = true
+	s.note("the disk of %s is full", id)
+	s.disks[id].SetFull(true)
+}
+
+// mend ends the troubles of a node's disk.
+func (s *sim) mend(id string) {
+	s.disks[id].Fail(0, nil, nil)
+	s.disks[id].FailRead(0, nil, nil)
+	s.disks[id].SetFull(false)
+}
+
+// restartSick restarts a node that has had trouble with its disk, as an
+// operator would: it may be refusing all writes for as long as it runs.
+func (s *sim) restartSick() {
+	for _, id := range s.ids {
+		if s.sick[id] && s.nodes[id] != nil {
+			delete(s.sick, id)
+			s.note("restart %s, whose disk gave trouble", id)
+			s.stop(id)
+			s.start(id)
+			return
+		}
+	}
+}
+
 // fault breaks or mends something.
 func (s *sim) fault() {
 	id := s.ids[s.rng.IntN(len(s.ids))]
 	down := slices.IndexFunc(s.ids, func(id string) bool { return s.nodes[id] == nil })
 	back := slices.IndexFunc(s.ids, func(id string) bool { return s.nodes[id] == nil && id != s.lost })
-	switch s.rng.IntN(11) {
+	switch s.rng.IntN(14) {
 	case 0, 1: // cut one node off from the others; clients still reach it
 		clear(s.cut)
 		for _, other := range s.ids {
@@ -588,6 +702,9 @@ func (s *sim) fault() {
 	case 2:
 		clear(s.cut)
 		s.loss = 0
+		for _, id := range s.ids {
+			s.mend(id)
+		}
 		s.note("heal")
 	case 3:
 		if down < 0 {
@@ -605,6 +722,16 @@ func (s *sim) fault() {
 		if back >= 0 {
 			s.note("restart %s", s.ids[back])
 			s.start(s.ids[back])
+		} else {
+			s.restartSick()
+		}
+	case 11, 12: // like a crash, only when all are up and well
+		if down < 0 && len(s.sick) == 0 {
+			s.failDisk(id)
+		}
+	case 13:
+		if down < 0 && len(s.sick) == 0 {
+			s.fillDisk(id)
 		}
 	case 10:
 		s.rot(id, down)
@@ -792,7 +919,7 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 	synctest.Test(t, func(t *testing.T) {
 		s = &sim{t: t, system: sys, seed: seed, rng: rand.New(rand.NewPCG(seed, 17)), dir: t.TempDir(),
 			nodes: map[string]*node{}, cut: map[[2]string]bool{},
-			lives: map[string]int{}, disks: map[string]*disk.Mem{}, began: time.Now(),
+			lives: map[string]int{}, disks: map[string]*disk.Mem{}, sick: map[string]bool{}, began: time.Now(),
 			timers: map[string]timer{}, paused: map[string]bool{}, held: map[string][]func(){},
 			clients: make([]client, clientCount), history: map[string][]Op{}, models: map[string]Model{}}
 		for i := range cmp.Or(sys.nodes, 3) {
@@ -866,6 +993,13 @@ func simulate(t *testing.T, sys system, seed uint64) (s *sim) {
 		}
 		for _, id := range s.ids {
 			s.disks[id].After(0, nil) // a power cut still to come would undo it
+			s.mend(id)
+		}
+		s.bury()
+		for _, id := range s.ids {
+			if s.nodes[id] != nil && s.sick[id] {
+				s.stop(id)
+			}
 		}
 		for _, id := range s.ids {
 			if s.nodes[id] == nil {

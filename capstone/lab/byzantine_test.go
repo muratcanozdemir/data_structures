@@ -309,8 +309,10 @@ func byzantine(s *sim, id string) node {
 				json.NewEncoder(w).Encode(bftkv.Reply{Found: true, Value: []byte("forged")})
 				return
 			}
+			// Only what replicas send is gob. Decoding anything else as gob can
+			// set off a race inside that package.
 			var m hotstuff.Message
-			if gob.NewDecoder(bytes.NewReader(body)).Decode(&m) == nil && m.Type == hotstuff.Proposal {
+			if r.URL.Path == "/hotstuff" && gob.NewDecoder(bytes.NewReader(body)).Decode(&m) == nil && m.Type == hotstuff.Proposal {
 				lies.vote(m.Epoch, m.Block.View, m.Block.Hash())
 			}
 			handler.ServeHTTP(w, again)

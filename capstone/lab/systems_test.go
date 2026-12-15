@@ -29,7 +29,7 @@ var (
 func raftOptions(s *sim, id string) group.Options {
 	// A small SnapshotEvery makes recovery go through snapshots too.
 	return group.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id),
-		Disk: s.disks[id], Wake: s.waker(id), Clock: s.clock(id), Stalled: s.stalled(id)}
+		Disk: s.disks[id], Wake: s.waker(id), Clock: s.clock(id), Stalled: s.stalled(id), Fatal: s.halt(id)}
 }
 
 // kvSystem: reads, writes and deletes of three keys in one Raft group.
@@ -95,7 +95,7 @@ var lockSystem = system{
 		path := filepath.Join(s.dir, id)
 		server, err := lockd.Open(id, path, lockd.Config{Nodes: s.addresses()},
 			lockd.Options{Tick: tick, SnapshotEvery: 16, Seed: s.seed + 1, Transport: s.transport(id),
-				Disk: s.disks[id], Clock: s.clock(id), Stalled: s.stalled(id)})
+				Disk: s.disks[id], Clock: s.clock(id), Stalled: s.stalled(id), Fatal: s.halt(id)})
 		if err != nil {
 			return s.cannotStart(id, err)
 		}

@@ -29,6 +29,12 @@ this calls damage after a mere power cut. The log then refuses to open, which is
 the safe mistake. A file that has lost its tail altogether cannot be told from
 one that was never that long.
 
+If an `fsync` fails, what it was writing may stay readable and never reach the
+disk: Linux takes the pages as written, so a second `fsync` succeeds and saves
+nothing. A program that restarts, reads such a record and acts on it can lose it
+at the next power cut. Opening a log therefore writes its records into a new
+file, syncs that, and renames it over the old one.
+
 Logs written before records had this shape are converted when first opened.
 
 ## Example
@@ -50,7 +56,8 @@ with tempfile.TemporaryDirectory() as directory:
 ## Limitations
 
 One `fsync` per record is slow; real systems group many records into one. The
-whole log is held in memory.
+whole log is held in memory, and rewritten on every open, which takes room on
+the disk for a second copy.
 
 ## Source
 

@@ -29,7 +29,7 @@ with twenty-three systems built from them.
 | Build and workflow engine | parallel task graph that skips unchanged work |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
 | Distributed SQL | the SQL database on Raft shards, with two-phase commit |
-| Search engine | polite crawler, inverted index, PageRank and search by meaning |
+| Search engine | polite crawler, inverted index, PageRank, search by meaning and hybrid ranking by rank fusion |
 | Collaborative editor | a sequence CRDT in browsers, offline editing, gossiping servers |
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |
 | Transparency log | an append-only Merkle log that witnesses keep honest |

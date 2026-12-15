@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/group"
+	"github.com/muratcanozdemir/data_structures/capstone/serve"
 )
 
 func TestCoordinatorRebalancesAndFencesOldMembers(t *testing.T) {
@@ -173,7 +174,7 @@ func TestClusterKeepsOrderThroughLossAndRestart(t *testing.T) {
 	for range 12 {
 		produceOne()
 	}
-	l, err := net.Listen("tcp", c.config.Nodes["b1"])
+	l, err := serve.Relisten(c.config.Nodes["b1"], 10*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

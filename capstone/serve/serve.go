@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -63,6 +64,21 @@ func Key(dir, name string) (ed25519.PrivateKey, error) {
 		return nil, fmt.Errorf("%s is not a key", path)
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// Relisten listens on an address that was in use a moment ago, as a server's
+// is when it comes back after a stop. Something else may take the address in
+// between, such as another program's outgoing connection, so it tries again
+// until wait is over.
+func Relisten(address string, wait time.Duration) (net.Listener, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		listener, err := net.Listen("tcp", address)
+		if err == nil || time.Now().After(deadline) {
+			return listener, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // Run serves each address until interrupted or until one of them fails.

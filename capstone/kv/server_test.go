@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/serve"
 )
 
 type testCluster struct {
@@ -49,7 +51,7 @@ func newTestCluster(t *testing.T) *testCluster {
 func (c *testCluster) start(id string, listener net.Listener) {
 	if listener == nil {
 		var err error
-		if listener, err = net.Listen("tcp", c.config.Nodes[id]); err != nil {
+		if listener, err = serve.Relisten(c.config.Nodes[id], 10*time.Second); err != nil {
 			c.t.Fatal(err)
 		}
 	}

@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with eighteen systems built from them.
+with twenty systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -44,6 +44,8 @@ with eighteen systems built from them.
 clients experienced.
 
 ## Development
+
+`make help` lists the targets below, and `make test` runs both test suites.
 
 ```sh
 python3 -m unittest discover -t . -s tests   # Python, including doc examples

@@ -1,0 +1,76 @@
+name: Fuzz
+
+# The other workflow runs each fuzz target on its seed inputs only. This one
+# searches for new ones.
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays
+  workflow_dispatch:
+    inputs:
+      time:
+        description: How long to run each target
+        default: 10m
+  pull_request:
+    paths: [.github/workflows/fuzz.yml] # a short run, to check the job itself
+
+permissions:
+  contents: read
+
+jobs:
+  # Found rather than listed, so that a new target is not left out.
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.find.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        working-directory: capstone
+        run: |
+          targets=$(grep -rHoP '^func \KFuzz\w+' --include='*_test.go' . |
+            jq -Rsc 'split("\n") | map(select(. != "") | split(":") |
+              {package: (.[0] | sub("/[^/]*$"; "")), name: .[1]})')
+          test "$targets" != "[]"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    needs: targets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+    name: ${{ matrix.target.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: capstone/go.mod
+          cache: false # no dependencies to cache
+      - id: cache
+        run: echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
+      # The inputs found so far, so that each run goes on where the last ended.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.cache.outputs.dir }}
+          key: fuzz-${{ matrix.target.name }}-${{ github.run_id }}
+          restore-keys: fuzz-${{ matrix.target.name }}-
+      - name: Fuzz
+        working-directory: capstone
+        env:
+          PACKAGE: ${{ matrix.target.package }}
+          NAME: ${{ matrix.target.name }}
+          TIME: ${{ github.event_name == 'pull_request' && '30s' || inputs.time || '10m' }}
+        run: go test "./$PACKAGE" -run '^$' -fuzz "^$NAME\$" -fuzztime "$TIME"
+      # Go writes an input that fails beside the test. Commit it with the fix,
+      # and every test run after will try it.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failing-input-${{ matrix.target.name }}
+          path: capstone/${{ matrix.target.package }}/testdata/fuzz/
+          if-no-files-found: ignore

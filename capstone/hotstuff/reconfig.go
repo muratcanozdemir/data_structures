@@ -101,7 +101,11 @@ func (n *Node) adopt(block *Block) {
 	n.replicas = replicas
 	n.ids = slices.Sorted(maps.Keys(replicas))
 	n.faults = (len(n.ids) - 1) / 3
+	n.changes = append(n.changes, *block.Change)
 }
+
+// Changes returns the changes committed so far, oldest first.
+func (n *Node) Changes() []Change { return slices.Clone(n.changes) }
 
 // ANCHOR: handover
 
@@ -111,13 +115,22 @@ func (n *Node) adopt(block *Block) {
 // old epoch is dropped; its commands are still queued and are proposed again.
 func (n *Node) handover(block *Block, proof QC) {
 	n.adopt(block)
+	n.state.Proofs = append(slices.Clip(n.state.Proofs), proof)
+	if path := n.path(n.base, proof.Block); path != nil && uint64(len(n.state.Paths)) == n.epoch-1 {
+		n.state.Paths = append(slices.Clip(n.state.Paths), Path{path, proof})
+	}
+	n.waiting = nil
+	n.startEpoch(block)
+}
+
+// startEpoch sets the replica to build on the block that ended the last one.
+func (n *Node) startEpoch(block *Block) {
 	first := QC{View: block.View, Block: n.base}
 	n.state.View, n.state.Voted = block.View+1, block.View
 	n.state.Locked, n.state.High = first, first
-	n.state.Proofs = append(slices.Clip(n.state.Proofs), proof)
 	n.dirty = true
 
-	n.tc, n.waiting, n.change = nil, nil, nil
+	n.tc, n.change = nil, nil
 	n.proposed, n.timedOut, n.failures, n.elapsed = 0, 0, 0, 0
 	clear(n.votes)
 	clear(n.timeouts)

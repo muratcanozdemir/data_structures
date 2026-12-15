@@ -134,6 +134,31 @@ replicas is trusting machines nobody is looking after. A client asks the
 replicas for the changes, and believes one that *f* + 1 of the set it replaces
 report and the administrator signed.
 
+## Throwing away the past
+
+Blocks arrive for as long as the store runs, idle or not. So every so many views,
+each replica signs the state it has after a certain block: the first committed
+block past each multiple of that number, which all of them pick alike. When a
+quorum has signed the same state after the same block, that is a *checkpoint*,
+and everything before the block is discarded. A restarted replica takes up the
+state and replays only what came after.
+
+A replica that asks for discarded blocks is given the checkpoint instead. It
+must not take the sender's word, so the checkpoint has to prove itself:
+
+```go
+{{#include ../capstone/hotstuff/checkpoint.go:install}}
+```
+
+The replica may have been away for changes of the set, or be new to it, and the
+blocks that carried them may be gone. Each change is therefore kept with the
+three certified blocks that committed it, which anyone holding the old set's keys
+can check. That grows with the number of changes, and with nothing else.
+
+`bftkv` takes a checkpoint every 128 views by default. The
+[ledger](ledger.md) takes none: its history is the thing being proved, so it
+keeps every block.
+
 ## The same attack
 
 The liar in the lab is a real replica whose messages are tampered with. When it
@@ -248,15 +273,17 @@ either of them lies.
 - **HotStuff** rather than PBFT: a new leader needs less traffic, for one more round.
 - **A change ends an epoch**, so the old and new sets never have to agree with each other.
 - **An administrator's signature** decides membership, instead of the replicas voting on one another.
-- **Blocks and data in memory**, replayed from the beginning after a restart, which keeps storage simple and limits how long a cluster can run.
+- **Data in memory**, rebuilt after a restart from the last checkpoint and the blocks since, which keeps storage simple and limits how much the store can hold.
 
 ## Limitations
 
 - **Passing is not proof.** The lab tries the lies written into it. A cleverer
   liar might find something it does not.
-- Blocks and data are kept in memory and the log on disk is never compacted. An
-  idle cluster still appends empty blocks, a few a second.
-- A restarted or new replica replays every block from the beginning.
+- All data is kept in memory, and each checkpoint writes all of it, and sends it
+  whole to a replica that is behind.
+- An idle cluster still appends empty blocks, a few a second, until the next
+  checkpoint discards them.
+- The ledger keeps every block, and a restarted replica of it replays them all.
 - Clients are fixed, and keys are generated into one directory.
 - The administrator is trusted completely. One key decides who the replicas are.
 - A retired set must stay honest until everyone has moved on. If three of its

@@ -59,6 +59,8 @@ const (
 	Chain                           // answers Fetch
 	Behind                          // says the sender is in an earlier epoch than the receiver
 	Handover                        // gives the certificate that ended an epoch
+	Attest                          // signs a checkpoint
+	Snapshot                        // gives a checkpoint in place of blocks discarded
 )
 
 // Message is everything one replica says to another.
@@ -72,11 +74,16 @@ type Message struct {
 	HighQC   *QC    // Timeout: the newest certificate the sender knows; Handover
 	TC       *TC    // why the sender is in its view, if the last one timed out
 	Blocks   []Block
-	// Signature is the sender's, on a proposal, vote or timeout.
+	// Digest is of the state in an Attest.
+	Digest     Hash
+	Checkpoint *Checkpoint // Snapshot
+	Paths      []Path      // Snapshot: how each epoch before it ended
+	// Signature is the sender's, on a proposal, vote, timeout or checkpoint.
 	Signature []byte
 }
 
-// Statement is what a replica signs: kind is "propose", "vote" or "timeout".
+// Statement is what a replica signs: kind is "propose", "vote", "timeout" or
+// "checkpoint".
 // The kind keeps one statement from being passed off as another, and the epoch
 // keeps one replica set's from counting in another.
 func Statement(kind string, epoch, view uint64, block Hash) []byte {

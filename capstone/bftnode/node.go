@@ -7,8 +7,8 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/gob"
+	"fmt"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
@@ -33,7 +33,14 @@ type Config struct {
 	// Apply is given each committed block's commands, in order, with the node
 	// locked. It is also given every earlier block again after a restart.
 	Apply func(commands [][]byte)
-	Disk  disk.FS // where state is kept; nil means the real disk
+	// CheckpointEvery is how many views pass between checkpoints; zero means
+	// none are taken, and the log grows for ever. With it, Snapshot must return
+	// what Apply has built, the same bytes on every honest replica, and Restore
+	// must take such bytes up in its place.
+	CheckpointEvery uint64
+	Snapshot        func() []byte
+	Restore         func(state []byte) error
+	Disk            disk.FS // where state is kept; nil means the real disk
 	// Fatal, if set, is called in place of a panic when the disk fails. The
 	// node must then be closed. It is called with the node locked.
 	Fatal func(error)
@@ -49,7 +56,7 @@ type Node struct {
 	id      string
 	client  *http.Client
 	storage *hotstuff.FileStorage
-	apply   func([][]byte)
+	config  Config
 	done    context.Context
 	stop    context.CancelFunc
 	workers sync.WaitGroup
@@ -57,7 +64,7 @@ type Node struct {
 	mu      sync.Mutex // also guards the state machine
 	node    *hotstuff.Node
 	peers   map[string]peer
-	changes []hotstuff.Change // committed, oldest first
+	dialled int // how many changes' members have been
 	closed  bool
 }
 
@@ -72,12 +79,12 @@ func Open(config Config) (*Node, error) {
 	}
 	node, err := hotstuff.New(hotstuff.Config{ID: config.ID, Replicas: config.Replicas,
 		Admin: config.Admin, Key: config.Key, Storage: storage,
-		Fatal: config.Fatal})
+		CheckpointEvery: config.CheckpointEvery, Fatal: config.Fatal})
 	if err != nil {
 		storage.Close()
 		return nil, err
 	}
-	n := &Node{id: config.ID, storage: storage, node: node, apply: config.Apply,
+	n := &Node{id: config.ID, storage: storage, node: node, config: config,
 		client: &http.Client{Timeout: 10 * time.Second, Transport: config.Transport},
 		peers:  map[string]peer{}}
 	n.done, n.stop = context.WithCancel(context.Background())
@@ -136,15 +143,25 @@ func (n *Node) Locked(act func()) {
 	}
 	act()
 	messages := n.node.Messages() // saves, before anything is applied or sent
-	for _, block := range n.node.Committed() {
-		n.apply(block.Commands)
-		if c := block.Change; c != nil {
-			n.changes = append(n.changes, *c)
-			for id, m := range c.Members {
-				n.dial(id, m.Address)
-			}
+	if state, ok := n.node.Restored(); ok {
+		// Carrying on from some other state would give wrong answers.
+		if err := n.config.Restore(state); err != nil {
+			n.fail(err)
+			return
 		}
 	}
+	for _, block := range n.node.Committed() {
+		n.config.Apply(block.Commands)
+		if n.node.Due(block) {
+			n.node.Checkpoint(block, n.config.Snapshot())
+		}
+	}
+	for changes := n.node.Changes(); n.dialled < len(changes); n.dialled++ {
+		for id, m := range changes[n.dialled].Members {
+			n.dial(id, m.Address)
+		}
+	}
+	messages = append(messages, n.node.Messages()...) // of checkpoints
 	for _, m := range messages {
 		select { // never block: consensus copes with lost messages
 		case n.peers[m.To].queue <- m: // nil, so never, if there is no address
@@ -153,13 +170,22 @@ func (n *Node) Locked(act func()) {
 	}
 }
 
+// fail stops the replica from doing anything more.
+func (n *Node) fail(err error) {
+	if n.config.Fatal == nil {
+		panic(fmt.Sprintf("hotstuff %s: %v", n.id, err))
+	}
+	n.closed = true
+	n.config.Fatal(err)
+}
+
 // Reconfigure queues a change to the replica set. Like Submit, it must be
 // called from within Locked.
 func (n *Node) Reconfigure(change hotstuff.Change) error { return n.node.Reconfigure(change) }
 
 // Changes returns the changes committed so far, oldest first. It must be called
 // from within Locked.
-func (n *Node) Changes() []hotstuff.Change { return slices.Clone(n.changes) }
+func (n *Node) Changes() []hotstuff.Change { return n.node.Changes() }
 
 // Member reports whether this replica is in the current set. It must be called
 // from within Locked.

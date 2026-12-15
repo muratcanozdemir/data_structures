@@ -2,18 +2,12 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"flag"
 	"log"
 	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
-	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/kv"
+	"github.com/muratcanozdemir/data_structures/capstone/serve"
 )
 
 func main() {
@@ -30,12 +24,8 @@ func main() {
 }
 
 func run(id, configPath, data string) error {
-	text, err := os.ReadFile(configPath)
-	if err != nil {
-		return err
-	}
 	var config kv.Config
-	if err := json.Unmarshal(text, &config); err != nil {
+	if err := serve.Config(configPath, &config); err != nil {
 		return err
 	}
 	node, err := kv.Open(id, data, config, kv.Options{})
@@ -44,19 +34,6 @@ func run(id, configPath, data string) error {
 	}
 	defer node.Close()
 
-	server := &http.Server{Addr: config.Nodes[id], Handler: node.Handler(),
-		ReadHeaderTimeout: 5 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go func() {
-		<-ctx.Done()
-		deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		server.Shutdown(deadline)
-	}()
-	log.Printf("node %s listening on %s", id, server.Addr)
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
+	log.Printf("node %s", id)
+	return serve.Run(map[string]http.Handler{config.Nodes[id]: node.Handler()})
 }

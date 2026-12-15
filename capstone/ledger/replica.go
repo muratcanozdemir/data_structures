@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bftnode"
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 )
 
 const (
@@ -144,7 +145,7 @@ func (r *Replica) Handler() http.Handler {
 			http.Error(w, "no such batch", http.StatusNotFound)
 			return
 		}
-		reply(w, signedHeader{header, r.id, ed25519.Sign(r.key, header.Signed())})
+		jsonhttp.Reply(w, signedHeader{header, r.id, ed25519.Sign(r.key, header.Signed())})
 	})
 	return mux
 }
@@ -166,7 +167,7 @@ func (r *Replica) serveTransfer(w http.ResponseWriter, request *http.Request) {
 	case o.refused != "":
 		http.Error(w, o.refused, http.StatusConflict)
 	default:
-		reply(w, accepted{o.height})
+		jsonhttp.Reply(w, accepted{o.height})
 	}
 }
 

@@ -26,6 +26,18 @@ suits code that must be careful about disks.
 | `record` | checksummed logs, atomic file replacement | [Write-ahead log](wal.md) |
 | `kv` | state machine, routing, HTTP | |
 
+The commands and servers built on these share a few more packages, which no
+page is about:
+
+| Package | Role |
+|---|---|
+| `serve` | reads a JSON config, keeps signing keys, runs HTTP servers until interrupted |
+| `jsonhttp` | makes and answers HTTP requests whose bodies are JSON |
+| `outbox` | sends the messages queued for one peer, in order, as gob over HTTP |
+
+The package `compare` is the experiment of [Raft against a leaderless
+store](compare.md), run by `cmd/compare`.
+
 ## Run it
 
 From `capstone/`, start the five nodes of `cluster.json`, each in its own

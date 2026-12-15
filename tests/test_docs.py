@@ -27,3 +27,24 @@ class DocExamplesTest(unittest.TestCase):
                 self.assertTrue((DOCS / path).is_file(), f"{page.name}: {path}")
                 if anchor:
                     self.assertIn(f"ANCHOR: {anchor}\n", (DOCS / path).read_text())
+
+
+class CapstoneCoverageTest(unittest.TestCase):
+    def test_every_package_is_in_the_book(self):
+        root = DOCS.parent
+        text = (root / "README.md").read_text() + "".join(p.read_text() for p in DOCS.glob("*.md"))
+        for path in sorted((root / "capstone").iterdir()):
+            if not path.is_dir() or not any(path.glob("*.go")):
+                continue
+            name = path.name
+            with self.subTest(package=name):
+                self.assertRegex(text, rf"`{name}`|capstone/{name}\b|\./{name}\b|/{name}/", f"{name} is in no page")
+
+    def test_capstone_count(self):
+        root = DOCS.parent
+        readme = (root / "README.md").read_text()
+        rows = re.search(r"## Capstones.*?\n\n(.*?)\n\n", readme, re.S).group(1).splitlines()[2:]
+        intro = re.search(r"(\w+) capstones, written in Go", (DOCS / "introduction.md").read_text()).group(1)
+        words = "eighteen nineteen twenty".split()
+        self.assertEqual(words.index(intro.lower()) + 18, len(rows), "introduction.md")
+        self.assertIn(f"{intro.lower()} systems", readme)

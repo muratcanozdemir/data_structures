@@ -58,6 +58,7 @@ type message struct {
 	response       *answer     // set on the way back
 	gaveUp         bool        // the response is only the caller's timeout
 	sent           int         // when the call was made, in ticks
+	by             string      // the node that made the call
 }
 
 type answer struct {
@@ -235,7 +236,7 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 	}
 	m := message{from: t.from, to: strings.TrimSuffix(r.URL.Host, ".lab:1"), path: r.URL.Path, header: r.Header, body: body,
-		method: r.Method, query: r.URL.RawQuery}
+		method: r.Method, query: r.URL.RawQuery, by: t.from}
 	if strings.HasPrefix(m.path, "/shard/") || (t.s.system.calls != nil && t.s.system.calls(m.path)) {
 		m.reply = make(chan answer, 1)
 	}
@@ -322,13 +323,13 @@ func (s *sim) settle() {
 	waiting := s.serving[:0]
 	for _, c := range s.serving {
 		if s.lives[c.m.to] != c.life { // the connection died with the node
-			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply,
+			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, by: c.m.by,
 				response: &answer{err: syscall.ECONNRESET}, sent: c.m.sent})
 			continue
 		}
 		select {
 		case a := <-c.done:
-			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, response: &a, sent: c.m.sent})
+			batch = append(batch, message{from: c.m.to, to: c.m.from, path: c.m.path, reply: c.m.reply, by: c.m.by, response: &a, sent: c.m.sent})
 		default:
 			waiting = append(waiting, c)
 		}
@@ -476,11 +477,41 @@ func (s *sim) stop(id string) {
 	s.mu.Unlock()
 	s.disks[id].After(0, nil) // any power cut still to come no longer will
 	s.mend(id)
+	s.abandon(id)
 	if err := s.nodes[id].close(); err != nil {
 		s.t.Fatal(err)
 	}
 	s.nodes[id] = nil
 	s.settle()
+}
+
+// abandon fails the calls a stopped node was waiting on, one at a time and in a
+// set order. Closing the node waits for them, and nothing else would answer
+// while the simulator does: the clock would run on until their own timers
+// expired, on every node at once, and what followed would be a race.
+func (s *sim) abandon(id string) {
+	synctest.Wait()
+	var calls []message
+	take := func(m message) bool {
+		if m.by != id || m.reply == nil {
+			return false
+		}
+		calls = append(calls, m)
+		return true
+	}
+	s.mu.Lock()
+	s.outbox = slices.DeleteFunc(s.outbox, take)
+	s.mu.Unlock()
+	s.network = slices.DeleteFunc(s.network, take)
+	s.serving = slices.DeleteFunc(s.serving, func(c call) bool { return take(c.m) })
+	slices.SortStableFunc(calls, func(a, b message) int {
+		return cmp.Or(strings.Compare(a.from+a.to+a.path+a.query, b.from+b.to+b.path+b.query), bytes.Compare(a.body, b.body))
+	})
+	for _, m := range calls {
+		m.reply <- answer{err: syscall.ECONNRESET}
+		synctest.Wait()
+		time.Sleep(time.Nanosecond)
+	}
 }
 
 // failure is a node that lost power in the middle of writing, and its disk as
@@ -518,7 +549,7 @@ func (s *sim) bury() {
 		if s.nodes[id] != nil {
 			s.note("%s gives up on its disk", id)
 			s.mu.Lock()
-			s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == id })
+			s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == id && m.reply == nil })
 			s.mu.Unlock()
 			s.stop(id)
 		}
@@ -527,7 +558,7 @@ func (s *sim) bury() {
 	for _, f := range failing {
 		s.powerOff(f.id, f.after)
 		s.mu.Lock()
-		s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == f.id })
+		s.outbox = slices.DeleteFunc(s.outbox, func(m message) bool { return m.from == f.id && m.reply == nil })
 		s.mu.Unlock()
 	}
 	for _, f := range failing {

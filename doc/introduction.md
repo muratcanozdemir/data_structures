@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Twenty capstones, written in Go, put these to work:
+Twenty-one capstones, written in Go, put these to work:
 
 - a [Raft key-value store](capstone.md) that stays consistent,
 - a [leaderless store](dynamo.md) that stays writable, and an
@@ -17,7 +17,7 @@ Twenty capstones, written in Go, put these to work:
 - an [API gateway](gateway.md) with distributed rate limiting,
 - a [proximity and routing service](proximity.md) with a map in the browser,
 - a [SQL database](sql_database.md) with a cost-based optimizer and multi-version
-  concurrency control,
+  concurrency control, and a [columnar engine](columnar.md) beside it,
 - a [message broker](broker.md) with replicated partitions and consumer groups,
 - a [build and workflow engine](workflow.md) that skips unchanged work,
 - a [lock service](lock_service.md) with leases and fencing tokens,

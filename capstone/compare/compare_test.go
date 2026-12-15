@@ -31,3 +31,21 @@ func TestPartitionBehaviour(t *testing.T) {
 		t.Errorf("dynamo: %+v", dynamo)
 	}
 }
+
+// The two storage layouts must give the same answers; the book times them.
+func TestRowsVsColumns(t *testing.T) {
+	l, err := RowsVsColumns(3000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.EncodedBytes >= l.RawBytes {
+		t.Errorf("encoding saved nothing: %+v", l)
+	}
+	if len(l.Queries) != len(engineQueries) {
+		t.Fatalf("%d queries ran", len(l.Queries))
+	}
+	// day rises with id, so a two-day range sits in a few chunks.
+	if q := l.Queries[1]; q.ChunksSkipped == 0 {
+		t.Errorf("no chunk skipped: %+v", q)
+	}
+}

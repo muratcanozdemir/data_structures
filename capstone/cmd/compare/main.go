@@ -12,7 +12,12 @@ import (
 
 func main() {
 	keys := flag.Int("keys", 50, "number of keys to write")
+	rows := flag.Int("rows", 0, "instead, load this many events into the row store and the column store and time five queries")
 	flag.Parse()
+	if *rows > 0 {
+		engines(*rows)
+		return
+	}
 	results, err := compare.Run(*keys)
 	if err != nil {
 		log.Fatal(err)
@@ -29,4 +34,16 @@ func main() {
 	row("conflicting keys after heal", raft.Conflicts, dynamo.Conflicts)
 	row("acknowledged writes lost", raft.LostWrites, dynamo.LostWrites)
 	row("agreement after heal", raft.Healing.Round(time.Millisecond), dynamo.Healing.Round(time.Millisecond))
+}
+
+func engines(rows int) {
+	l, err := compare.RowsVsColumns(rows)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%d events; the column store holds them in %d KiB encoded, %d KiB if stored as they are\n\n", l.Rows, l.EncodedBytes>>10, l.RawBytes>>10)
+	fmt.Printf("%12s %12s %8s  %s\n", "rows (sqldb)", "columns", "skipped", "query")
+	for _, q := range l.Queries {
+		fmt.Printf("%12v %12v %4d/%-3d  %s\n", q.Row.Round(time.Microsecond), q.Column.Round(time.Microsecond), q.ChunksSkipped, q.Chunks, q.SQL)
+	}
 }

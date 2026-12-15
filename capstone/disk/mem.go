@@ -226,6 +226,27 @@ func (m *Mem) Open(path string) (File, error) {
 	return &handle{m, file, path}, nil
 }
 
+// ReadDir implements FS.
+func (m *Mem) ReadDir(dir string) ([]string, error) {
+	dir = filepath.Clean(dir)
+	if err := m.read(); err != nil {
+		return nil, &fs.PathError{Op: "readdir", Path: dir, Err: err}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := m.lookup("readdir", dir); err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for name := range m.now {
+		if name != dir && filepath.Dir(name) == dir {
+			names = append(names, filepath.Base(name))
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
 // create adds a file or directory, whose parent must exist.
 func (m *Mem) create(path string, dir bool) (*inode, error) {
 	if m.full {
@@ -368,6 +389,12 @@ type handle struct {
 func (h *handle) Name() string { return h.name }
 func (h *handle) Close() error { return nil }
 
+func (h *handle) Size() (int64, error) {
+	h.m.mu.Lock()
+	defer h.m.mu.Unlock()
+	return int64(len(h.file.data)), nil
+}
+
 func (h *handle) Write(p []byte) (n int, err error) {
 	err = h.m.change(func(fail error) error {
 		n = len(p)
@@ -447,13 +474,42 @@ func (m *Mem) Rot(rng *rand.Rand) string {
 		return ""
 	}
 	name := names[rng.IntN(len(names))]
+	m.flip(name, rng.IntN(len(m.now[name].data)*8))
+	return name
+}
+
+// Flip flips one bit of a file, counted from its start.
+func (m *Mem) Flip(path string, bit int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	file, err := m.lookup("flip", path)
+	if err == nil && bit/8 < len(file.data) {
+		m.flip(filepath.Clean(path), bit)
+	}
+	return err
+}
+
+func (m *Mem) flip(name string, bit int) {
 	file := m.now[name]
-	bit := rng.IntN(len(file.data) * 8)
 	file.data = bytes.Clone(file.data)
 	file.data[bit/8] ^= 1 << (bit % 8)
 	if bit/8 < len(file.synced) {
 		file.synced = bytes.Clone(file.synced)
 		file.synced[bit/8] ^= 1 << (bit % 8)
 	}
-	return name
+}
+
+// Lose removes a directory and all that is in it, for good, as a replaced disk
+// would.
+func (m *Mem) Lose(dir string) {
+	dir = filepath.Clean(dir)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, names := range []map[string]*inode{m.now, m.durable} {
+		for name := range names {
+			if name == dir || strings.HasPrefix(name, dir+"/") {
+				delete(names, name)
+			}
+		}
+	}
 }

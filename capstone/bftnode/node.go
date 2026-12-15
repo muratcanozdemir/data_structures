@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
 	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 )
@@ -32,6 +33,10 @@ type Config struct {
 	// Apply is given each committed block's commands, in order, with the node
 	// locked. It is also given every earlier block again after a restart.
 	Apply func(commands [][]byte)
+	Disk  disk.FS // where state is kept; nil means the real disk
+	// Fatal, if set, is called in place of a panic when the disk fails. The
+	// node must then be closed. It is called with the node locked.
+	Fatal func(error)
 }
 
 type peer struct {
@@ -61,12 +66,13 @@ func Open(config Config) (*Node, error) {
 	if config.Tick == 0 {
 		config.Tick = 100 * time.Millisecond
 	}
-	storage, err := hotstuff.OpenFileStorage(config.Dir)
+	storage, err := hotstuff.OpenFileStorageOn(disk.Or(config.Disk), config.Dir)
 	if err != nil {
 		return nil, err
 	}
 	node, err := hotstuff.New(hotstuff.Config{ID: config.ID, Replicas: config.Replicas,
-		Admin: config.Admin, Key: config.Key, Storage: storage})
+		Admin: config.Admin, Key: config.Key, Storage: storage,
+		Fatal: config.Fatal})
 	if err != nil {
 		storage.Close()
 		return nil, err

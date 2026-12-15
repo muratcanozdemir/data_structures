@@ -17,6 +17,7 @@ type File interface {
 	io.ReaderAt
 	io.Closer
 	Name() string
+	Size() (int64, error)
 	Sync() error
 	Truncate(size int64) error
 }
@@ -31,6 +32,7 @@ type FS interface {
 	CreateTemp(dir, pattern string) (File, error)
 	Rename(from, to string) error
 	Remove(path string) error
+	ReadDir(dir string) ([]string, error) // the names in dir, in order
 	// MkdirAll creates path and the parents it lacks, and unlike the os
 	// function returns only once they would survive a power cut.
 	MkdirAll(path string) error
@@ -69,7 +71,29 @@ func opened(f *os.File, err error) (File, error) {
 	if err != nil {
 		return nil, err
 	}
-	return f, nil
+	return file{f}, nil
+}
+
+type file struct{ *os.File }
+
+func (f file) Size() (int64, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return info.Size(), nil
+}
+
+func (system) ReadDir(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names, nil
 }
 
 func (s system) MkdirAll(path string) error {

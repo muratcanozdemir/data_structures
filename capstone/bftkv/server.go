@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bftnode"
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
 )
 
@@ -23,6 +24,8 @@ type Options struct {
 	Tick time.Duration
 	// Transport carries messages to other replicas; nil means real HTTP.
 	Transport http.RoundTripper
+	Disk      disk.FS     // where state is kept; nil means the real disk
+	Fatal     func(error) // see bftnode.Config
 }
 
 // session is what is remembered of a client: its last command and the reply.
@@ -54,6 +57,7 @@ func Open(id, dir string, config Config, key ed25519.PrivateKey, options Options
 		sessions: map[string]session{}, waiters: map[string][]waiter{}}
 	node, err := bftnode.Open(bftnode.Config{ID: id, Nodes: config.Nodes, Replicas: config.Replicas,
 		Admin: config.Admin, Key: key, Dir: dir, Tick: options.Tick, Transport: options.Transport,
+		Disk: options.Disk, Fatal: options.Fatal,
 		Apply: func(commands [][]byte) {
 			for _, data := range commands {
 				s.execute(data)

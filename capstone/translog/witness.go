@@ -41,6 +41,7 @@ type Witness struct {
 	log      string            // the log's base URL
 	peers    map[string]string // other witnesses
 	path     string
+	disk     disk.FS
 	detector *gossip.Detector
 	client   *http.Client
 
@@ -50,13 +51,18 @@ type Witness struct {
 
 // OpenWitness loads what the witness called name remembers in dir.
 func OpenWitness(dir, name string, trust Trust, key ed25519.PrivateKey, log string, peers map[string]string) (*Witness, error) {
-	w := &Witness{name: name, trust: trust, key: key, log: log, peers: peers,
+	return OpenWitnessOn(disk.OS, dir, name, trust, key, log, peers)
+}
+
+// OpenWitnessOn is OpenWitness on a given disk.
+func OpenWitnessOn(d disk.FS, dir, name string, trust Trust, key ed25519.PrivateKey, log string, peers map[string]string) (*Witness, error) {
+	w := &Witness{disk: d, name: name, trust: trust, key: key, log: log, peers: peers,
 		path:     filepath.Join(dir, name+".json"),
 		detector: gossip.New(name, slices.Sorted(maps.Keys(peers)), 5*time.Second),
 		client:   newClient(),
 	}
 	w.memory.Latest.Head = Head{Origin: trust.Origin, Root: mlog.EmptyRoot()}
-	data, err := record.ReadSealedOn(disk.OS, w.path)
+	data, err := record.ReadSealedOn(d, w.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return w, nil
 	}
@@ -73,7 +79,7 @@ func (w *Witness) save(m memory) error {
 	if err != nil {
 		return err
 	}
-	if err := record.WriteSealedOn(disk.OS, w.path, data); err != nil {
+	if err := record.WriteSealedOn(w.disk, w.path, data); err != nil {
 		return err
 	}
 	w.memory = m

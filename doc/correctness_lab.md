@@ -242,6 +242,12 @@ caught each:
 | syncing the directory of a new log | histories no server could produce |
 | syncing the parent of a new directory | the directory is missing |
 
+The [SQL database](sql_database.md) and the [transparency
+log](transparency_log.md) are not run in the lab. Their own tests use the same
+filesystem, and cut the power after each change to it in turn: every commit,
+entry and witness's memory that was reported saved must still be there, and no
+transaction there in part.
+
 ## Disks that refuse
 
 A disk can also say no. One in the lab may fail a write, a sync or a read a few
@@ -326,8 +332,8 @@ emptied, their files damaged, and nodes die for good.
 - Checksums notice damage, not tampering. A file that is missing, has lost its
   tail, or is an old but intact copy is not noticed.
 - The lab damages only the files of a server that is down.
-- The object store's shards and the [HotStuff](byzantine.md) logs stay on the
-  real disk, so neither power cuts nor failing disks reach them.
+- The [SQL database](sql_database.md) and the [transparency
+  log](transparency_log.md) meet power cuts only, in their own tests.
 - That the leaderless store waits for two copies before acknowledging is not
   checked: a synced copy survives everything but damage to that one disk.
 - No cuts between a client and a server.

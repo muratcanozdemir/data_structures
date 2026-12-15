@@ -138,13 +138,9 @@ func (s *sim) replicaSet(epoch uint64) []string {
 	return s.sets[epoch]
 }
 
-func openReplica(s *sim, id string, send http.RoundTripper) *bftkv.Server {
-	server, err := bftkv.Open(id, filepath.Join(s.dir, id), bftConfig(s), labKey(id),
-		bftkv.Options{Tick: tick, Transport: send})
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	return server
+func openReplica(s *sim, id string, send http.RoundTripper) (*bftkv.Server, error) {
+	return bftkv.Open(id, filepath.Join(s.dir, id), bftConfig(s), labKey(id),
+		bftkv.Options{Tick: tick, Transport: send, Disk: s.disks[id], Fatal: s.halt(id)})
 }
 
 // bftSystem: the same three keys on four HotStuff replicas. With a liar there
@@ -157,7 +153,10 @@ var bftSystem = system{
 	// some runs answer just under the usual 20.
 	least: 15,
 	start: func(s *sim, id string) node {
-		server := openReplica(s, id, s.transport(id))
+		server, err := openReplica(s, id, s.transport(id))
+		if err != nil {
+			return s.cannotStart(id, err)
+		}
 		return node{server.Handler(), server.Close}
 	},
 	next: func(s *sim, c int) request {
@@ -285,7 +284,10 @@ func (s *sim) leaderAfter(epoch, view uint64) string {
 // proposes, votes for every block it sees, and tells clients whatever it likes.
 func byzantine(s *sim, id string) node {
 	lies := &corrupter{s: s, id: id, send: s.transport(id)}
-	server := openReplica(s, id, lies)
+	server, err := openReplica(s, id, lies)
+	if err != nil {
+		return s.cannotStart(id, err)
+	}
 	handler := server.Handler()
 	return node{close: server.Close, handler: http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {

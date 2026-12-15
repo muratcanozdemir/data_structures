@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -102,7 +101,7 @@ func (o *objects) start(s *sim, id string) node {
 	}
 	server, err := objstore.Open(id, filepath.Join(s.dir, id), config, options)
 	if err != nil {
-		s.t.Fatal(err)
+		return s.cannotStart(id, err)
 	}
 	o.servers[id] = server
 	return node{server.Handler(), server.Close}
@@ -148,14 +147,18 @@ func (o *objects) damage(s *sim) {
 	if o.dead[id] {
 		return
 	}
-	dir := filepath.Join(s.dir, id, "shards")
-	files, err := filepath.Glob(filepath.Join(dir, "*"))
-	if err != nil || len(files) == 0 {
+	d, dir := s.disks[id], filepath.Join(s.dir, id, "shards")
+	names, err := d.ReadDir(dir)
+	if err != nil || len(names) == 0 {
 		return
+	}
+	var files []string
+	for _, name := range names {
+		files = append(files, filepath.Join(dir, name))
 	}
 	if s.rng.IntN(2) == 0 {
 		s.note("empty the disk of %s", id)
-		err = os.RemoveAll(dir)
+		d.Lose(dir)
 	} else {
 		// Rather an object that is written once, where damage stays until
 		// something repairs it. Those were the first versions.
@@ -172,9 +175,10 @@ func (o *objects) damage(s *sim) {
 		file := files[s.rng.IntN(len(files))]
 		s.note("damage %s on %s", filepath.Base(file), id)
 		var data []byte
-		if data, err = os.ReadFile(file); err == nil && len(data) > 0 {
-			data[s.rng.IntN(len(data))] ^= 1 // the same length, one bit out
-			err = os.WriteFile(file, data, 0o600)
+		if data, err = d.ReadFile(file); err == nil && len(data) > 0 {
+			bit := 8 * s.rng.IntN(len(data))
+			data[bit/8] ^= 1 // the same length, one bit out
+			err = d.Flip(file, bit)
 			o.spoiled[file] = string(data)
 		}
 	}
@@ -362,7 +366,7 @@ func (o *objects) final(s *sim) []request {
 	damaged := func() (out []string) {
 		for _, file := range slices.Sorted(maps.Keys(o.spoiled)) {
 			id := filepath.Base(filepath.Dir(filepath.Dir(file)))
-			if data, err := os.ReadFile(file); err == nil && !o.dead[id] && string(data) == o.spoiled[file] {
+			if data, err := s.disks[id].ReadFile(file); err == nil && !o.dead[id] && string(data) == o.spoiled[file] {
 				out = append(out, file)
 			}
 		}
@@ -413,9 +417,7 @@ func (o *objects) final(s *sim) []request {
 	first := s.rng.IntN(len(left))
 	for _, i := range []int{first, (first + 1 + s.rng.IntN(len(left)-1)) % len(left)} {
 		s.note("empty the disk of %s", left[i])
-		if err := os.RemoveAll(filepath.Join(s.dir, left[i], "shards")); err != nil {
-			s.t.Fatal(err)
-		}
+		s.disks[left[i]].Lose(filepath.Join(s.dir, left[i], "shards"))
 	}
 	s.t.Logf("seed %d: %d disks damaged, %d nodes dead, %d shards rebuilt, %d moved",
 		s.seed, o.damages, o.deaths, o.repaired, o.moved)

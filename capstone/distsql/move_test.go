@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/ring"
 )
 
@@ -61,7 +62,7 @@ func whole() []arc { return []arc{{Lo: 0, Hi: math.MaxUint64}} }
 // apply puts a command through the log, as a replica would see it.
 func apply(t *testing.T, s *shard, c command) outcome {
 	t.Helper()
-	data, err := encode(c)
+	data, err := gobs.Encode(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +246,7 @@ func sum(reply string) (total int) {
 // Snapshots taken before shards could move hold a bare time in the oracle and
 // no ranges in a shard.
 func TestSnapshotsFromBeforeMoves(t *testing.T) {
-	old, err := encode(uint64(41))
+	old, err := gobs.Encode(uint64(41))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +260,7 @@ func TestSnapshotsFromBeforeMoves(t *testing.T) {
 
 	before := emptyState()
 	before.Versions["k"] = []version{{Commit: 1, Value: []byte("v")}}
-	if old, err = encode(before); err != nil {
+	if old, err = gobs.Encode(before); err != nil {
 		t.Fatal(err)
 	}
 	s := newShard(func() time.Duration { return 0 }, whole())

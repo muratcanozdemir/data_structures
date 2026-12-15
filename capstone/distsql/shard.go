@@ -1,13 +1,12 @@
 package distsql
 
 import (
-	"bytes"
-	"encoding/gob"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 )
 
 // history is how many timestamps behind the newest commit a version is kept.
@@ -279,7 +278,7 @@ func (s *shard) Apply(index uint64, data []byte) (any, error) {
 		return outcome{OK: true}, nil
 	}
 	var c command
-	if err := decode(data, &c); err != nil {
+	if err := gobs.Decode(data, &c); err != nil {
 		return nil, err
 	}
 	var result outcome
@@ -300,14 +299,14 @@ func (s *shard) Apply(index uint64, data []byte) (any, error) {
 
 func (s *shard) Applied() uint64           { return s.applied }
 func (s *shard) Close() error              { return nil }
-func (s *shard) Snapshot() ([]byte, error) { return encode(s.state) }
+func (s *shard) Snapshot() ([]byte, error) { return gobs.Encode(s.state) }
 
 func (s *shard) Restore(index uint64, snapshot []byte) error {
 	if index <= s.applied {
 		return nil
 	}
 	state := emptyState() // gob leaves out what is empty, so start with that
-	if err := decode(snapshot, &state); err != nil {
+	if err := gobs.Decode(snapshot, &state); err != nil {
 		return err
 	}
 	if !state.Placed {
@@ -320,11 +319,3 @@ func (s *shard) Restore(index uint64, snapshot []byte) error {
 	}
 	return nil
 }
-
-func encode(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(value)
-	return buffer.Bytes(), err
-}
-
-func decode(data []byte, into any) error { return gob.NewDecoder(bytes.NewReader(data)).Decode(into) }

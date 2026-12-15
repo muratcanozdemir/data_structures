@@ -7,9 +7,7 @@
 package kv
 
 import (
-	"bytes"
 	"context"
-	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 	"github.com/muratcanozdemir/data_structures/capstone/raft"
 	"github.com/muratcanozdemir/data_structures/capstone/ring"
@@ -124,12 +123,12 @@ func (s *Server) serve(op int) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(request.Context(), requestTimeout)
 		defer cancel()
-		var encoded bytes.Buffer
-		if err := gob.NewEncoder(&encoded).Encode(c); err != nil {
+		encoded, err := gobs.Encode(c)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		applied, err := s.host.Execute(ctx, shard, encoded.Bytes())
+		applied, err := s.host.Execute(ctx, shard, encoded)
 		result, _ := applied.(Result)
 		switch {
 		case errors.Is(err, group.ErrNotLeader):

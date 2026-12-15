@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/reconcile"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
@@ -75,7 +76,7 @@ func peer[In, Out any](n *Node, handle func(In) (Out, error), from func(In) stri
 		data, err := io.ReadAll(http.MaxBytesReader(w, request.Body, maxMessage))
 		var in In
 		if err == nil {
-			err = decode(data, &in)
+			err = gobs.Decode(data, &in)
 		}
 		if err != nil {
 			http.Error(w, "bad message", http.StatusBadRequest)
@@ -88,7 +89,7 @@ func peer[In, Out any](n *Node, handle func(In) (Out, error), from func(In) stri
 		}
 		out, err := handle(in)
 		if err == nil {
-			data, err = encode(out)
+			data, err = gobs.Encode(out)
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -106,7 +107,7 @@ func (n *Node) call(to, path string, in, out any) error {
 	if n.blocked(to) {
 		return errors.New("partitioned")
 	}
-	body, err := encode(in)
+	body, err := gobs.Encode(in)
 	if err != nil {
 		return err
 	}
@@ -127,7 +128,7 @@ func (n *Node) call(to, path string, in, out any) error {
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: %s", to, response.Status)
 	}
-	return decode(data, out)
+	return gobs.Decode(data, out)
 }
 
 func (n *Node) sendRecord(to, key string, record Record, hintFor string) error {

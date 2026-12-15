@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 )
 
@@ -80,7 +81,7 @@ func (n *Node) answer(peer string, m syncMessage) (syncMessage, error) {
 	}
 	incoming := map[string]Record{}
 	if len(m.Records) > 0 {
-		if err := decode(m.Records, &incoming); err != nil {
+		if err := gobs.Decode(m.Records, &incoming); err != nil {
 			return out, err
 		}
 	}
@@ -116,7 +117,7 @@ func (n *Node) answer(peer string, m syncMessage) (syncMessage, error) {
 	}
 	var err error
 	if len(records) > 0 {
-		out.Records, err = encode(records)
+		out.Records, err = gobs.Encode(records)
 	}
 	return out, err
 }

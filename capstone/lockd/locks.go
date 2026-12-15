@@ -5,11 +5,11 @@
 package lockd
 
 import (
-	"bytes"
-	"encoding/gob"
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 )
 
 // Operations.
@@ -127,16 +127,14 @@ type savedTable struct {
 }
 
 func (t *table) snapshot() ([]byte, error) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(savedTable{t.locks})
-	return buffer.Bytes(), err
+	return gobs.Encode(savedTable{t.locks})
 }
 
 // restoreTable starts every lease afresh: this node cannot tell how much of
 // each had passed.
 func restoreTable(data []byte, now func() time.Duration) (*table, error) {
 	var saved savedTable
-	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&saved); err != nil {
+	if err := gobs.Decode(data, &saved); err != nil {
 		return nil, err
 	}
 	t := newTable(now)

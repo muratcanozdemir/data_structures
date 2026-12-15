@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
 )
@@ -162,7 +163,7 @@ func fill(t *testing.T, dir string, keys int, record func(int) (string, Record))
 	var batch []lsm.Op
 	for i := range keys {
 		key, r := record(i)
-		data, err := encode(r)
+		data, err := gobs.Encode(r)
 		if err != nil {
 			t.Fatal(err)
 		}

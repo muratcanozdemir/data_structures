@@ -1,7 +1,6 @@
 package lockd
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/gob"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/paxos"
@@ -246,7 +246,7 @@ func (s *Server) drain() {
 	for _, e := range entries {
 		var c Command
 		var result Result
-		if len(e.Value) > 0 && gob.NewDecoder(bytes.NewReader(e.Value)).Decode(&c) == nil {
+		if len(e.Value) > 0 && gobs.Decode(e.Value, &c) == nil {
 			result = s.table.apply(e.Slot, c)
 		}
 		if w, ok := s.pending[e.Slot]; ok {
@@ -272,12 +272,12 @@ func (s *Server) execute(ctx context.Context, c Command) (Result, error) {
 	done := make(chan outcome, 1)
 	s.mu.Lock()
 	c.Lapsed = s.table.lapsed()
-	var buffer bytes.Buffer
-	if err := gob.NewEncoder(&buffer).Encode(c); err != nil {
+	buffer, err := gobs.Encode(c)
+	if err != nil {
 		s.mu.Unlock()
 		return Result{}, err
 	}
-	slot, ok := s.node.Propose(buffer.Bytes())
+	slot, ok := s.node.Propose(buffer)
 	if !ok {
 		s.mu.Unlock()
 		return Result{}, errNotLeader

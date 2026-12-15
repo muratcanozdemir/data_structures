@@ -1,7 +1,6 @@
 package columnar
 
 import (
-	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -180,13 +179,6 @@ type outRow struct {
 	key    sqldb.Value
 }
 
-func compareValues(a, b sqldb.Value) int {
-	if x, ok := a.(int64); ok {
-		return cmp.Compare(x, b.(int64))
-	}
-	return strings.Compare(a.(string), b.(string))
-}
-
 // project answers a query without aggregates.
 func (t *Table) project(p *plan, st *Stats) ([][]sqldb.Value, error) {
 	var rows []outRow
@@ -229,7 +221,7 @@ func (t *Table) project(p *plan, st *Stats) ([][]sqldb.Value, error) {
 			if p.s.Desc {
 				a, b = b, a
 			}
-			return compareValues(a.key, b.key)
+			return sqldb.Compare(a.key, b.key)
 		})
 	}
 	out := make([][]sqldb.Value, len(rows))
@@ -344,7 +336,7 @@ func (t *Table) aggregate(p *plan, st *Stats) ([][]sqldb.Value, error) {
 			if p.s.Desc {
 				a, b = b, a
 			}
-			return compareValues(a[p.order], b[p.order])
+			return sqldb.Compare(a[p.order], b[p.order])
 		})
 	}
 	return out, nil

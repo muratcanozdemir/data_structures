@@ -1,8 +1,6 @@
 package raft
 
 import (
-	"bytes"
-	"encoding/gob"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -97,7 +96,7 @@ func OpenFileStorageOn(d disk.FS, dir string) (*FileStorage, error) {
 func (f *FileStorage) Load() (state HardState, snapshot Snapshot, entries []Entry, err error) {
 	data, err := record.ReadSealedOn(f.disk, filepath.Join(f.dir, "snapshot"))
 	if err == nil {
-		err = decode(data, &snapshot)
+		err = gobs.Decode(data, &snapshot)
 	} else if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
@@ -117,7 +116,7 @@ func (f *FileStorage) Load() (state HardState, snapshot Snapshot, entries []Entr
 	var read []Entry
 	for _, payload := range records {
 		var r logRecord
-		if err = decode(payload, &r); err != nil {
+		if err = gobs.Decode(payload, &r); err != nil {
 			return
 		}
 		if r.State != nil {
@@ -165,7 +164,7 @@ func (f *FileStorage) Append(entries []Entry) error {
 }
 
 func (f *FileStorage) append(r logRecord) error {
-	data, err := encode(r)
+	data, err := gobs.Encode(r)
 	if err != nil {
 		return err
 	}
@@ -173,7 +172,7 @@ func (f *FileStorage) append(r logRecord) error {
 }
 
 func (f *FileStorage) SaveSnapshot(snapshot Snapshot, state HardState, suffix []Entry) error {
-	data, err := encode(snapshot)
+	data, err := gobs.Encode(snapshot)
 	if err != nil {
 		return err
 	}
@@ -185,7 +184,7 @@ func (f *FileStorage) SaveSnapshot(snapshot Snapshot, state HardState, suffix []
 
 // rewrite atomically replaces the log with one holding state and entries.
 func (f *FileStorage) rewrite(state HardState, entries []Entry) error {
-	rest, err := encode(logRecord{State: &state, Entries: entries})
+	rest, err := gobs.Encode(logRecord{State: &state, Entries: entries})
 	if err != nil {
 		return err
 	}
@@ -209,13 +208,3 @@ func (f *FileStorage) reopen(path string) error {
 
 // Close closes the log file.
 func (f *FileStorage) Close() error { return f.log.Close() }
-
-func encode(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(value)
-	return buffer.Bytes(), err
-}
-
-func decode(data []byte, into any) error {
-	return gob.NewDecoder(bytes.NewReader(data)).Decode(into)
-}

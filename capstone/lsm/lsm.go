@@ -4,7 +4,6 @@ package lsm
 
 import (
 	"bytes"
-	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -87,7 +87,7 @@ func Open(dir string, options Options) (*DB, error) {
 	db.log = log
 	for _, payload := range records {
 		var batch []Op
-		if err := gob.NewDecoder(bytes.NewReader(payload)).Decode(&batch); err != nil {
+		if err := gobs.Decode(payload, &batch); err != nil {
 			return nil, err
 		}
 		db.remember(batch)
@@ -99,11 +99,11 @@ func Open(dir string, options Options) (*DB, error) {
 func (db *DB) Write(batch ...Op) error {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	var buffer bytes.Buffer
-	if err := gob.NewEncoder(&buffer).Encode(batch); err != nil {
+	buffer, err := gobs.Encode(batch)
+	if err != nil {
 		return err
 	}
-	if err := db.log.Append(buffer.Bytes()); err != nil {
+	if err := db.log.Append(buffer); err != nil {
 		return err
 	}
 	db.remember(batch)

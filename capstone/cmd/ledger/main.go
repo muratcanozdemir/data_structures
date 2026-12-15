@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/ledger"
+	"github.com/muratcanozdemir/data_structures/capstone/serve"
 	"github.com/muratcanozdemir/data_structures/capstone/translog"
 )
 
@@ -27,18 +27,6 @@ func main() {
 	if err := demo(os.Stdout); err != nil {
 		log.Fatal(err)
 	}
-}
-
-// listen serves a handler, set later, on a free local port.
-func listen(handler *http.Handler) (url string, stop func(), err error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", nil, err
-	}
-	server := &http.Server{ReadHeaderTimeout: time.Second,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*handler).ServeHTTP(w, r) })}
-	go server.Serve(listener)
-	return "http://" + listener.Addr().String(), func() { server.Close() }, nil
 }
 
 func demo(out io.Writer) error {
@@ -64,7 +52,7 @@ func demo(out io.Writer) error {
 	witnesses := []string{"w1", "w2", "w3"}
 	for _, name := range append(append([]string{"log", "prover"}, replicas...), witnesses...) {
 		handlers[name] = new(http.Handler)
-		url, stop, err := listen(handlers[name])
+		url, stop, err := serve.Local(handlers[name])
 		if err != nil {
 			return err
 		}

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 	"github.com/muratcanozdemir/data_structures/capstone/limiter"
 	"github.com/muratcanozdemir/data_structures/capstone/lru"
@@ -137,7 +138,7 @@ func (s *Server) leads(w http.ResponseWriter, r *http.Request, name string) bool
 }
 
 func (s *Server) execute(w http.ResponseWriter, r *http.Request, name string, command any) (any, bool) {
-	data, err := encode(command)
+	data, err := gobs.Encode(command)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 		defer cancel()

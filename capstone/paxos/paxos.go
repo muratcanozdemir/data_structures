@@ -9,14 +9,13 @@
 package paxos
 
 import (
-	"bytes"
-	"encoding/gob"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -71,7 +70,7 @@ func OpenOn(d disk.FS, id string, peers []string, path string) (*Node, error) {
 	n := &Node{id: id, peers: peers, disk: d, path: path, log: log, slots: map[uint64]Entry{}}
 	for _, payload := range records {
 		var d durable
-		if err := gob.NewDecoder(bytes.NewReader(payload)).Decode(&d); err != nil {
+		if err := gobs.Decode(payload, &d); err != nil {
 			return nil, err
 		}
 		if d.Promised != nil {
@@ -181,11 +180,11 @@ func (n *Node) replace(s Snapshot) error {
 	}
 	var out []byte
 	for _, d := range records {
-		var buffer bytes.Buffer
-		if err := gob.NewEncoder(&buffer).Encode(d); err != nil {
+		buffer, err := gobs.Encode(d)
+		if err != nil {
 			return err
 		}
-		out = append(out, record.Encode(buffer.Bytes())...)
+		out = append(out, record.Encode(buffer)...)
 	}
 	if err := errors.Join(n.log.Close(), record.WriteFileOn(n.disk, n.path, out)); err != nil {
 		return err
@@ -452,10 +451,9 @@ func (n *Node) save(e Entry) {
 }
 
 func (n *Node) persist(d durable) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(d)
+	data, err := gobs.Encode(d)
 	if err == nil {
-		err = n.log.Append(buffer.Bytes())
+		err = n.log.Append(data)
 	}
 	if err != nil {
 		n.fail(err)

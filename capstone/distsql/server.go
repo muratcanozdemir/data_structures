@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 )
 
@@ -179,7 +180,7 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 		data = []byte{1}
 	case "move":
 		var err error
-		if data, err = encode(in.Move); err != nil {
+		if data, err = gobs.Encode(in.Move); err != nil {
 			return out, err
 		}
 	case "write":
@@ -187,7 +188,7 @@ func (s *Server) local(ctx context.Context, name string, in request) (response, 
 			s.host.Read(name, func(m group.Machine) { in.Command = m.(*shard).expired(in.Command) })
 		}
 		var err error
-		if data, err = encode(in.Command); err != nil {
+		if data, err = gobs.Encode(in.Command); err != nil {
 			return out, err
 		}
 	}
@@ -288,7 +289,7 @@ func (s *Server) call(ctx context.Context, name string, in request) (response, e
 
 func (s *Server) send(ctx context.Context, node, name string, in request) (response, error) {
 	var out response
-	body, err := encode(in)
+	body, err := gobs.Encode(in)
 	if err != nil {
 		return out, err
 	}
@@ -312,14 +313,14 @@ func (s *Server) send(ctx context.Context, node, name string, in request) (respo
 	if err != nil {
 		return out, err
 	}
-	return out, decode(data, &out)
+	return out, gobs.Decode(data, &out)
 }
 
 func (s *Server) serveShard(w http.ResponseWriter, r *http.Request) {
 	var in request
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMessage))
 	if err == nil {
-		err = decode(data, &in)
+		err = gobs.Decode(data, &in)
 	}
 	name := r.PathValue("group")
 	if err != nil || !s.isGroup(name) {
@@ -336,7 +337,7 @@ func (s *Server) serveShard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "outcome unknown: "+err.Error(), http.StatusGatewayTimeout)
 		return
 	}
-	if data, err = encode(out); err != nil {
+	if data, err = gobs.Encode(out); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

@@ -6,27 +6,15 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/serve"
 	"github.com/muratcanozdemir/data_structures/capstone/translog"
 )
-
-// listen serves a handler, set later, on a free local port.
-func listen(handler *http.Handler) (url string, stop func(), err error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", nil, err
-	}
-	server := &http.Server{ReadHeaderTimeout: time.Second,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*handler).ServeHTTP(w, r) })}
-	go server.Serve(listener)
-	return "http://" + listener.Addr().String(), func() { server.Close() }, nil
-}
 
 // demo runs the same dishonest operator against a quorum too small to stop it
 // and against a large enough one.
@@ -60,7 +48,7 @@ func splitView(out io.Writer, quorum int) error {
 	handlers := map[string]*http.Handler{}
 	for _, name := range append(slices.Clone(names), "alice's log", "mallory's log") {
 		handlers[name] = new(http.Handler)
-		url, stop, err := listen(handlers[name])
+		url, stop, err := serve.Local(handlers[name])
 		if err != nil {
 			return err
 		}

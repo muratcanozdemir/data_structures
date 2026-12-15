@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
+	"github.com/muratcanozdemir/data_structures/capstone/serve"
 )
 
 // cluster is four replicas on real sockets, with n5 standing by.
@@ -59,7 +60,7 @@ func newCluster(t *testing.T) *cluster {
 		listener := listeners[id]
 		if listener == nil {
 			var err error
-			if listener, err = net.Listen("tcp", config.Nodes[id]); err != nil {
+			if listener, err = serve.Relisten(config.Nodes[id], 10*time.Second); err != nil {
 				t.Fatal(err)
 			}
 		}

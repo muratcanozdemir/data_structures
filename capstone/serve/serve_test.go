@@ -117,3 +117,21 @@ func TestRunReportsAFailedListener(t *testing.T) {
 		t.Error("served on an address in use")
 	}
 }
+
+func TestRelistenWaitsForTheAddress(t *testing.T) {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := held.Addr().String()
+	if l, err := Relisten(address, 100*time.Millisecond); err == nil {
+		l.Close()
+		t.Fatal("listened on an address that is held")
+	}
+	time.AfterFunc(200*time.Millisecond, func() { held.Close() })
+	l, err := Relisten(address, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+}

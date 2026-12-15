@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/serve"
 )
 
 func TestTable(t *testing.T) {
@@ -141,7 +143,7 @@ func TestServiceSurvivesLeaderLossAndTokensGrow(t *testing.T) {
 	for range 20 {
 		call("bob", Renew, second.Token)
 	}
-	l, err := net.Listen("tcp", config.Nodes["l1"])
+	l, err := serve.Relisten(config.Nodes["l1"], 10*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

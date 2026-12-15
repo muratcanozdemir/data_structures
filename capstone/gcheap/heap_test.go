@@ -349,8 +349,7 @@ func (m *model) collect(t testing.TB) {
 		t.Fatal(err)
 	}
 	// Exactly the reachable objects remain: none freed early, none leaked.
-	var got []Addr
-	got = m.h.Objects()
+	got := m.h.Objects()
 	var wantList []Addr
 	for a := range want {
 		wantList = append(wantList, a)

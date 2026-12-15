@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with twenty systems built from them.
+with twenty-one systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 

@@ -44,7 +44,7 @@ class CapstoneCoverageTest(unittest.TestCase):
         root = DOCS.parent
         readme = (root / "README.md").read_text()
         rows = re.search(r"## Capstones.*?\n\n(.*?)\n\n", readme, re.S).group(1).splitlines()[2:]
-        intro = re.search(r"(\w+) capstones, written in Go", (DOCS / "introduction.md").read_text()).group(1)
-        words = "eighteen nineteen twenty".split()
+        intro = re.search(r"([\w-]+) capstones, written in Go", (DOCS / "introduction.md").read_text()).group(1)
+        words = "eighteen nineteen twenty twenty-one".split()
         self.assertEqual(words.index(intro.lower()) + 18, len(rows), "introduction.md")
         self.assertIn(f"{intro.lower()} systems", readme)

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 )
 
 // door is a server whose handler can be swapped, as if a process restarted or
@@ -203,8 +205,8 @@ func TestForkCannotBothReachQuorum(t *testing.T) {
 	liar := w.keys["w4"]
 	w.doors["w4"].set(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		var in submission
-		if readJSON(out, r, &in) {
-			reply(out, http.StatusOK, cosignature{Signature: ed25519.Sign(liar, in.Checkpoint.signed("witness"))})
+		if jsonhttp.Read(out, r, &in, maxBody) {
+			jsonhttp.Reply(out, cosignature{Signature: ed25519.Sign(liar, in.Checkpoint.signed("witness"))})
 		}
 	}))
 	honest := w.log([]string{"w1", "w2", "w4"}, "pay alice")
@@ -300,7 +302,7 @@ func TestClientRefusesWrongEntry(t *testing.T) {
 	w.logDoor.set(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
 		answer, _ := l.entry(0)
 		answer.Entry = []byte("pay mallory")
-		reply(out, http.StatusOK, answer)
+		jsonhttp.Reply(out, answer)
 	}))
 	if got, err := NewClient(w.trust, w.logDoor.URL).Entry(context.Background(), 0); err == nil {
 		t.Fatalf("accepted %q", got)

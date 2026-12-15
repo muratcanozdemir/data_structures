@@ -16,6 +16,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 	"github.com/muratcanozdemir/data_structures/capstone/mlog"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
@@ -235,37 +236,37 @@ func (w *Witness) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /cosign", func(out http.ResponseWriter, r *http.Request) {
 		var in submission
-		if !readJSON(out, r, &in) {
+		if !jsonhttp.Read(out, r, &in, maxBody) {
 			return
 		}
 		signature, err := w.Cosign(in)
 		switch {
 		case errors.Is(err, errStale):
-			reply(out, http.StatusConflict, cosignature{Witness: w.name, Size: w.Latest().Size})
+			jsonhttp.ReplyStatus(out, http.StatusConflict, cosignature{Witness: w.name, Size: w.Latest().Size})
 		case errors.Is(err, errRefused):
 			http.Error(out, err.Error(), http.StatusForbidden)
 		case err != nil:
 			http.Error(out, "storing failed", http.StatusInternalServerError)
 		default:
-			reply(out, http.StatusOK, cosignature{Witness: w.name, Signature: signature})
+			jsonhttp.Reply(out, cosignature{Witness: w.name, Signature: signature})
 		}
 	})
 	mux.HandleFunc("POST /gossip", func(out http.ResponseWriter, r *http.Request) {
 		var in view
-		if !readJSON(out, r, &in) {
+		if !jsonhttp.Read(out, r, &in, maxBody) {
 			return
 		}
 		beats := w.detector.Merge(in.Beats)
 		// Failing to reach the log here only means we check again later.
 		w.compare(r.Context(), in.Head)
-		reply(out, http.StatusOK, view{beats, w.Latest()})
+		jsonhttp.Reply(out, view{beats, w.Latest()})
 	})
 	mux.HandleFunc("GET /status", func(out http.ResponseWriter, _ *http.Request) {
 		alive := map[string]bool{}
 		for peer := range w.peers {
 			alive[peer] = w.detector.Alive(peer)
 		}
-		reply(out, http.StatusOK, map[string]any{"head": w.Latest(), "alarm": w.Alarm(), "peers": alive})
+		jsonhttp.Reply(out, map[string]any{"head": w.Latest(), "alarm": w.Alarm(), "peers": alive})
 	})
 	return mux
 }

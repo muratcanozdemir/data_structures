@@ -3,12 +3,10 @@ package editor
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"errors"
 	"hash/fnv"
 	"maps"
 	"math/rand/v2"
-	"mime"
 	"net/http"
 	"slices"
 	"time"
@@ -68,26 +66,6 @@ type view struct {
 	Docs  map[string]vclock.Clock `json:"docs"`
 }
 
-// readJSON insists on the content type, which a page of another origin cannot
-// send without being allowed to.
-func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
-	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if kind != "application/json" {
-		http.Error(w, "send application/json", http.StatusUnsupportedMediaType)
-		return false
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(into); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return false
-	}
-	return true
-}
-
-func reply(w http.ResponseWriter, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(value)
-}
-
 // Handler serves the page and the two protocols.
 func (n *Node) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -106,7 +84,7 @@ func (n *Node) Handler() http.Handler {
 			http.Error(w, "bad document name", http.StatusBadRequest)
 			return
 		}
-		if !readJSON(w, r, &in) {
+		if !jsonhttp.Read(w, r, &in, maxBody) {
 			return
 		}
 		out, err := n.store.Exchange(name, in)
@@ -114,12 +92,12 @@ func (n *Node) Handler() http.Handler {
 			http.Error(w, "storing failed", http.StatusInternalServerError)
 			return
 		}
-		reply(w, out)
+		jsonhttp.Reply(w, out)
 	})
 	mux.HandleFunc("POST /gossip", func(w http.ResponseWriter, r *http.Request) {
 		var in view
-		if readJSON(w, r, &in) {
-			reply(w, view{n.detector.Merge(in.Beats), n.store.Clocks()})
+		if jsonhttp.Read(w, r, &in, maxBody) {
+			jsonhttp.Reply(w, view{n.detector.Merge(in.Beats), n.store.Clocks()})
 		}
 	})
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
@@ -127,7 +105,7 @@ func (n *Node) Handler() http.Handler {
 		for peer := range n.peers {
 			alive[peer] = n.detector.Alive(peer)
 		}
-		reply(w, map[string]any{"peers": alive, "docs": n.store.Clocks()})
+		jsonhttp.Reply(w, map[string]any{"peers": alive, "docs": n.store.Clocks()})
 	})
 	return mux
 }

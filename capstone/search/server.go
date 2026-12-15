@@ -2,12 +2,12 @@ package search
 
 import (
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"sync"
 
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 	"github.com/muratcanozdemir/data_structures/capstone/sketch"
 )
 
@@ -18,11 +18,6 @@ const (
 	maxQuery = 200 // bytes
 	results  = 10
 )
-
-func reply(w http.ResponseWriter, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(value)
-}
 
 // Handler serves the search page and the JSON API behind it.
 func (ix *Index) Handler() http.Handler {
@@ -72,7 +67,7 @@ func (ix *Index) Handler() http.Handler {
 		if hits == nil {
 			hits = []Hit{}
 		}
-		reply(w, map[string]any{"total": total, "hits": hits})
+		jsonhttp.Reply(w, map[string]any{"total": total, "hits": hits})
 	})
 	mux.HandleFunc("GET /api/similar", func(w http.ResponseWriter, r *http.Request) {
 		hits, ok, err := ix.Similar(r.URL.Query().Get("url"), results)
@@ -87,7 +82,7 @@ func (ix *Index) Handler() http.Handler {
 			if hits == nil {
 				hits = []Hit{}
 			}
-			reply(w, map[string]any{"total": len(hits), "hits": hits})
+			jsonhttp.Reply(w, map[string]any{"total": len(hits), "hits": hits})
 		}
 	})
 	mux.HandleFunc("GET /api/suggest", func(w http.ResponseWriter, r *http.Request) {
@@ -95,13 +90,13 @@ func (ix *Index) Handler() http.Handler {
 		if !ok {
 			return
 		}
-		reply(w, append([]string{}, ix.Suggest(q, 8)...))
+		jsonhttp.Reply(w, append([]string{}, ix.Suggest(q, 8)...))
 	})
 	mux.HandleFunc("GET /api/stats", func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		distinct := queries.Count()
 		mu.Unlock()
-		reply(w, map[string]any{"documents": ix.meta.Documents, "terms": len(ix.terms),
+		jsonhttp.Reply(w, map[string]any{"documents": ix.meta.Documents, "terms": len(ix.terms),
 			"links": ix.meta.Links, "distinctQueries": distinct, "meaning": ix.model != nil})
 	})
 	return mux

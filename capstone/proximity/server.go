@@ -2,13 +2,13 @@ package proximity
 
 import (
 	_ "embed"
-	"encoding/json"
 	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/muratcanozdemir/data_structures/capstone/geohash"
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 )
 
 //go:embed index.html
@@ -48,11 +48,6 @@ func numbers(r *http.Request, names ...string) ([]float64, bool) {
 	return out, true
 }
 
-func reply(w http.ResponseWriter, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(value)
-}
-
 // Handler serves a map page and the JSON API behind it. Positions are metres on
 // the map; /api/nearby also accepts lat and lon.
 func (ix *Index) Handler() http.Handler {
@@ -62,7 +57,7 @@ func (ix *Index) Handler() http.Handler {
 		w.Write(page)
 	})
 	mux.HandleFunc("GET /api/map", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, map[string]any{"vertices": ix.city.Vertices, "streets": ix.city.Streets})
+		jsonhttp.Reply(w, map[string]any{"vertices": ix.city.Vertices, "streets": ix.city.Streets})
 	})
 	mux.HandleFunc("GET /api/nearby", func(w http.ResponseWriter, r *http.Request) {
 		at, ok := numbers(r, "x", "y", "radius")
@@ -83,7 +78,7 @@ func (ix *Index) Handler() http.Handler {
 				out = append(out, describe(n.Place, n.Metres))
 			}
 		}
-		reply(w, out)
+		jsonhttp.Reply(w, out)
 	})
 	mux.HandleFunc("GET /api/complete", func(w http.ResponseWriter, r *http.Request) {
 		out := []jsonPlace{}
@@ -92,7 +87,7 @@ func (ix *Index) Handler() http.Handler {
 				out = append(out, describe(p, 0))
 			}
 		}
-		reply(w, out)
+		jsonhttp.Reply(w, out)
 	})
 	mux.HandleFunc("GET /api/route", func(w http.ResponseWriter, r *http.Request) {
 		at, ok := numbers(r, "fromx", "fromy", "tox", "toy")
@@ -109,7 +104,7 @@ func (ix *Index) Handler() http.Handler {
 		for i, c := range route.Corners {
 			path[i] = ix.city.Vertices[c]
 		}
-		reply(w, map[string]any{"path": path, "metres": route.Metres, "expanded": route.Expanded})
+		jsonhttp.Reply(w, map[string]any{"path": path, "metres": route.Metres, "expanded": route.Expanded})
 	})
 	return mux
 }

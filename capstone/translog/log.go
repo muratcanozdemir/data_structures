@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 	"github.com/muratcanozdemir/data_structures/capstone/mlog"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
@@ -214,13 +215,13 @@ func (l *Log) Handler() http.Handler {
 		// The entry is kept even if too few witnesses answer; a later
 		// publication will cover it.
 		if err := l.Publish(r.Context()); err != nil {
-			reply(w, http.StatusAccepted, added{index})
+			jsonhttp.ReplyStatus(w, http.StatusAccepted, added{index})
 			return
 		}
-		reply(w, http.StatusOK, added{index})
+		jsonhttp.Reply(w, added{index})
 	})
 	mux.HandleFunc("GET /checkpoint", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, l.Latest())
+		jsonhttp.Reply(w, l.Latest())
 	})
 	mux.HandleFunc("GET /entry", func(w http.ResponseWriter, r *http.Request) {
 		index, ok := number(r, "index")
@@ -229,7 +230,7 @@ func (l *Log) Handler() http.Handler {
 			http.Error(w, "no such published entry", http.StatusNotFound)
 			return
 		}
-		reply(w, http.StatusOK, out)
+		jsonhttp.Reply(w, out)
 	})
 	mux.HandleFunc("GET /consistency", func(w http.ResponseWriter, r *http.Request) {
 		from, ok1 := number(r, "from")
@@ -239,7 +240,7 @@ func (l *Log) Handler() http.Handler {
 			http.Error(w, "no such range", http.StatusNotFound)
 			return
 		}
-		reply(w, http.StatusOK, proofReply{proof})
+		jsonhttp.Reply(w, proofReply{proof})
 	})
 	return mux
 }

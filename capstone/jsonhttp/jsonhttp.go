@@ -1,4 +1,4 @@
-// Package jsonhttp makes HTTP requests whose bodies are JSON.
+// Package jsonhttp makes and answers HTTP requests whose bodies are JSON.
 package jsonhttp
 
 import (

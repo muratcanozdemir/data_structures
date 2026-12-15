@@ -83,8 +83,3 @@ func call(ctx context.Context, client *http.Client, method, url string, in, out 
 	}
 	return err
 }
-
-func reply(w http.ResponseWriter, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(value)
-}

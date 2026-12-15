@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with twenty-one systems built from them.
+with twenty-two systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -40,6 +40,7 @@ with twenty-one systems built from them.
 | Provable VM | an assembler and processor with RAM, and a STARK that a program ran |
 | Stream processor | event-time windows over a topic, checkpoints, exactly-once output |
 | Reliable UDP | retransmission, flow control, Reno and BBR, compared with TCP |
+| Allocator and GC | slab and page allocator, precise mark-sweep, checked against a model and by fuzzing |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what
 clients experienced, and `-rows 200000` times the SQL database against the

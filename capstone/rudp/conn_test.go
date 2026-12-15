@@ -183,3 +183,26 @@ func TestHTTP(t *testing.T) {
 		}
 	}
 }
+
+// The timers run on a real connection too: one whose peer has gone silent
+// keeps asking.
+func TestAsksAfterASilentPeer(t *testing.T) {
+	a, _, _ := pair(t, Options{KeepAlive: 20 * time.Millisecond})
+	c := a.(*Conn)
+	pings := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.m.pings
+	}
+	// The peer answers, so the count goes on returning to nothing.
+	time.Sleep(200 * time.Millisecond)
+	if _, err := a.Write(nil); err != nil || pings() > 3 {
+		t.Fatal(err, pings())
+	}
+	c.locked(func() { c.transmit = func([]byte) {} }) // from now nothing leaves
+	for deadline := time.Now().Add(10 * time.Second); pings() < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no pings")
+		}
+	}
+}

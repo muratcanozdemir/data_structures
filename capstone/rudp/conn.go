@@ -28,6 +28,17 @@ const (
 // Options tune a connection. Zero values select the defaults.
 type Options struct {
 	Control func() Controller // BBR if nil
+	// KeepAlive is how long the peer may say nothing before it is asked
+	// whether it is there. Zero selects 15 seconds; negative never asks.
+	KeepAlive time.Duration
+}
+
+func (o Options) machine(id uint32, opener bool) *machine {
+	m := newMachine(id, o.control(), opener)
+	if o.KeepAlive != 0 {
+		m.keepAlive = o.KeepAlive
+	}
+	return m
 }
 
 func (o Options) control() Controller {
@@ -290,7 +301,7 @@ func DialOn(ctx context.Context, socket net.PacketConn, remote net.Addr, options
 	enlarge(socket)
 	var id [4]byte
 	rand.Read(id[:])
-	c := newConn(newMachine(binary.BigEndian.Uint32(id[:]), options.control(), true), socket.LocalAddr(), remote,
+	c := newConn(options.machine(binary.BigEndian.Uint32(id[:]), true), socket.LocalAddr(), remote,
 		func(b []byte) { socket.WriteTo(b, remote) }, // a failure is one more loss
 		func() { socket.Close() })
 	go receiveFrom(socket, func(p packet, from net.Addr) {
@@ -358,7 +369,7 @@ func (l *Listener) deliver(p packet, from net.Addr) {
 	l.mu.Lock()
 	c := l.conns[key]
 	if c == nil && !l.closed && p.flags&(flagSYN|flagACK|flagRST) == flagSYN && len(l.waiting) < backlog {
-		c = newConn(newMachine(p.id, l.options.control(), false), l.socket.LocalAddr(), from,
+		c = newConn(l.options.machine(p.id, false), l.socket.LocalAddr(), from,
 			func(b []byte) { l.socket.WriteTo(b, from) },
 			func() { l.forget(key) })
 		l.conns[key] = c

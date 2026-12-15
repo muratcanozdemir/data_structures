@@ -500,7 +500,13 @@ var commands = map[string]func(t *testing.T, dir string){
 		wantIn(t, succeed(t, dir, "", "zkvm", append([]string{"run", "-secret", "1009,2003"}, args...)...), "outputs [1]")
 		wantIn(t, succeed(t, dir, "", "zkvm", append([]string{"prove", "-secret", "1009, 2003"}, args...)...), "outputs [1]")
 		wantIn(t, succeed(t, dir, "", "zkvm", "verify", "-program", program), "verified", "outputs [1]")
+		source, err := filepath.Abs("../zkc/programs/fib.zk")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantIn(t, succeed(t, dir, "", "zkvm", "run", "-program", source, "-in", "20"), "outputs [6765]")
 		for _, bad := range [][]string{{}, {"run", "-program", "none"}, {"fly", "-program", program},
+			{"run", "-program", "../zkc/compile.go"},
 			{"run", "-program", program, "-in", "-1"}} {
 			if out, err := run(t, dir, "", "zkvm", bad...); err == nil {
 				t.Errorf("%v was accepted: %s", bad, out)

@@ -1,0 +1,11 @@
+// The n-th Fibonacci number, modulo 2^32, as zkvm/programs/fib.asm.
+input n
+let a = 0
+let b = 1
+while n != 0 {
+	let t = a + b
+	a = b
+	b = t
+	n = n - 1
+}
+output a

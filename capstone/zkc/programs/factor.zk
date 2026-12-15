@@ -1,0 +1,7 @@
+// "I know two factors of N", without saying which, as zkvm/programs/factor.asm.
+// Both are below 65536, so that the product cannot wrap round to N, and
+// neither is 1, or anyone could answer.
+input n
+let p = secret()
+let q = secret()
+output p < 65536 && q < 65536 && 1 < p && 1 < q && p * q == n

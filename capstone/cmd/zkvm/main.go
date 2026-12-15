@@ -2,6 +2,10 @@
 //
 //	zkvm prove -program zkvm/programs/factor.asm -in 2021027 -secret 1009,2003 -proof p.json
 //	zkvm verify -program zkvm/programs/factor.asm -proof p.json
+//
+// A program ending in .zk is the typed language of package zkc, compiled first:
+//
+//	zkvm run -program zkc/programs/fib.zk -in 20
 package main
 
 import (
@@ -16,6 +20,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
+	"github.com/muratcanozdemir/data_structures/capstone/zkc"
 	"github.com/muratcanozdemir/data_structures/capstone/zkvm"
 )
 
@@ -46,7 +51,12 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	program, err := zkvm.Parse(string(source))
+	var program zkvm.Program
+	if strings.HasSuffix(*path, ".zk") {
+		program, err = zkc.Build(string(source))
+	} else {
+		program, err = zkvm.Parse(string(source))
+	}
 	if err != nil {
 		return err
 	}

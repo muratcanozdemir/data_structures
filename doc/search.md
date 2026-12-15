@@ -85,7 +85,7 @@ others; what is written here runs it, with no library.
 
 ```sh
 minilm/fetch.sh        # once: about 90 MB, at a pinned revision, checked
-go run ./cmd/search    # then tick "search by meaning"
+go run ./cmd/search    # then choose "words and meaning" or "meaning only"
 ```
 
 Without the model the engine runs as before, by keyword only.
@@ -135,6 +135,19 @@ query saying what a page is about in other words than the page uses:
 The queries were written to avoid the pages' words, which is where meaning
 helps most, so this says nothing about queries that use them: keyword search
 remains the default.
+
+### Words and meaning together
+
+Neither list is enough alone: keywords miss a paraphrase, and meaning can
+rank a page that merely sounds near above one that holds the exact term.
+`Hybrid` (`mode=hybrid`) runs both and merges them by reciprocal rank fusion:
+a page scores the sum of `1/(60+rank)` over the lists that hold it. A BM25
+score and a cosine share no scale, so only ranks are compared, and nothing
+needs tuning. A page found by both beats one found by either, and a page found
+by one is kept. It is 50 deep in each list, and the score shown is the fused
+one. The test checks the ordering on a small site with a stand-in model; no
+measurement on real pages has been made, so whether it beats either list alone
+there is not claimed.
 
 ### Finding the nearest without looking at all of them
 

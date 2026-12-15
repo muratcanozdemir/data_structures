@@ -45,10 +45,14 @@ func (ix *Index) Handler() http.Handler {
 		var hits []Hit
 		var total int
 		var err error
-		if r.URL.Query().Get("mode") == "meaning" {
+		switch r.URL.Query().Get("mode") {
+		case "meaning":
 			hits, err = ix.Nearest(q, results)
 			total = len(hits)
-		} else {
+		case "hybrid":
+			hits, err = ix.Hybrid(q, results)
+			total = len(hits)
+		default:
 			hits, total, err = ix.Search(q, results)
 		}
 		if errors.Is(err, ErrNoModel) {

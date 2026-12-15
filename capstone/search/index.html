@@ -24,7 +24,12 @@
   <datalist id="suggestions"></datalist>
   <button>Search</button>
 </form>
-<label class="meta" id="by-meaning" hidden><input type="checkbox" id="vector"> search by meaning (a result need not hold the words)</label>
+<label class="meta" id="by-meaning" hidden>match by
+  <select id="mode">
+    <option value="">words</option>
+    <option value="hybrid">words and meaning</option>
+    <option value="meaning">meaning only (a result need not hold the words)</option>
+  </select></label>
 <p id="status" role="status" class="meta"></p>
 <ol id="results"></ol>
 <script>
@@ -76,15 +81,15 @@ async function show(url, describe, vector) {
   }
 }
 
-const vector = document.getElementById("vector");
+const mode = document.getElementById("mode");
 
 function search(query) {
-  return show("/api/search?q=" + encodeURIComponent(query) + (vector.checked ? "&mode=meaning" : ""),
-    total => `${total} ${vector.checked ? "close" : "matching"} page${total === 1 ? "" : "s"}`,
-    vector.checked);
+  return show("/api/search?q=" + encodeURIComponent(query) + (mode.value ? "&mode=" + mode.value : ""),
+    total => `${total} ${mode.value ? "close" : "matching"} page${total === 1 ? "" : "s"}`,
+    mode.value === "meaning");
 }
 
-vector.onchange = () => { if (input.value) search(input.value); };
+mode.onchange = () => { if (input.value) search(input.value); };
 
 document.getElementById("form").onsubmit = event => {
   event.preventDefault();

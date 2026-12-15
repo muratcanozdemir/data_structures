@@ -126,3 +126,82 @@ func TestSearchByMeaning(t *testing.T) {
 		t.Fatal("opened an index with no vectors")
 	}
 }
+
+func TestFuse(t *testing.T) {
+	hit := func(doc int) Hit { return Hit{doc: doc} }
+	// 2 is second in both lists; 0 and 1 are each first in one.
+	got := fuse(10, []Hit{hit(0), hit(2), hit(3)}, []Hit{hit(1), hit(2)})
+	var docs []int
+	for _, h := range got {
+		docs = append(docs, h.doc)
+	}
+	if !slices.Equal(docs, []int{2, 0, 1, 3}) {
+		t.Fatal(docs)
+	}
+	if want := 2.0 / (fuseK + 2); got[0].Score != want {
+		t.Fatalf("score %v, want %v", got[0].Score, want)
+	}
+	if got := fuse(2, []Hit{hit(0), hit(1)}, []Hit{hit(2)}); len(got) != 2 {
+		t.Fatal(got)
+	}
+	if got := fuse(5, nil, nil); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestHybrid(t *testing.T) {
+	var s site
+	base := s.serve(t, map[string]string{
+		"/":      `<a href="/raft">r</a><a href="/paxos">p</a><a href="/bread">b</a>`,
+		"/raft":  "<title>Raft</title>a leader is chosen. agreement on the log",
+		"/paxos": "<title>Paxos</title>reaching consensus",
+		"/bread": "<title>Baking</title>flour and yeast",
+	})
+	pages, into := open(t), open(t)
+	if _, err := Crawl(t.Context(), pages, CrawlConfig{Seeds: []string{base}, Rate: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	model := &topics{}
+	if err := Build(pages, into, model); err != nil {
+		t.Fatal(err)
+	}
+	ix, err := Open(into, model)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Only /raft says "agreement"; /paxos is about the same thing without it.
+	// Words alone find one, meaning alone ranks them by closeness, and both
+	// together put the page with the word first and still keep the other.
+	hits, err := ix.Hybrid("agreement", 10)
+	if err != nil || !slices.Equal(list(hits), []string{"/raft", "/paxos"}) {
+		t.Fatal(list(hits), err)
+	}
+	// No page says "automobile": the words list is empty, meaning still answers.
+	hits, err = ix.Hybrid("automobile", 10)
+	if err != nil || len(hits) != 0 {
+		t.Fatal(list(hits), err)
+	}
+	if hits, _ := ix.Hybrid("agreement", 1); len(hits) != 1 {
+		t.Fatal(list(hits))
+	}
+
+	w := httptest.NewRecorder()
+	ix.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/search?q=agreement&mode=hybrid", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "/paxos") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+
+	plain, err := Open(into, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.Hybrid("agreement", 10); !errors.Is(err, ErrNoModel) {
+		t.Fatal(err)
+	}
+	w = httptest.NewRecorder()
+	plain.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/search?q=agreement&mode=hybrid", nil))
+	if w.Code != http.StatusNotImplemented {
+		t.Fatal(w.Code)
+	}
+}

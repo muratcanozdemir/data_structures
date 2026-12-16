@@ -1,11 +1,11 @@
 package objstore
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/gob"
 	"maps"
 	"slices"
+
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 )
 
 // Manifest describes one version of an object: enough to find its shards, to
@@ -117,7 +117,7 @@ func (m *machine) Apply(index uint64, data []byte) (any, error) {
 		return nil, nil
 	}
 	var c command
-	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&c); err != nil {
+	if err := gobs.Decode(data, &c); err != nil {
 		return nil, err
 	}
 	return m.apply(c), nil
@@ -128,9 +128,7 @@ func (m *machine) Applied() uint64 { return m.Index } // in memory: zero after a
 func (m *machine) Close() error { return nil }
 
 func (m *machine) Snapshot() ([]byte, error) {
-	var out bytes.Buffer
-	err := gob.NewEncoder(&out).Encode(m)
-	return out.Bytes(), err
+	return gobs.Encode(m)
 }
 
 func (m *machine) Restore(index uint64, snapshot []byte) error {
@@ -138,7 +136,7 @@ func (m *machine) Restore(index uint64, snapshot []byte) error {
 		return nil
 	}
 	fresh := newMachine()
-	if err := gob.NewDecoder(bytes.NewReader(snapshot)).Decode(fresh); err != nil {
+	if err := gobs.Decode(snapshot, fresh); err != nil {
 		return err
 	}
 	*m = *fresh

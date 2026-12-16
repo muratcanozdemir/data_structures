@@ -24,6 +24,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/crdt"
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 	"github.com/muratcanozdemir/data_structures/capstone/reconcile"
@@ -184,7 +185,7 @@ func (n *Node) indexAll() error {
 	}
 	for stored, data := range all {
 		var r Record
-		if err := decode(data, &r); err != nil {
+		if err := gobs.Decode(data, &r); err != nil {
 			return err
 		}
 		n.index(stored, r)
@@ -227,7 +228,7 @@ func (n *Node) load(key string) (Record, error) {
 	if err != nil || !ok {
 		return r, err
 	}
-	return r, decode(data, &r)
+	return r, gobs.Decode(data, &r)
 }
 
 // update changes the record stored under key atomically and returns the result.
@@ -242,7 +243,7 @@ func (n *Node) update(key string, change func(Record) Record) (Record, error) {
 		return r, err
 	}
 	r = change(r)
-	data, err := encode(r)
+	data, err := gobs.Encode(r)
 	if err != nil {
 		return r, err
 	}

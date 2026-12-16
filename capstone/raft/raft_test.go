@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -347,7 +348,7 @@ func TestCrashBetweenSnapshotAndLog(t *testing.T) {
 			}
 			restart()
 			must(f.Append([]Entry{{Index: 1, Term: 1}, {Index: 2, Term: 1}, {Index: 3, Term: 1}}))
-			data, err := encode(snapshot)
+			data, err := gobs.Encode(snapshot)
 			must(err)
 			must(record.WriteFile(filepath.Join(dir, "snapshot"), data))
 

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
-	"encoding/gob"
 	"fmt"
 	"maps"
 	"slices"
@@ -120,14 +119,4 @@ func (r Record) digest() [sha256.Size]byte {
 		clock(r.Counter.Down)
 	}
 	return sha256.Sum256(b.Bytes())
-}
-
-func encode(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(value)
-	return buffer.Bytes(), err
-}
-
-func decode(data []byte, into any) error {
-	return gob.NewDecoder(bytes.NewReader(data)).Decode(into)
 }

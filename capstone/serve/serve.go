@@ -1,5 +1,6 @@
 // Package serve has what the commands share: reading a JSON config, keeping
-// signing keys, and running HTTP servers until the process is interrupted.
+// signing keys, and running HTTP servers until the process is interrupted, or
+// for a demo, until its function returns.
 package serve
 
 import (
@@ -79,6 +80,19 @@ func Relisten(address string, wait time.Duration) (net.Listener, error) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// Local serves a handler, which may be set later through the pointer, on a free
+// local port. It returns the server's URL and a function that stops it.
+func Local(handler *http.Handler) (url string, stop func(), err error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", nil, err
+	}
+	server := &http.Server{ReadHeaderTimeout: time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*handler).ServeHTTP(w, r) })}
+	go server.Serve(listener)
+	return "http://" + listener.Addr().String(), func() { server.Close() }, nil
 }
 
 // Run serves each address until interrupted or until one of them fails.

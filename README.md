@@ -57,7 +57,7 @@ python3 -m unittest discover -t . -s tests   # Python, including doc examples
 mdbook serve --open                          # preview the book
 ```
 
-The editor's tests also need Node.js 22 or newer.
+The editor's tests also need Node.js 22 or newer. [doc/packages.md](doc/packages.md) maps the Go packages, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to add one.
 
 Python source is in `src/` and its tests in `tests/`, the capstone is in
 `capstone/`, and the book is in `doc/`.

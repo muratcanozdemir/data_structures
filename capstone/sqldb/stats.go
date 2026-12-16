@@ -3,6 +3,7 @@ package sqldb
 import (
 	"math"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/sketch"
 )
 
@@ -34,7 +35,7 @@ func (t executor) analyze(tbl *table) (Result, error) {
 	}
 	for _, p := range pairs {
 		var r row
-		if err := decode(p.Value, &r); err != nil {
+		if err := gobs.Decode(p.Value, &r); err != nil {
 			return Result{}, err
 		}
 		for i, v := range r {
@@ -63,7 +64,7 @@ func (t executor) stats(tbl *table) (*tableStats, error) {
 		return nil, err
 	}
 	s := &tableStats{}
-	if err := decode(data, s); err != nil {
+	if err := gobs.Decode(data, s); err != nil {
 		return nil, err
 	}
 	return s, nil

@@ -513,6 +513,10 @@ var commands = map[string]func(t *testing.T, dir string){
 			}
 		}
 	},
+	// It reads the module, so it runs there.
+	"pkgmap": func(t *testing.T, _ string) {
+		wantIn(t, succeed(t, "..", "", "pkgmap"), "# Package map", "| `gobs` |", "| `cmd/pkgmap` |")
+	},
 }
 
 func TestCommands(t *testing.T) {

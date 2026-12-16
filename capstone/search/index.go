@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/gob"
 	"errors"
 	"maps"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 )
 
@@ -119,14 +119,6 @@ type indexMeta struct {
 	Terms     map[string]int // term -> documents containing it
 }
 
-func encode(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(value)
-	return buffer.Bytes(), err
-}
-
-func decode(data []byte, value any) error { return gob.NewDecoder(bytes.NewReader(data)).Decode(value) }
-
 // Build indexes the crawled pages in from, replacing the index in into at once.
 // Without a model, which may be nil, the index cannot be searched by meaning.
 func Build(from, into *lsm.DB, model Embedder) error {
@@ -139,7 +131,7 @@ func Build(from, into *lsm.DB, model Embedder) error {
 	for key, value := range stored {
 		if address, ok := strings.CutPrefix(key, pageKey); ok {
 			var page Page
-			if err := decode(value, &page); err != nil {
+			if err := gobs.Decode(value, &page); err != nil {
 				return err
 			}
 			pages[address] = page
@@ -209,7 +201,7 @@ func Build(from, into *lsm.DB, model Embedder) error {
 			postings[term] = append(postings[term], posting{id, at})
 		}
 		info := docInfo{page.URL, page.Title, len(title), len(title) + len(body), ranks[id]}
-		if data[docKey+strconv.Itoa(id)], err = encode(info); err != nil {
+		if data[docKey+strconv.Itoa(id)], err = gobs.Encode(info); err != nil {
 			return err
 		}
 		data[textKey+strconv.Itoa(id)] = []byte(page.Text)
@@ -221,7 +213,7 @@ func Build(from, into *lsm.DB, model Embedder) error {
 			meta.Terms[term] = len(list)
 		}
 	}
-	if data[metaKey], err = encode(meta); err != nil {
+	if data[metaKey], err = gobs.Encode(meta); err != nil {
 		return err
 	}
 	if model != nil {

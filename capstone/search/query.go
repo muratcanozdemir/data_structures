@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/heap"
 	"github.com/muratcanozdemir/data_structures/capstone/hnsw"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
@@ -79,7 +80,7 @@ func (ix *Index) load(key string, value any) error {
 	if !ok {
 		return fmt.Errorf("index has no %q: build it first", key)
 	}
-	return decode(data, value)
+	return gobs.Decode(data, value)
 }
 
 // Segment is a piece of a snippet; Match marks the words searched for.

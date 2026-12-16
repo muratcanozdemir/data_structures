@@ -41,7 +41,7 @@ func (t executor) run(q *query, p *plan) ([]tuple, error) {
 			}
 		}
 		for _, e := range p.on {
-			if compare(joined.at(e.left), joined.at(e.right)) != 0 {
+			if Compare(joined.at(e.left), joined.at(e.right)) != 0 {
 				return
 			}
 		}
@@ -90,20 +90,20 @@ func (t executor) run(q *query, p *plan) ([]tuple, error) {
 // once in order of the key.
 func merge(left, right []tuple, key edge, pair func(a, b tuple)) {
 	// Sorting what is already sorted costs next to nothing.
-	slices.SortStableFunc(left, func(a, b tuple) int { return compare(a.at(key.left), b.at(key.left)) })
-	slices.SortStableFunc(right, func(a, b tuple) int { return compare(a.at(key.right), b.at(key.right)) })
+	slices.SortStableFunc(left, func(a, b tuple) int { return Compare(a.at(key.left), b.at(key.left)) })
+	slices.SortStableFunc(right, func(a, b tuple) int { return Compare(a.at(key.right), b.at(key.right)) })
 	for i, j := 0, 0; i < len(left) && j < len(right); {
-		switch order := compare(left[i].at(key.left), right[j].at(key.right)); {
+		switch order := Compare(left[i].at(key.left), right[j].at(key.right)); {
 		case order < 0:
 			i++
 		case order > 0:
 			j++
 		default:
 			end := j
-			for end < len(right) && compare(left[i].at(key.left), right[end].at(key.right)) == 0 {
+			for end < len(right) && Compare(left[i].at(key.left), right[end].at(key.right)) == 0 {
 				end++
 			}
-			for ; i < len(left) && compare(left[i].at(key.left), right[j].at(key.right)) == 0; i++ {
+			for ; i < len(left) && Compare(left[i].at(key.left), right[j].at(key.right)) == 0; i++ {
 				for _, b := range right[j:end] {
 					pair(left[i], b)
 				}
@@ -186,7 +186,7 @@ func (t executor) selectRows(first *table, s statement) (Result, error) {
 			if s.desc {
 				a, b = b, a
 			}
-			return compare(a.at(*out.order), b.at(*out.order))
+			return Compare(a.at(*out.order), b.at(*out.order))
 		})
 	}
 	if out.grouped {
@@ -198,7 +198,7 @@ func (t executor) selectRows(first *table, s statement) (Result, error) {
 				if s.desc {
 					a, b = b, a
 				}
-				return compare(a[out.sortOutput], b[out.sortOutput])
+				return Compare(a[out.sortOutput], b[out.sortOutput])
 			})
 		}
 	} else {
@@ -366,11 +366,11 @@ func (o output) aggregate(joined []tuple) ([][]Value, error) {
 				}
 				rows[at][i] = sum + v
 			case "min":
-				if v := t.at(it.ref); compare(v, rows[at][i]) < 0 {
+				if v := t.at(it.ref); Compare(v, rows[at][i]) < 0 {
 					rows[at][i] = v
 				}
 			case "max":
-				if v := t.at(it.ref); compare(v, rows[at][i]) > 0 {
+				if v := t.at(it.ref); Compare(v, rows[at][i]) > 0 {
 					rows[at][i] = v
 				}
 			}

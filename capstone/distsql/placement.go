@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/ring"
 )
 
@@ -194,7 +195,7 @@ func (o *oracle) Apply(index uint64, data []byte) (any, error) {
 		return o.state.Time, nil
 	}
 	var m move
-	if err := decode(data, &m); err != nil {
+	if err := gobs.Decode(data, &m); err != nil {
 		return nil, err
 	}
 	if m.Done {
@@ -250,7 +251,7 @@ func (o *oracle) finish(epoch uint64) {
 
 func (o *oracle) Applied() uint64           { return o.applied }
 func (o *oracle) Close() error              { return nil }
-func (o *oracle) Snapshot() ([]byte, error) { return encode(o.state) }
+func (o *oracle) Snapshot() ([]byte, error) { return gobs.Encode(o.state) }
 
 func (o *oracle) Restore(index uint64, snapshot []byte) error {
 	if index <= o.applied {
@@ -258,10 +259,10 @@ func (o *oracle) Restore(index uint64, snapshot []byte) error {
 	}
 	o.applied = index
 	state := metadata{}
-	if err := decode(snapshot, &state); err != nil {
+	if err := gobs.Decode(snapshot, &state); err != nil {
 		// From before the oracle kept the map: the time is all there is.
 		state = metadata{Map: o.initial.clone()}
-		if err := decode(snapshot, &state.Time); err != nil {
+		if err := gobs.Decode(snapshot, &state.Time); err != nil {
 			return err
 		}
 	}

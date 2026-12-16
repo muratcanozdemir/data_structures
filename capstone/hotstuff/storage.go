@@ -1,12 +1,11 @@
 package hotstuff
 
 import (
-	"bytes"
-	"encoding/gob"
 	"path/filepath"
 	"slices"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
@@ -88,7 +87,7 @@ func OpenFileStorageOn(d disk.FS, dir string) (*FileStorage, error) {
 	f := &FileStorage{disk: d, path: path, log: log}
 	for _, payload := range records {
 		var s saved
-		if err := gob.NewDecoder(bytes.NewReader(payload)).Decode(&s); err != nil {
+		if err := gobs.Decode(payload, &s); err != nil {
 			log.Close()
 			return nil, err
 		}
@@ -109,7 +108,7 @@ func (f *FileStorage) Load() (State, *Checkpoint, []Block, error) {
 
 // Save implements Storage.
 func (f *FileStorage) Save(state State, blocks []Block) error {
-	data, err := encode(saved{state, nil, blocks})
+	data, err := gobs.Encode(saved{state, nil, blocks})
 	if err != nil {
 		return err
 	}
@@ -118,7 +117,7 @@ func (f *FileStorage) Save(state State, blocks []Block) error {
 
 // Compact implements Storage, atomically replacing the log with one record.
 func (f *FileStorage) Compact(state State, checkpoint Checkpoint, blocks []Block) error {
-	data, err := encode(saved{state, &checkpoint, blocks})
+	data, err := gobs.Encode(saved{state, &checkpoint, blocks})
 	if err != nil {
 		return err
 	}
@@ -132,12 +131,6 @@ func (f *FileStorage) Compact(state State, checkpoint Checkpoint, blocks []Block
 		f.log = log
 	}
 	return err
-}
-
-func encode(s saved) ([]byte, error) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(s)
-	return buffer.Bytes(), err
 }
 
 // Close closes the log file.

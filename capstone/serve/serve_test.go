@@ -135,3 +135,22 @@ func TestRelistenWaitsForTheAddress(t *testing.T) {
 	}
 	l.Close()
 }
+
+func TestLocalServesAHandlerSetLater(t *testing.T) {
+	var handler http.Handler
+	url, stop, err := Local(&handler)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hello") })
+	response, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(response.Body)
+	if string(body) != "hello" {
+		t.Fatalf("got %q", body)
+	}
+}

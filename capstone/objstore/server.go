@@ -10,11 +10,9 @@
 package objstore
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/gob"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -30,6 +28,7 @@ import (
 
 	fsys "github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/erasure"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
@@ -266,11 +265,11 @@ func (s *Server) execute(ctx context.Context, c command) (result, error) {
 	if err := s.closing(); err != nil {
 		return result{}, err
 	}
-	var encoded bytes.Buffer
-	if err := gob.NewEncoder(&encoded).Encode(c); err != nil {
+	encoded, err := gobs.Encode(c)
+	if err != nil {
 		return result{}, err
 	}
-	applied, err := s.host.Execute(ctx, metadata, encoded.Bytes())
+	applied, err := s.host.Execute(ctx, metadata, encoded)
 	out, _ := applied.(result)
 	return out, err
 }

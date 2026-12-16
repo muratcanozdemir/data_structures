@@ -1,11 +1,10 @@
 package kv
 
 import (
-	"bytes"
 	"encoding/binary"
-	"encoding/gob"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 )
 
@@ -70,7 +69,7 @@ func (m *Machine) Apply(index uint64, data []byte) (any, error) {
 	batch := []lsm.Op{{Key: appliedKey, Value: number(index)}}
 	if len(data) > 0 { // empty for a new leader's no-op
 		var c Command
-		if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&c); err != nil {
+		if err := gobs.Decode(data, &c); err != nil {
 			return result, err
 		}
 		if c.Op == OpGet {
@@ -119,9 +118,7 @@ func (m *Machine) Snapshot() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var buffer bytes.Buffer
-	err = gob.NewEncoder(&buffer).Encode(data)
-	return buffer.Bytes(), err
+	return gobs.Encode(data)
 }
 
 // Restore replaces the state with a snapshot taken at index, if it is newer.
@@ -130,7 +127,7 @@ func (m *Machine) Restore(index uint64, snapshot []byte) error {
 		return nil
 	}
 	var data map[string][]byte
-	if err := gob.NewDecoder(bytes.NewReader(snapshot)).Decode(&data); err != nil {
+	if err := gobs.Decode(snapshot, &data); err != nil {
 		return err
 	}
 	data[appliedKey] = number(index)

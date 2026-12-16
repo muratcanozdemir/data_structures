@@ -6,8 +6,6 @@
 package sqldb
 
 import (
-	"bytes"
-	"encoding/gob"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,6 +19,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 	"github.com/muratcanozdemir/data_structures/capstone/skiplist"
 )
@@ -119,7 +118,7 @@ func OpenOn(d disk.FS, dir string) (_ *DB, err error) {
 	db.log = log
 	for _, payload := range records {
 		var c commitRecord
-		if err := gob.NewDecoder(bytes.NewReader(payload)).Decode(&c); err != nil {
+		if err := gobs.Decode(payload, &c); err != nil {
 			return nil, err
 		}
 		if c.Commit > db.last { // older ones are already in the tree
@@ -307,11 +306,11 @@ func (t *Txn) Commit() error {
 	for key, value := range t.writes {
 		c.Writes = append(c.Writes, write{key, value, value == nil})
 	}
-	var buffer bytes.Buffer
-	if err := gob.NewEncoder(&buffer).Encode(c); err != nil {
+	buffer, err := gobs.Encode(c)
+	if err != nil {
 		return err
 	}
-	if err := db.log.Append(buffer.Bytes()); err != nil {
+	if err := db.log.Append(buffer); err != nil {
 		return err
 	}
 	db.remember(c)

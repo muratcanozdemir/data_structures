@@ -1,7 +1,6 @@
 package sqldb
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/binary"
 	"encoding/gob"
@@ -10,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 )
 
 // Keys in the store:
@@ -69,14 +69,12 @@ func (t *table) rowPrefix() string                { return "r/" + t.Name + "/" }
 func (t *table) indexPrefix(column string) string { return "i/" + t.Name + "/" + column + "/" }
 
 func encode(value any) []byte {
-	var buffer bytes.Buffer
-	if err := gob.NewEncoder(&buffer).Encode(value); err != nil {
+	data, err := gobs.Encode(value)
+	if err != nil {
 		panic(err) // only our own types are encoded
 	}
-	return buffer.Bytes()
+	return data
 }
-
-func decode(data []byte, into any) error { return gob.NewDecoder(bytes.NewReader(data)).Decode(into) }
 
 func init() {
 	gob.Register(int64(0))
@@ -157,7 +155,7 @@ func (t executor) table(name string) (*table, error) {
 		return nil, fmt.Errorf("no table %q", name)
 	}
 	tbl := &table{}
-	return tbl, decode(data, tbl)
+	return tbl, gobs.Decode(data, tbl)
 }
 
 func (t executor) create(s statement) error {
@@ -198,7 +196,7 @@ func (t executor) createIndex(s statement) error {
 	}
 	for _, p := range pairs {
 		var r row
-		if err := decode(p.Value, &r); err != nil {
+		if err := gobs.Decode(p.Value, &r); err != nil {
 			return err
 		}
 		t.addIndex(tbl, s.index, r)
@@ -295,7 +293,7 @@ func (t executor) find(tbl *table, where []condition, way access) (rows []row, e
 	}
 	for _, p := range pairs {
 		var r row
-		if err := decode(p.Value, &r); err != nil {
+		if err := gobs.Decode(p.Value, &r); err != nil {
 			return nil, err
 		}
 		if matches(tbl, r, where) {
@@ -305,7 +303,9 @@ func (t executor) find(tbl *table, where []condition, way access) (rows []row, e
 	return rows, nil
 }
 
-func compare(a, b Value) int {
+// Compare orders two values of the same kind: numbers by size, text by bytes.
+// Mixed kinds panic; the planner has already checked the types.
+func Compare(a, b Value) int {
 	if x, ok := a.(int64); ok {
 		return cmp.Compare(x, b.(int64))
 	}
@@ -314,7 +314,7 @@ func compare(a, b Value) int {
 
 func matches(tbl *table, r row, where []condition) bool {
 	for _, c := range where {
-		order := compare(r[tbl.position(c.column)], c.value)
+		order := Compare(r[tbl.position(c.column)], c.value)
 		ok := map[string]bool{"=": order == 0, "<": order < 0, ">": order > 0, "<=": order <= 0, ">=": order >= 0}[c.op]
 		if !ok {
 			return false

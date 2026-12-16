@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
 )
@@ -22,7 +23,7 @@ func TestCoordinatorRebalancesAndFencesOldMembers(t *testing.T) {
 	run := func(op, member string, generation uint64, partition int, at time.Duration) Assignment {
 		index++
 		now = at
-		data, _ := encode(groupCommand{Lapsed: m.lapsed("g/t"), Op: op, Group: "g/t", Member: member, Generation: generation,
+		data, _ := gobs.Encode(groupCommand{Lapsed: m.lapsed("g/t"), Op: op, Group: "g/t", Member: member, Generation: generation,
 			Partition: partition, Partitions: 4, Offset: index})
 		result, err := m.Apply(index, data)
 		if err != nil {
@@ -60,7 +61,7 @@ func TestCoordinatorRebalancesAndFencesOldMembers(t *testing.T) {
 func TestPartitionDeduplicatesRetriesAndTrims(t *testing.T) {
 	p := newPartition(3)
 	send := func(index, seq uint64) Receipt {
-		data, _ := encode(produce{Producer: "x", Seq: seq, Value: fmt.Sprint(seq)})
+		data, _ := gobs.Encode(produce{Producer: "x", Seq: seq, Value: fmt.Sprint(seq)})
 		result, err := p.Apply(index, data)
 		if err != nil {
 			t.Fatal(err)
@@ -224,7 +225,7 @@ func TestReusedSequenceIsRefused(t *testing.T) {
 	p := newPartition(10)
 	var got Receipt
 	for index, value := range []string{"before restart", "after restart"} {
-		data, _ := encode(produce{Producer: "x", Seq: 1, Value: value})
+		data, _ := gobs.Encode(produce{Producer: "x", Seq: 1, Value: value})
 		result, err := p.Apply(uint64(index+1), data)
 		if err != nil {
 			t.Fatal(err)
@@ -239,7 +240,7 @@ func TestReusedSequenceIsRefused(t *testing.T) {
 func TestForgetsProducersWithTrimmedMessages(t *testing.T) {
 	p := newPartition(10)
 	for i := range 500 {
-		data, _ := encode(produce{Producer: fmt.Sprint(i), Seq: 1, Value: "v"})
+		data, _ := gobs.Encode(produce{Producer: fmt.Sprint(i), Seq: 1, Value: "v"})
 		if _, err := p.Apply(uint64(i+1), data); err != nil {
 			t.Fatal(err)
 		}

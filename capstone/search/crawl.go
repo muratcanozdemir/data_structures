@@ -3,9 +3,7 @@
 package search
 
 import (
-	"bytes"
 	"context"
-	"encoding/gob"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bloom"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/heap"
 	"github.com/muratcanozdemir/data_structures/capstone/limiter"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
@@ -316,12 +315,12 @@ func (c *crawler) finish(r result) error {
 		if r.document.NoIndex {
 			return nil
 		}
-		var buffer bytes.Buffer
-		if err := gob.NewEncoder(&buffer).Encode(page); err != nil {
+		buffer, err := gobs.Encode(page)
+		if err != nil {
 			return err
 		}
 		c.stats.Stored++
-		return c.db.Write(lsm.Op{Key: pageKey + page.URL, Value: buffer.Bytes()})
+		return c.db.Write(lsm.Op{Key: pageKey + page.URL, Value: buffer})
 	}
 	return nil
 }

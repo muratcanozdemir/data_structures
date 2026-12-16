@@ -1,13 +1,13 @@
 package broker
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/gob"
 	"fmt"
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 )
 
 // Message is one record in a partition.
@@ -62,7 +62,7 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 		return nil, nil
 	}
 	var c produce
-	if err := decode(command, &c); err != nil {
+	if err := gobs.Decode(command, &c); err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s%s", len(c.Key), c.Key, c.Value))
@@ -106,14 +106,14 @@ func (p *partition) read(offset uint64, limit int) []Message {
 
 func (p *partition) Applied() uint64           { return p.applied }
 func (p *partition) Close() error              { return nil }
-func (p *partition) Snapshot() ([]byte, error) { return encode(p.state) }
+func (p *partition) Snapshot() ([]byte, error) { return gobs.Encode(p.state) }
 
 func (p *partition) Restore(index uint64, snapshot []byte) error {
 	if index <= p.applied {
 		return nil
 	}
 	state := partitionState{}
-	if err := decode(snapshot, &state); err != nil {
+	if err := gobs.Decode(snapshot, &state); err != nil {
 		return err
 	}
 	if state.Producers == nil {
@@ -207,7 +207,7 @@ func (m *coordinator) Apply(index uint64, command []byte) (any, error) {
 		return nil, nil
 	}
 	var c groupCommand
-	if err := decode(command, &c); err != nil {
+	if err := gobs.Decode(command, &c); err != nil {
 		return nil, err
 	}
 	g := m.state.Groups[c.Group]
@@ -250,14 +250,14 @@ func (m *coordinator) Apply(index uint64, command []byte) (any, error) {
 
 func (m *coordinator) Applied() uint64           { return m.applied }
 func (m *coordinator) Close() error              { return nil }
-func (m *coordinator) Snapshot() ([]byte, error) { return encode(m.state) }
+func (m *coordinator) Snapshot() ([]byte, error) { return gobs.Encode(m.state) }
 
 func (m *coordinator) Restore(index uint64, snapshot []byte) error {
 	if index <= m.applied {
 		return nil
 	}
 	state := metaState{}
-	if err := decode(snapshot, &state); err != nil {
+	if err := gobs.Decode(snapshot, &state); err != nil {
 		return err
 	}
 	if state.Groups == nil {
@@ -278,11 +278,3 @@ func (m *coordinator) Restore(index uint64, snapshot []byte) error {
 	m.state, m.applied = state, index
 	return nil
 }
-
-func encode(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-	err := gob.NewEncoder(&buffer).Encode(value)
-	return buffer.Bytes(), err
-}
-
-func decode(data []byte, into any) error { return gob.NewDecoder(bytes.NewReader(data)).Decode(into) }

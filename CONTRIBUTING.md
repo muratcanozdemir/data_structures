@@ -19,10 +19,11 @@ Look in the shared packages first, and use or extend what is there. [doc/package
 
 | What | Where |
 |---|---|
-| `gofmt`, `go vet`, `staticcheck`, the package map | CI `build` job. `staticcheck` runs there only. |
+| `gofmt`, `go vet`, `staticcheck`, the package map | CI `check` job, in `ci.yml`. `staticcheck` runs there only. |
 | Python tests, book examples and links | `make test-py` |
-| Go tests with `-race` | CI `test` job, in three groups. Its run summary has a table of coverage per package. |
+| Go tests with `-race` | CI `test` job, in three groups. Its run summary has a table of coverage per package, and a package below 60% fails, unless `capstone/coverage-floors.txt` names a lower floor for it. |
 | Correctness lab, TLA+ spec, transport | CI `lab`, `spec`, `transport` jobs |
 | New inputs for each `Fuzz` target | CI `Fuzz` workflow, Mondays |
+| Speed against another revision | `Benchmarks` workflow, run by hand with a `base`; `cmd/benchcmp` compares the medians |
 
 A pull request that touches only `doc/` skips the Go jobs, and one that touches only `capstone/` skips the Python tests. The book is still built when either changes, because it includes code from both. A push to `main` runs everything.

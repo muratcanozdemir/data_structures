@@ -28,6 +28,28 @@ class DocExamplesTest(unittest.TestCase):
                 if anchor:
                     self.assertIn(f"ANCHOR: {anchor}\n", (DOCS / path).read_text())
 
+    def test_anchors_are_closed_and_used(self):
+        """Every ANCHOR in the code has its end and a page that shows it, and the other way round."""
+        root = DOCS.parent
+        used = set()
+        for page in DOCS.glob("*.md"):
+            for target in re.findall(r"\{\{#include (.+?)\}\}", page.read_text()):
+                path, _, anchor = target.partition(":")
+                if anchor:
+                    used.add(((DOCS / path).resolve(), anchor))
+        found = set()
+        for path in sorted((root / "capstone").rglob("*")):
+            if not path.is_file() or path.suffix not in {".go", ".mjs", ".tla", ".js", ".sh"}:
+                continue
+            text = path.read_text()
+            starts = re.findall(r"^\s*(?://|\\\*) ANCHOR: (\S+)", text, re.M)
+            ends = re.findall(r"^\s*(?://|\\\*) ANCHOR_END: (\S+)", text, re.M)
+            with self.subTest(file=str(path.relative_to(root))):
+                self.assertEqual(sorted(starts), sorted(ends), "an ANCHOR without its ANCHOR_END, or the reverse")
+            found |= {(path.resolve(), a) for a in starts}
+        self.assertEqual(sorted(used - found), [], "included anchors that no code has")
+        self.assertEqual(sorted(found - used), [], "anchors in the code that no page includes")
+
 
 class CapstoneCoverageTest(unittest.TestCase):
     def test_every_package_is_in_the_book(self):

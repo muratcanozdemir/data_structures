@@ -1,0 +1,3 @@
+# Packages that may be covered less than the default floor in coverfloor.sh,
+# and by how much: "package percent". Each line is a debt: raise the number as
+# the tests improve, and remove the line when it reaches the default.

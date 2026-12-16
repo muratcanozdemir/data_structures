@@ -73,8 +73,6 @@ func (p *Prover) next(ctx context.Context) (Entry, error) {
 	return Entry{}, errNotYet
 }
 
-// ANCHOR: step
-
 // Step proves and logs the next batch, if there is one. It reports whether
 // there was.
 func (p *Prover) Step(ctx context.Context) (bool, error) {
@@ -127,8 +125,6 @@ func (p *Prover) Step(ctx context.Context) (bool, error) {
 	p.state, p.height = state, h.Height
 	return true, nil
 }
-
-// ANCHOR_END: step
 
 // Handler serves proofs.
 func (p *Prover) Handler() http.Handler {

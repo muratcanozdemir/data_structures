@@ -14,8 +14,6 @@ import (
 // the same siblings. The first climb must arrive at the root the trace has
 // carried this far, and the second gives the root carried on.
 
-// ANCHOR: layout
-
 const (
 	segment   = 32                    // rows for one hash: the rounds, a rest, and the step up
 	block     = segment * (depth + 1) // the leaf and each level above it
@@ -47,14 +45,10 @@ const (
 	publicWidth
 )
 
-// ANCHOR_END: layout
-
 // traceLength leaves at least one row after the last block, for its root.
 func traceLength(transfers int) int {
 	return 1 << bits.Len(uint(transfers*perUpdate))
 }
-
-// ANCHOR: public
 
 // publicColumns lays out the rules for a batch. The verifier builds them
 // itself, so a proof cannot choose which rules it is held to.
@@ -97,8 +91,6 @@ func publicColumns(batch []Transfer) [][]stark.Elem {
 	}
 	return p
 }
-
-// ANCHOR_END: public
 
 // ANCHOR: constraints
 
@@ -181,8 +173,6 @@ func statement(from, to Digest, batch []Transfer) (stark.AIR, error) {
 }
 
 // ANCHOR_END: constraints
-
-// ANCHOR: trace
 
 // traceOf runs a batch, writing down every step, and moves s forward.
 func traceOf(s *State, batch []Transfer) ([][]stark.Elem, error) {
@@ -278,8 +268,6 @@ func climb(rows [][]stark.Elem, s *State, account int, was, is Account, carried 
 	}
 	return Digest(new[:poseidon.Size])
 }
-
-// ANCHOR_END: trace
 
 // Prove applies a batch to s and proves that it did. On error s is unchanged.
 func Prove(s *State, batch []Transfer) (*stark.Proof, error) {

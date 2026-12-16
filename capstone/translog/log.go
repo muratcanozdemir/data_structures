@@ -80,8 +80,6 @@ func (l *Log) Add(entry []byte) (uint64, error) {
 	return uint64(len(l.entries) - 1), nil
 }
 
-// ANCHOR: publish
-
 type submission struct {
 	Checkpoint Checkpoint  `json:"checkpoint"`
 	Old        uint64      `json:"old"` // the size the proof starts from
@@ -146,8 +144,6 @@ func (l *Log) submit(ctx context.Context, name, url string, c Checkpoint) ([]byt
 		return out.Signature, err
 	}
 }
-
-// ANCHOR_END: publish
 
 // Latest is the newest head that enough witnesses signed.
 func (l *Log) Latest() Checkpoint {

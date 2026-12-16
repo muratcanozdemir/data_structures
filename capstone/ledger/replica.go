@@ -67,8 +67,6 @@ func OpenReplica(id, dir string, config Config, key ed25519.PrivateKey, options 
 // Close stops the replica.
 func (r *Replica) Close() error { return r.node.Close() }
 
-// ANCHOR: apply
-
 // apply carries out one block's transfers and cuts what succeeded into batches
 // small enough to prove. Every honest replica cuts them the same way. A leader
 // may have made a command up, or put an old one in again: the signature and
@@ -107,8 +105,6 @@ func (r *Replica) apply(commands [][]byte) {
 	}
 	cut()
 }
-
-// ANCHOR_END: apply
 
 func (r *Replica) answer(t Transfer, o outcome) {
 	for _, done := range r.waiters[string(t.Signature)] {
@@ -194,8 +190,6 @@ func (r *Replica) run(ctx context.Context, t Transfer, data []byte) (outcome, er
 	}
 }
 
-// ANCHOR: send
-
 // Send gives a transfer to every replica and returns the batch that enough of
 // them put it in. An error leaves it unknown whether it was carried out.
 func Send(ctx context.Context, client *http.Client, config Config, t Transfer) (uint64, error) {
@@ -225,5 +219,3 @@ func Send(ctx context.Context, client *http.Client, config Config, t Transfer) (
 	}
 	return 0, errors.Join(append([]error{errors.New("not enough replicas agree")}, failures...)...)
 }
-
-// ANCHOR_END: send

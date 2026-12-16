@@ -75,8 +75,6 @@ type Boundary struct {
 
 // ANCHOR_END: air
 
-// ANCHOR: parameters
-
 const (
 	maxLength = 1 << 16
 	maxDegree = 8
@@ -129,10 +127,6 @@ func sizesFor(air AIR, length int) (sizes, error) {
 
 func nextPowerOfTwo(n int) int { return 1 << bits.Len(uint(n-1)) }
 
-// ANCHOR_END: parameters
-
-// ANCHOR: statement
-
 // begin starts the transcript with everything the proof is about.
 func begin(air AIR, length int) *transcript.Transcript {
 	t := transcript.New("data_structures/stark")
@@ -153,8 +147,6 @@ func begin(air AIR, length int) *transcript.Transcript {
 	}
 	return t
 }
-
-// ANCHOR_END: statement
 
 // challenges draws the numbers that the extra columns are built with.
 func challenges(t *transcript.Transcript, air AIR) []Ext {

@@ -1,6 +1,7 @@
 package ring
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"testing"
@@ -67,5 +68,36 @@ func TestSuccessors(t *testing.T) {
 	empty := New(nil, 100)
 	if empty.Shard("k") != "" || empty.Successors("k") != nil {
 		t.Error("an empty ring named a shard")
+	}
+}
+
+// Arcs tile the whole hash space with no gap or overlap, and each key's hash
+// falls in an arc of the shard that owns it.
+func TestArcsCoverTheCircle(t *testing.T) {
+	if len(New(nil, 10).Arcs()) != 0 {
+		t.Fatal("an empty ring has arcs")
+	}
+	r := New([]string{"a", "b", "c"}, 20)
+	arcs := r.Arcs()
+	var all []Arc
+	for _, list := range arcs {
+		all = append(all, list...)
+	}
+	slices.SortFunc(all, func(x, y Arc) int { return cmp.Compare(x.Lo, y.Lo) })
+	next := uint64(0)
+	for _, a := range all {
+		if a.Lo != next || a.Hi < a.Lo {
+			t.Fatalf("gap or overlap at %d: %+v", next, a)
+		}
+		next = a.Hi + 1
+	}
+	if next != 0 { // wrapped past MaxUint64
+		t.Fatalf("the arcs end at %d, not the end of the space", next)
+	}
+	for i := range 500 {
+		h, owner := Hash(key(i)), r.Shard(key(i))
+		if !slices.ContainsFunc(arcs[owner], func(a Arc) bool { return a.Lo <= h && h <= a.Hi }) {
+			t.Fatalf("%s hashes to %d, outside the arcs of %s", key(i), h, owner)
+		}
 	}
 }

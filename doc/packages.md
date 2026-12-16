@@ -12,6 +12,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
 | `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring` | `cmd/broker`, `stream` |
 | `cmd` | - | - | - |
+| `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
 | `cmd/bftkv` | Runs the HotStuff key-value store: every replica in the config file, standbys included, or with -id just one. | `bftkv`, `hotstuff`, `serve` | - |
 | `cmd/broker` | Runs one node of the message broker. | `broker`, `serve` | - |
 | `cmd/compare` | Partitions both key-value stores and prints what happened. | `compare` | - |

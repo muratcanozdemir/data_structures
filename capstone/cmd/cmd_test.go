@@ -513,6 +513,21 @@ var commands = map[string]func(t *testing.T, dir string){
 			}
 		}
 	},
+	"benchcmp": func(t *testing.T, dir string) {
+		write := func(name, text string) string {
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}
+		slow := write("slow.txt", "pkg: x\nBenchmarkA-2 1 200 ns/op\n")
+		fast := write("fast.txt", "pkg: x\nBenchmarkA-2 1 100 ns/op\n")
+		wantIn(t, succeed(t, dir, "", "benchcmp", fast, slow), "| x BenchmarkA | 100 | 200 | +100.0% |")
+		if _, err := run(t, dir, "", "benchcmp", "-fail", "50", fast, slow); err == nil {
+			t.Error("a slowdown beyond the limit passed")
+		}
+	},
 	// It reads the module, so it runs there.
 	"pkgmap": func(t *testing.T, _ string) {
 		wantIn(t, succeed(t, "..", "", "pkgmap"), "# Package map", "| `gobs` |", "| `cmd/pkgmap` |")

@@ -14,8 +14,6 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
 )
 
-// ANCHOR: transfer
-
 const (
 	depth      = 7
 	Accounts   = 1 << depth // accounts in a ledger
@@ -43,8 +41,6 @@ func (t Transfer) Sign(key ed25519.PrivateKey) Transfer {
 	return t
 }
 
-// ANCHOR_END: transfer
-
 // wellFormed checks what needs no balances.
 func (t Transfer) wellFormed() error {
 	switch {
@@ -70,8 +66,6 @@ func (a Account) leaf() poseidon.Digest {
 
 // Digest is the root of the accounts' Merkle tree.
 type Digest = poseidon.Digest
-
-// ANCHOR: state
 
 // State is every account, under a Merkle tree whose root stands for them all.
 type State struct {
@@ -140,8 +134,6 @@ func (s *State) Apply(t Transfer) error {
 	s.set(t.To, Account{to.Balance + t.Amount, to.Nonce})
 	return nil
 }
-
-// ANCHOR_END: state
 
 // Clone copies the state.
 func (s *State) Clone() *State {

@@ -12,12 +12,10 @@ permissions:
 jobs:
   # Says which parts of the repository a pull request touches, so that the jobs
   # for the others are skipped. A push to main and a manual run do everything.
-  # The Go packages build on one another, so a change anywhere in capstone
-  # tests all of it.
+  # The Go side makes the same choice in ci.yml.
   changes:
     runs-on: ubuntu-latest
     outputs:
-      go: ${{ steps.diff.outputs.go }}
       python: ${{ steps.diff.outputs.python }}
       book: ${{ steps.diff.outputs.book }}
     steps:
@@ -38,11 +36,11 @@ jobs:
           touched() { grep -qE "$1" <<<"$files" && echo true || echo false; }
           workflow='^\.github/workflows/pages\.yml$'
           {
-            echo "go=$(touched "^capstone/|^doc/packages\.md$|$workflow")"
             echo "python=$(touched "^src/|^tests/|^doc/|$workflow")"
             # The book includes code from both languages.
             echo "book=$(touched "^doc/|^theme/|^book\.toml$|^src/|^capstone/|$workflow")"
           } | tee -a "$GITHUB_OUTPUT"
+
   build:
     needs: changes
     runs-on: ubuntu-latest
@@ -60,20 +58,6 @@ jobs:
       - if: needs.changes.outputs.python == 'true'
         name: Test Python
         run: python -m unittest discover -t . -s tests -v
-      - if: needs.changes.outputs.go == 'true'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: capstone/go.mod
-          cache: false # no dependencies to cache
-      - if: needs.changes.outputs.go == 'true'
-        name: Check Go
-        working-directory: capstone
-        run: |
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          # The package map is made from the code, so it must not differ from it.
-          go run ./cmd/pkgmap | diff -u ../doc/packages.md - || { echo "doc/packages.md is stale: run make map"; exit 1; }
-          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - if: needs.changes.outputs.book == 'true'
         name: Install mdBook
         run: |
@@ -91,129 +75,14 @@ jobs:
         with:
           path: book
 
-  # The slowest packages get runners of their own. "others" is whatever they do
-  # not name, so that a new package is tested without being listed here.
-  test:
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [ledger, proofs, others]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: capstone/go.mod
-          cache: false # no dependencies to cache
-      # Pinned to one revision and checked, so the model cannot change unseen.
-      - if: matrix.group == 'others'
-        name: Fetch the model
-        working-directory: capstone
-        run: minilm/fetch.sh
-      - name: Test Go
-        working-directory: capstone
-        env:
-          GROUP: ${{ matrix.group }}
-          MINILM_REQUIRED: ${{ matrix.group == 'others' && '1' || '' }}
-        run: |
-          ledger='/ledger$'
-          proofs='/(stark|sigma|zkvm)$'
-          all=$(go list ./... | grep -v '/lab$')
-          case $GROUP in
-            ledger) packages=$(grep -E "$ledger" <<<"$all") ;;
-            proofs) packages=$(grep -E "$proofs" <<<"$all") ;;
-            others) packages=$(grep -vE "$ledger|$proofs" <<<"$all") ;;
-          esac
-          set -o pipefail # a failing test must fail the step, not tee
-          go test -race -cover $packages | tee test.out
-          # Coverage is for reading, not for asserting: a table in the run's summary.
-          {
-            echo "### Coverage ($GROUP)"
-            echo "| Package | Statements |"
-            echo "|---|---|"
-            sed -nE 's|^ok[[:space:]]+[^[:space:]]+/capstone/(\S+).*coverage: ([0-9.]+)%.*|\| `\1` \| \2% \||p' test.out | sort -t'|' -k3 -n
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Apart from the other tests, so that its constant disk syncs do not make them
-  # time out. The replay test runs every system twice, so it has its own runner.
-  lab:
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: systems
-            select: -skip
-          - name: replay
-            select: -run
-    name: lab (${{ matrix.name }})
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: capstone/go.mod
-          cache: false # no dependencies to cache
-      - name: Run the correctness lab
-        working-directory: capstone
-        env:
-          SELECT: ${{ matrix.select }}
-        run: go test -race ./lab "$SELECT" '^TestSameSeedSameRun$'
-
-  # Prints how rudp and the kernel's TCP fare on the same impaired link, which
-  # takes root to make. It fails only if a transfer does: speeds on a shared
-  # runner are for reading, not for asserting.
-  transport:
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: capstone/go.mod
-          cache: false # no dependencies to cache
-      - name: Compare with TCP
-        working-directory: capstone
-        run: |
-          # The runner's kernel may keep netem in a package of its own.
-          sudo modprobe sch_netem || { sudo apt-get update -q && sudo apt-get install -qy "linux-modules-extra-$(uname -r)"; }
-          go build -o "$RUNNER_TEMP/netcompare" ./cmd/netcompare
-          sudo rudp/netem.sh "$RUNNER_TEMP/netcompare"
-
-  # Model checks the TLA+ specification of cross-shard commit, and replays
-  # through it what the shards did in the lab.
-  spec:
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: capstone/go.mod
-          cache: false # no dependencies to cache
-      # Java is already on the runner. The tools are checked against a digest.
-      - name: Check the specification
-        working-directory: capstone
-        run: |
-          distsql/spec/fetch.sh
-          distsql/spec/check.sh
+  # Everything about the Go code, in a workflow of its own so that its failures
+  # read apart from the book's. It decides for itself whether the change needs it.
+  ci:
+    uses: ./.github/workflows/ci.yml
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, test, lab, spec]
+    needs: [build, ci]
     runs-on: ubuntu-latest
     permissions:
       pages: write

@@ -21,6 +21,7 @@ func (h *Heap) Collect() (_ CollectStats, err error) {
 		return st, err
 	}
 	h.sweep(&st)
+	freed.Add(float64(st.Freed))
 	return st, nil
 }
 

@@ -139,6 +139,7 @@ func (t *Table) QueryStats(sql string) (_ sqldb.Result, _ Stats, err error) {
 	} else {
 		res.Rows, err = t.project(p, &st)
 	}
+	skipped.Add(float64(st.Skipped))
 	if err != nil {
 		return sqldb.Result{}, st, err
 	}

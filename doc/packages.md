@@ -6,11 +6,12 @@ Every package in the capstone, what it is for, and how it connects to the others
 
 | Package | What it is | Builds on | Built on by |
 |---|---|---|---|
-| `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `bftnode`, `disk`, `hotstuff` | `cmd/bftkv` |
+| `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | - | `bftkv`, `stream`, `workflow` |
+| `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff` | `cmd/bftkv` |
 | `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox` | `bftkv`, `ledger` |
 | `bloom` | A set that may report an item it never saw, but never forgets one it did. | - | `lsm`, `search` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
-| `breaker` | A circuit breaker: it stops calls to something that keeps failing. | - | `gateway` |
+| `breaker` | A circuit breaker: it stops calls to something that keeps failing. | - | `gateway`, `search` |
 | `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring` | `cmd/broker`, `stream` |
 | `cmd` | - | - | - |
 | `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
@@ -76,19 +77,19 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 6 packages, among them `broker`, `distsql`, `dynamo` |
 | `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap` | `cmd/netcompare` |
-| `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `trie` | `cmd/search` |
+| `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `breaker`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `trie` | `cmd/search` |
 | `serve` | Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns. | `record` | 14 packages, among them `cmd/bftkv`, `cmd/broker`, `cmd/distsql` |
 | `sigma` | Proves statements about secret numbers without revealing them: Schnorr proofs of knowledge, Pedersen commitments, proofs that a committed number is in a range, and a transfer of hidden amounts built from them. | `transcript` | `cmd/zk` |
 | `sketch` | Holds fixed-memory estimates of a stream: how often each item appeared (count-min) and how many distinct items there were (HyperLogLog). | - | `gateway`, `search`, `sqldb` |
 | `skiplist` | A sorted map with string keys. | - | `sqldb` |
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
-| `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `broker`, `heap`, `jsonhttp` | `cmd/stream` |
+| `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp` | `cmd/stream` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |
 | `unionfind` | Tracks disjoint sets of the integers 0..n-1. | - | `proximity`, `workflow` |
 | `vclock` | Implements vector clocks. | - | `dynamo`, `editor` |
-| `workflow` | Runs a graph of tasks, in parallel where it can, and skips those whose command and inputs are unchanged since an earlier success. | `disk`, `heap`, `merkle`, `record`, `unionfind` | `cmd/workflow` |
+| `workflow` | Runs a graph of tasks, in parallel where it can, and skips those whose command and inputs are unchanged since an earlier success. | `backoff`, `disk`, `heap`, `merkle`, `record`, `unionfind` | `cmd/workflow` |
 | `zkc` | A small typed language that compiles to the zkvm's assembly, so that a program written in it can be run and proved. | `zkvm` | `cmd/zkvm` |
 | `zkvm` | A small computer whose runs can be proved: a STARK shows that a program, started with these inputs, halted with these outputs, to someone who does not run it and learns nothing of what it did in between. | `stark` | `cmd/zkvm`, `zkc` |

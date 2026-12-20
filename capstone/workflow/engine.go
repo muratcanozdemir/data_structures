@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/backoff"
 	"github.com/muratcanozdemir/data_structures/capstone/heap"
 )
 
@@ -45,6 +46,9 @@ type Options struct {
 	// Unrelated pipelines carry on either way.
 	FailFast bool
 	Report   func(Result) // called as each task ends, one at a time
+	// Backoff is about how long a failed task waits before its first retry,
+	// and MaxBackoff the longest it waits before a later one.
+	Backoff, MaxBackoff time.Duration
 }
 
 type finished struct {
@@ -57,6 +61,12 @@ type finished struct {
 // in the order the tasks finished. The error reports a bad workflow; failed
 // tasks show up only in the results.
 func Run(ctx context.Context, tasks []Task, targets []string, options Options) ([]Result, error) {
+	if options.Backoff <= 0 {
+		options.Backoff = 100 * time.Millisecond
+	}
+	if options.MaxBackoff <= 0 {
+		options.MaxBackoff = 10 * time.Second
+	}
 	g, err := newGraph(tasks, targets)
 	if err != nil {
 		return nil, err
@@ -135,7 +145,7 @@ func Run(ctx context.Context, tasks []Task, targets []string, options Options) (
 			}
 			running++
 			go func() {
-				result, a := execute(ctx, store, options.Dir, g.tasks[i], deps, names)
+				result, a := execute(ctx, store, options, g.tasks[i], deps, names)
 				done <- finished{i, result, a}
 			}()
 		}
@@ -149,7 +159,8 @@ func Run(ctx context.Context, tasks []Task, targets []string, options Options) (
 }
 
 // execute brings one task up to date.
-func execute(ctx context.Context, store cache, dir string, t Task, deps []action, names []string) (Result, action) {
+func execute(ctx context.Context, store cache, options Options, t Task, deps []action, names []string) (Result, action) {
+	dir := options.Dir
 	result := Result{Task: t.Name, Status: Failed}
 	files, err := inputs(dir, t, deps, names)
 	if err != nil {
@@ -180,6 +191,11 @@ func execute(ctx context.Context, store cache, dir string, t Task, deps []action
 	start := time.Now()
 	var output bytes.Buffer
 	for result.Attempts <= t.Retries && ctx.Err() == nil {
+		// A worker stays taken while its task waits to be tried again.
+		if result.Attempts > 0 && backoff.Sleep(ctx,
+			backoff.Delay(result.Attempts, options.Backoff, options.MaxBackoff)) != nil {
+			break
+		}
 		result.Attempts++
 		err = shell(ctx, dir, t.Run, &output)
 		if err == nil {

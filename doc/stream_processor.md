@@ -1,7 +1,6 @@
 # Capstone: a stream processor
 
-> **Patterns:** [exactly once](patterns.md#write-each-result-exactly-once), [safe retry](patterns.md#a-retry-must-not-apply-twice)<br>
-> **Missing:** Backoff ([why](patterns.md#by-capstone))
+> **Patterns:** [exactly once](patterns.md#write-each-result-exactly-once), [safe retry](patterns.md#a-retry-must-not-apply-twice), [backoff](patterns.md#retry-without-piling-on)
 
 Counts and sums the events on a [message broker](broker.md) topic in windows of
 time, and writes each result to another topic exactly once, however often it
@@ -110,6 +109,21 @@ To check the check, four bugs were planted one at a time, and it caught each:
 - restarting the numbering after a restore,
 - judging lateness by the other partitions too,
 - skipping a message after a restore.
+
+## When a round fails
+
+A round that cannot reach a broker or the store is tried again. Retrying at the
+polling rate would keep knocking on a node that is trying to come back, so the
+wait doubles while rounds keep failing, up to five seconds, and is picked at
+random within a factor of two, so that copies of the job spread out:
+
+```go
+{{#include ../capstone/backoff/backoff.go:delay}}
+```
+
+The [workflow engine](workflow.md) spaces the retries of a failed task the same
+way, and the [Byzantine-tolerant store](byzantine.md) its requests to change
+replicas.
 
 ## Assumptions and choices
 

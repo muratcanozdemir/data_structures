@@ -186,3 +186,28 @@ func TestRestoresReadOnlyOutput(t *testing.T) {
 		t.Fatalf("earlier result not restored: %s", got)
 	}
 }
+
+func TestRetriesWaitLonger(t *testing.T) {
+	const base = 40 * time.Millisecond
+	tasks := []Task{{Name: "broken", Run: "exit 1", Retries: 3}}
+	options := Options{Dir: t.TempDir(), Cache: t.TempDir(), Backoff: base}
+	start := time.Now()
+	results, err := Run(context.Background(), tasks, nil, options)
+	if err != nil || results[0].Status != Failed || results[0].Attempts != 4 {
+		t.Fatal(results, err)
+	}
+	// At least half of 1, 2 and 4 times the base.
+	if took := time.Since(start); took < 7*base/2 {
+		t.Fatalf("four attempts in %v", took)
+	}
+
+	// Stopping the run ends the wait.
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	options.Backoff, options.MaxBackoff = time.Hour, time.Hour
+	start = time.Now()
+	results, err = Run(ctx, tasks, nil, options)
+	if err != nil || results[0].Status != Failed || results[0].Attempts != 1 || time.Since(start) > time.Minute {
+		t.Fatal(results, err)
+	}
+}

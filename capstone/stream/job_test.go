@@ -1,13 +1,16 @@
 package stream
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -251,5 +254,33 @@ func TestCheckpointFailures(t *testing.T) {
 	f.objects["checkpoints/j"] = []byte(`{"spec":"` + spec + `","state":{"offsets":[0],"latest":[-1]}}`)
 	if _, err := job(t, addr, 0).Step(t.Context()); err == nil || !strings.Contains(err.Error(), "partitions") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+type unreachable struct{ calls atomic.Int32 }
+
+func (u *unreachable) RoundTrip(*http.Request) (*http.Response, error) {
+	u.calls.Add(1)
+	return nil, errors.New("unreachable")
+}
+
+// Rounds that keep failing come further apart.
+func TestRunBacksOff(t *testing.T) {
+	transport := &unreachable{}
+	job, err := New(Config{Name: "j", Input: "in", Output: "out", Partitions: 1, Size: 1000,
+		Brokers: []string{"broker"}, Stores: []string{"store"}},
+		Options{Poll: time.Millisecond, Transport: transport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if err := job.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Every millisecond would be hundreds of calls. Doubling from two, at
+	// half the wait each time, makes at most ten.
+	if n := transport.calls.Load(); n < 2 || n > 12 {
+		t.Fatalf("%d calls", n)
 	}
 }

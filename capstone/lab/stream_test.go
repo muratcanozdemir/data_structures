@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -118,7 +119,8 @@ func (p *pipeline) start(s *sim, id string) node {
 		return node{server.Handler(), server.Close}
 	}
 	job, err := stream.New(streamConfig(s), stream.Options{Transport: s.transport(id),
-		Every: 10, Timeout: 60 * tick, Poll: 5 * tick})
+		Every: 10, Timeout: 60 * tick, Poll: 5 * tick,
+		Rand: rand.New(rand.NewPCG(s.seed, uint64(len(id))))})
 	if err != nil {
 		s.t.Fatal(err)
 	}

@@ -17,11 +17,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/backoff"
 	"github.com/muratcanozdemir/data_structures/capstone/broker"
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
 )
@@ -46,10 +48,15 @@ type Config struct {
 
 // Options tune the job. Zero values select the defaults.
 type Options struct {
-	Batch     int           // messages to read from a partition at a time
-	Every     int           // messages between checkpoints, when there is no pause
-	Timeout   time.Duration // for one request
-	Poll      time.Duration // between rounds, in Run
+	Batch   int           // messages to read from a partition at a time
+	Every   int           // messages between checkpoints, when there is no pause
+	Timeout time.Duration // for one request
+	Poll    time.Duration // between rounds, in Run
+	// MaxBackoff is the longest Run waits between rounds that keep failing.
+	MaxBackoff time.Duration
+	// Rand spreads those waits. A test that must repeat itself sets it; it is
+	// used only by Run.
+	Rand      *rand.Rand
 	Transport http.RoundTripper
 }
 
@@ -100,6 +107,9 @@ func New(config Config, options Options) (*Job, error) {
 	if options.Poll <= 0 {
 		options.Poll = 100 * time.Millisecond
 	}
+	if options.MaxBackoff <= 0 {
+		options.MaxBackoff = 5 * time.Second
+	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%q %d %q %d %d %d", config.Input, config.Partitions,
 		config.Output, config.Size, config.Slide, config.Lateness))
 	return &Job{config: config, options: options, heard: make([]time.Time, config.Partitions), spec: fmt.Sprintf("%x", sum[:8]),
@@ -107,18 +117,22 @@ func New(config Config, options Options) (*Job, error) {
 }
 
 // Run steps the job until the context ends, or input it needs is gone. Other
-// failures are logged and tried again.
+// failures are logged and tried again, waiting longer each time.
 func (j *Job) Run(ctx context.Context) error {
-	ticker := time.NewTicker(j.options.Poll)
-	defer ticker.Stop()
 	said := ""
+	wait, failures := j.options.Poll, 0
 	for {
-		select {
-		case <-ctx.Done():
+		if backoff.Sleep(ctx, wait) != nil {
 			return nil
-		case <-ticker.C:
 		}
-		_, err := j.Step(ctx)
+		read, err := j.Step(ctx)
+		// A round that read something got somewhere, even if it then failed.
+		if err == nil || read > 0 {
+			failures, wait = 0, j.options.Poll
+		} else {
+			failures++
+			wait = backoff.DelayFrom(j.options.Rand, failures, 2*j.options.Poll, max(j.options.MaxBackoff, j.options.Poll))
+		}
 		switch {
 		case ctx.Err() != nil:
 			return nil

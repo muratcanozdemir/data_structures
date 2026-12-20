@@ -1,7 +1,7 @@
 # Capstone: a build and workflow engine
 
-> **Patterns:** [dependent steps](patterns.md#run-dependent-steps), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [caching](patterns.md#avoid-doing-the-same-work-twice)<br>
-> **Missing:** Backoff; saga, optional ([why](patterns.md#by-capstone))
+> **Patterns:** [dependent steps](patterns.md#run-dependent-steps), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [caching](patterns.md#avoid-doing-the-same-work-twice), [backoff](patterns.md#retry-without-piling-on)<br>
+> **Missing:** Saga, optional ([why](patterns.md#by-capstone))
 
 Runs a graph of tasks, in parallel where it can, and does not repeat work whose
 inputs have not changed.
@@ -57,8 +57,10 @@ first. Durations come from the last successful run.
 
 A result is recorded only after a task succeeds and its outputs are saved, each
 file written atomically. Kill a run at any moment and the next one resumes with
-what had not finished. A failed task can be retried (`"retries"`); what depends
-on it is skipped. Other work continues, unless `-fail-fast` stops the rest of the
+what had not finished. A failed task can be retried (`"retries"`), after a
+wait that [doubles each time](stream_processor.md#when-a-round-fails), from
+about a tenth of a second to ten; it keeps its worker while it waits. What
+depends on a task that fails for good is skipped. Other work continues, unless `-fail-fast` stops the rest of the
 connected pipeline.
 
 ## Assumptions and choices

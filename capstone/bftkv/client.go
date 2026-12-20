@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/backoff"
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
 )
 
@@ -152,17 +153,16 @@ func (c *Client) Reconfigure(ctx context.Context, admin ed25519.PrivateKey, memb
 	if err != nil {
 		return err
 	}
-	for {
-		// A replica that restarts forgets what it was asked, so ask again.
+	for round := 1; ; round++ {
+		// A replica that restarts forgets what it was asked, so ask again,
+		// less often the longer the change takes.
 		for _, m := range c.Members() {
 			attempt, cancel := context.WithTimeout(ctx, time.Second)
 			c.ask(attempt, http.MethodPost, m.Address, "/reconfigure", body)
 			cancel()
 		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("the change may or may not take effect: %w", ctx.Err())
-		case <-time.After(200 * time.Millisecond):
+		if err := backoff.Sleep(ctx, backoff.Delay(round, 200*time.Millisecond, 2*time.Second)); err != nil {
+			return fmt.Errorf("the change may or may not take effect: %w", err)
 		}
 		if c.Refresh(ctx) > int(change.Epoch) {
 			if !bytes.Equal(c.changes[change.Epoch].Signature, change.Signature) {

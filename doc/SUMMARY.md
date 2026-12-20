@@ -34,6 +34,7 @@
 # Machines and memory
 
 - [Memory allocator and garbage collector](memory_manager.md)
+- [Lock-free structures](lock_free.md)
 
 # Partitioning and rate limiting
 

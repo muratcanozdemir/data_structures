@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Twenty-three capstones, written in Go, put these to work. They run from storage
+Twenty-four capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -39,7 +39,9 @@ checks them:
   [small STARK](stark.md),
 - a [verified ledger](ledger.md) with a proof for every batch,
 - a [provable virtual machine](zkvm.md) and a [compiler](compiler.md) for it,
-- a [correctness lab](correctness_lab.md) that breaks many of these on purpose.
+- a [correctness lab](correctness_lab.md) that breaks many of these on purpose,
+- a [model checker](model_checker.md) that tries every order of events for Raft
+  and Paxos.
 
 Each capstone ends with what it assumes, where it goes further than the basic
 algorithm, and the main choices behind it.

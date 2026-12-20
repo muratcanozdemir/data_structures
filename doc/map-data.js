@@ -497,6 +497,13 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "modelcheck",
+  "doc": "An explicit-state model checker.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "objstore",
   "doc": "An object store that survives lost disks without keeping whole copies.",
   "uses": [
@@ -1119,6 +1126,14 @@ var capstoneChapters = [
   "section": "Verification",
   "roots": [
    "lab"
+  ]
+ },
+ {
+  "file": "model_checker.md",
+  "title": "Model checker",
+  "section": "Verification",
+  "roots": [
+   "modelcheck"
   ]
  },
  {

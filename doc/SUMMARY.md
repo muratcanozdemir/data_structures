@@ -85,6 +85,7 @@
 # Verification
 
 - [Correctness lab](correctness_lab.md)
+- [Model checker](model_checker.md)
 
 # Reference
 

@@ -1,0 +1,30 @@
+{
+  "tasks": [
+    {
+      "name": "reserve",
+      "run": "mkdir -p site && rm -f site/previous && if test -f site/live; then cp site/live site/previous; fi",
+      "undo": "rm -f site/previous",
+      "inputs": ["version.txt"]
+    },
+    {
+      "name": "upload",
+      "run": "cp version.txt site/next",
+      "undo": "rm -f site/next",
+      "deps": ["reserve"],
+      "inputs": ["version.txt"]
+    },
+    {
+      "name": "switch",
+      "run": "cp site/next site/live",
+      "undo": "if test -f site/previous; then cp site/previous site/live; else rm -f site/live; fi",
+      "deps": ["upload"],
+      "inputs": ["version.txt"]
+    },
+    {
+      "name": "verify",
+      "run": "! grep -q broken site/live",
+      "deps": ["switch"],
+      "inputs": ["version.txt"]
+    }
+  ]
+}

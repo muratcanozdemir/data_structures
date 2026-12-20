@@ -28,6 +28,13 @@ type action struct {
 	Outputs map[string]file `json:"outputs"`
 }
 
+// effect is the one result of a task with an Undo command that still holds. An
+// earlier one does not: what it did outside the workflow has been replaced.
+type effect struct {
+	Key    string `json:"key"`
+	Action action `json:"action"`
+}
+
 // last remembers how a task was last run, to explain why it runs again.
 type last struct {
 	Run      string                 `json:"run"`
@@ -41,7 +48,7 @@ type last struct {
 type cache struct{ dir string }
 
 func newCache(dir string) (cache, error) {
-	for _, sub := range []string{"objects", "actions", "last"} {
+	for _, sub := range []string{"objects", "actions", "effects", "last"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 			return cache{}, err
 		}

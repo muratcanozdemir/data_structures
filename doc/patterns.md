@@ -160,8 +160,17 @@ encoding and memory management, are described on their own pages.
 - **In:** [the workflow engine](workflow.md)
 - **Guarantees:** unchanged work is skipped, and a killed run resumes without taking half-written output as done.
 - **Assumes:** a task reads only what it declares.
-- **Does not cover:** undoing completed steps: a failure skips what depends on it, and nothing is compensated.
+- **Does not cover:** what a task changes outside the workflow, which is for [a saga](#undo-what-a-failure-leaves-behind).
 - **Shown by:** `TestRunsOnlyWhatChanged`, `TestFailuresRetriesAndResume` in [`workflow/workflow_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/workflow/workflow_test.go)
+
+### Undo what a failure leaves behind
+
+- **Mechanism:** a saga: each step has a command that compensates for it, journalled before the step runs
+- **In:** [the workflow engine](workflow.md)
+- **Guarantees:** when a task fails, the steps taken in its pipeline are undone, last first, also across stopped and killed runs.
+- **Assumes:** each undo command takes back a whole or half-done step and can be repeated, and the journal survives.
+- **Does not cover:** isolation: others can see a step before it is undone. Nor an undo that keeps failing, which waits for someone to fix it.
+- **Shown by:** `TestFailureUndoesThePipeline`, `TestKilledRuns`, `TestStuckUndoHoldsWhatItStandsOn` in [`workflow/saga_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/workflow/saga_test.go)
 
 ## Failure and load
 
@@ -241,39 +250,33 @@ encoding and memory management, are described on their own pages.
 
 ## By capstone
 
-*Uses* links to the entries above. *Missing* is where a pattern would fix
-something the code does today; an empty cell means none was identified.
+*Uses* links to the entries above.
 
-| Capstone | Uses | Missing |
-|---|---|---|
-| [Raft key-value store](capstone.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [membership change](#change-members-while-serving) |  |
-| [Leaderless store](dynamo.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [failure detection](#notice-a-failed-node) |  |
-| [API gateway](gateway.md) | [shared limit](#limit-a-client-across-several-instances), [caching](#avoid-doing-the-same-work-twice), [failure detection](#notice-a-failed-node), [circuit breaker](#stop-calling-what-keeps-failing), [bulkhead](#keep-one-slow-dependency-from-taking-the-rest) |  |
-| [Proximity and routing](proximity.md) |  |  |
-| [SQL database](sql_database.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [caching](#avoid-doing-the-same-work-twice) |  |
-| [Columnar engine](columnar.md) |  |  |
-| [Message broker](broker.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes) |  |
-| [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps), [crash safety](#survive-a-crash-or-a-damaged-file), [caching](#avoid-doing-the-same-work-twice), [backoff](#retry-without-piling-on) | Saga, optional |
-| [Lock service](lock_service.md) | [copies](#keep-copies-that-agree), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
-| [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |  |
-| [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [circuit breaker](#stop-calling-what-keeps-failing) |  |
-| [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
-| [Correctness lab](correctness_lab.md) |  |  |
-| [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
-| [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [membership change](#change-members-while-serving), [backoff](#retry-without-piling-on) |  |
-| [Zero-knowledge proofs](zero_knowledge.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
-| [Verified ledger](ledger.md) | [lying server](#agree-although-one-server-lies), [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [verifiable computation](#check-a-result-without-redoing-the-work) |  |
-| [Object store](object_store.md) | [copies](#keep-copies-that-agree), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [erasure coding](#survive-lost-disks-without-full-copies), [failure detection](#notice-a-failed-node), [membership change](#change-members-while-serving) |  |
-| [Provable VM](zkvm.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
-| [Compiler](compiler.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
-| [Stream processor](stream_processor.md) | [exactly once](#write-each-result-exactly-once), [safe retry](#a-retry-must-not-apply-twice), [backoff](#retry-without-piling-on) |  |
-| [Reliable UDP](reliable_udp.md) | [lost packet](#recover-from-a-lost-packet), [flow control](#do-not-overrun-a-slow-receiver) |  |
-| [Allocator and GC](memory_manager.md) |  |  |
-
-The gaps, most consequential first:
-
-1. **Workflow engine.** Completed steps are never undone, which matters only if
-   tasks change things outside the workflow: that is where a saga would fit.
+| Capstone | Uses |
+|---|---|
+| [Raft key-value store](capstone.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [membership change](#change-members-while-serving) |
+| [Leaderless store](dynamo.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [failure detection](#notice-a-failed-node) |
+| [API gateway](gateway.md) | [shared limit](#limit-a-client-across-several-instances), [caching](#avoid-doing-the-same-work-twice), [failure detection](#notice-a-failed-node), [circuit breaker](#stop-calling-what-keeps-failing), [bulkhead](#keep-one-slow-dependency-from-taking-the-rest) |
+| [Proximity and routing](proximity.md) |  |
+| [SQL database](sql_database.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [caching](#avoid-doing-the-same-work-twice) |
+| [Columnar engine](columnar.md) |  |
+| [Message broker](broker.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes) |
+| [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps), [crash safety](#survive-a-crash-or-a-damaged-file), [caching](#avoid-doing-the-same-work-twice), [backoff](#retry-without-piling-on), [saga](#undo-what-a-failure-leaves-behind) |
+| [Lock service](lock_service.md) | [copies](#keep-copies-that-agree), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |
+| [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |
+| [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [circuit breaker](#stop-calling-what-keeps-failing) |
+| [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |
+| [Correctness lab](correctness_lab.md) |  |
+| [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |
+| [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [membership change](#change-members-while-serving), [backoff](#retry-without-piling-on) |
+| [Zero-knowledge proofs](zero_knowledge.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |
+| [Verified ledger](ledger.md) | [lying server](#agree-although-one-server-lies), [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [verifiable computation](#check-a-result-without-redoing-the-work) |
+| [Object store](object_store.md) | [copies](#keep-copies-that-agree), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [erasure coding](#survive-lost-disks-without-full-copies), [failure detection](#notice-a-failed-node), [membership change](#change-members-while-serving) |
+| [Provable VM](zkvm.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |
+| [Compiler](compiler.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |
+| [Stream processor](stream_processor.md) | [exactly once](#write-each-result-exactly-once), [safe retry](#a-retry-must-not-apply-twice), [backoff](#retry-without-piling-on) |
+| [Reliable UDP](reliable_udp.md) | [lost packet](#recover-from-a-lost-packet), [flow control](#do-not-overrun-a-slow-receiver) |
+| [Allocator and GC](memory_manager.md) |  |
 
 Two gaps cut across the table. Most servers expose no metrics or traces to show
 any of this happening. Access control is out of scope for every capstone.
@@ -285,7 +288,6 @@ Nothing in the repository implements or demonstrates these:
 
 | Pattern | Nearest thing here |
 |---|---|
-| Saga | two-phase commit, which holds locks and aborts instead of compensating |
 | Event sourcing | the Raft logs replay commands, but compact them into snapshots and keep no history of domain events |
 | CQRS | the stream processor derives a result topic from an input topic, with no command or query model |
 | Role or attribute based access control | none: authentication is out of scope |

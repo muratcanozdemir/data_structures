@@ -9,35 +9,39 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Twenty-three capstones, written in Go, put these to work:
+Twenty-four capstones, written in Go, put these to work. They run from storage
+through replication and network services to proofs, and end with the lab that
+checks them:
 
+- a [SQL database](sql_database.md) with a cost-based optimizer and multi-version
+  concurrency control, and a [columnar engine](columnar.md) beside it,
+- an [object store](object_store.md) that survives losing disks,
+- a [memory allocator and garbage collector](memory_manager.md) that is checked
+  against a model of itself,
 - a [Raft key-value store](capstone.md) that stays consistent,
 - a [leaderless store](dynamo.md) that stays writable, and an
   [experiment comparing the two](compare.md),
-- an [API gateway](gateway.md) with distributed rate limiting,
-- a [proximity and routing service](proximity.md) with a map in the browser,
-- a [SQL database](sql_database.md) with a cost-based optimizer and multi-version
-  concurrency control, and a [columnar engine](columnar.md) beside it,
-- a [message broker](broker.md) with replicated partitions and consumer groups,
-- a [build and workflow engine](workflow.md) that skips unchanged work,
 - a [lock service](lock_service.md) with leases and fencing tokens,
 - [distributed SQL](distributed_sql.md): sharded, with two-phase commit,
-- a [search engine](search.md): crawler, index and PageRank,
+- a [message broker](broker.md) with replicated partitions and consumer groups,
+- a [stream processor](stream_processor.md) that writes each result exactly once,
 - a [collaborative editor](editor.md) that keeps working offline,
-- a [correctness lab](correctness_lab.md) that breaks many of these on purpose,
-- a [transparency log](transparency_log.md) whose operator cannot quietly rewrite
-  it,
+- a [reliable transport over UDP](reliable_udp.md) with Reno and BBR,
+- an [API gateway](gateway.md) with distributed rate limiting,
+- a [proximity and routing service](proximity.md) with a map in the browser,
+- a [search engine](search.md): crawler, index and PageRank,
+- a [build and workflow engine](workflow.md) that skips unchanged work,
 - a [store replicated with HotStuff](byzantine.md) that stays correct while one
   of its servers lies,
+- a [transparency log](transparency_log.md) whose operator cannot quietly rewrite
+  it,
 - [zero-knowledge proofs](zero_knowledge.md): hidden payments, and a
   [small STARK](stark.md),
 - a [verified ledger](ledger.md) with a proof for every batch,
-- an [object store](object_store.md) that survives losing disks,
 - a [provable virtual machine](zkvm.md) and a [compiler](compiler.md) for it,
-- a [stream processor](stream_processor.md) that writes each result exactly once,
-- a [reliable transport over UDP](reliable_udp.md) with Reno and BBR,
-- a [memory allocator and garbage collector](memory_manager.md) that is checked
-  against a model of itself.
+- a [correctness lab](correctness_lab.md) that breaks many of these on purpose,
+- a [model checker](model_checker.md) that tries every order of events for Raft
+  and Paxos.
 
 Each capstone ends with what it assumes, where it goes further than the basic
 algorithm, and the main choices behind it.

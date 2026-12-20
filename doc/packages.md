@@ -65,6 +65,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `merkle` | Builds a hash tree over a fixed number of buckets, so that two replicas can find the buckets that differ by exchanging a few hashes. | - | `workflow` |
 | `minilm` | Runs all-MiniLM-L6-v2, a small sentence transformer: it turns a text into 384 numbers, and texts that mean alike get vectors that point alike. | - | `cmd/search` |
 | `mlog` | An append-only Merkle tree, with the hashing and proofs of Certificate Transparency (RFC 6962 and RFC 9162). | - | `stark`, `translog` |
+| `modelcheck` | An explicit-state model checker. | `telemetry` | - |
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
@@ -85,7 +86,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 56 packages, among them `backoff`, `bftkv`, `bftnode` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 57 packages, among them `backoff`, `bftkv`, `bftnode` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

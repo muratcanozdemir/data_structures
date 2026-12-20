@@ -497,6 +497,13 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "modelcheck",
+  "doc": "An explicit-state model checker.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "objstore",
   "doc": "An object store that survives lost disks without keeping whole copies.",
   "uses": [
@@ -827,7 +834,7 @@ var capstoneChapters = [
  {
   "file": "wal.md",
   "title": "Write-ahead log",
-  "section": "Storage engines",
+  "section": "Storage and databases",
   "roots": [
    "record"
   ]
@@ -835,7 +842,7 @@ var capstoneChapters = [
  {
   "file": "lsm_tree.md",
   "title": "LSM tree",
-  "section": "Storage engines",
+  "section": "Storage and databases",
   "roots": [
    "lsm"
   ]
@@ -843,9 +850,41 @@ var capstoneChapters = [
  {
   "file": "bplus_tree.md",
   "title": "B+ tree",
-  "section": "Storage engines",
+  "section": "Storage and databases",
   "roots": [
    "bptree"
+  ]
+ },
+ {
+  "file": "sql_database.md",
+  "title": "SQL database",
+  "section": "Storage and databases",
+  "roots": [
+   "sqldb"
+  ]
+ },
+ {
+  "file": "columnar.md",
+  "title": "Columnar analytics engine",
+  "section": "Storage and databases",
+  "roots": [
+   "columnar"
+  ]
+ },
+ {
+  "file": "object_store.md",
+  "title": "Erasure-coded object store",
+  "section": "Storage and databases",
+  "roots": [
+   "objstore"
+  ]
+ },
+ {
+  "file": "memory_manager.md",
+  "title": "Memory allocator and garbage collector",
+  "section": "Machines and memory",
+  "roots": [
+   "gcheap"
   ]
  },
  {
@@ -924,7 +963,7 @@ var capstoneChapters = [
  {
   "file": "capstone.md",
   "title": "Raft key-value store",
-  "section": "Capstones",
+  "section": "Replicated systems",
   "roots": [
    "kv"
   ]
@@ -932,7 +971,7 @@ var capstoneChapters = [
  {
   "file": "dynamo.md",
   "title": "Leaderless store",
-  "section": "Capstones",
+  "section": "Replicated systems",
   "roots": [
    "dynamo"
   ]
@@ -940,63 +979,15 @@ var capstoneChapters = [
  {
   "file": "compare.md",
   "title": "Experiment: one partition, two stores",
-  "section": "Capstones",
+  "section": "Replicated systems",
   "roots": [
    "compare"
   ]
  },
  {
-  "file": "gateway.md",
-  "title": "API gateway",
-  "section": "Capstones",
-  "roots": [
-   "gateway"
-  ]
- },
- {
-  "file": "proximity.md",
-  "title": "Proximity and routing",
-  "section": "Capstones",
-  "roots": [
-   "proximity"
-  ]
- },
- {
-  "file": "sql_database.md",
-  "title": "SQL database",
-  "section": "Capstones",
-  "roots": [
-   "sqldb"
-  ]
- },
- {
-  "file": "columnar.md",
-  "title": "Columnar analytics engine",
-  "section": "Capstones",
-  "roots": [
-   "columnar"
-  ]
- },
- {
-  "file": "broker.md",
-  "title": "Message broker",
-  "section": "Capstones",
-  "roots": [
-   "broker"
-  ]
- },
- {
-  "file": "workflow.md",
-  "title": "Build and workflow engine",
-  "section": "Capstones",
-  "roots": [
-   "workflow"
-  ]
- },
- {
   "file": "lock_service.md",
   "title": "Lock service",
-  "section": "Capstones",
+  "section": "Replicated systems",
   "roots": [
    "lockd"
   ]
@@ -1004,55 +995,95 @@ var capstoneChapters = [
  {
   "file": "distributed_sql.md",
   "title": "Distributed SQL",
-  "section": "Capstones",
+  "section": "Replicated systems",
   "roots": [
    "distsql"
   ]
  },
  {
-  "file": "search.md",
-  "title": "Search engine",
-  "section": "Capstones",
+  "file": "broker.md",
+  "title": "Message broker",
+  "section": "Replicated systems",
   "roots": [
-   "search"
+   "broker"
+  ]
+ },
+ {
+  "file": "stream_processor.md",
+  "title": "Stream processor",
+  "section": "Replicated systems",
+  "roots": [
+   "stream"
   ]
  },
  {
   "file": "editor.md",
   "title": "Collaborative editor",
-  "section": "Capstones",
+  "section": "Replicated systems",
   "roots": [
    "editor"
   ]
  },
  {
-  "file": "correctness_lab.md",
-  "title": "Correctness lab",
-  "section": "Capstones",
+  "file": "reliable_udp.md",
+  "title": "Reliable transport over UDP",
+  "section": "Network services",
   "roots": [
-   "lab"
+   "rudp"
   ]
  },
  {
-  "file": "transparency_log.md",
-  "title": "Transparency log",
-  "section": "Capstones",
+  "file": "gateway.md",
+  "title": "API gateway",
+  "section": "Network services",
   "roots": [
-   "translog"
+   "gateway"
+  ]
+ },
+ {
+  "file": "proximity.md",
+  "title": "Proximity and routing",
+  "section": "Network services",
+  "roots": [
+   "proximity"
+  ]
+ },
+ {
+  "file": "search.md",
+  "title": "Search engine",
+  "section": "Network services",
+  "roots": [
+   "search"
+  ]
+ },
+ {
+  "file": "workflow.md",
+  "title": "Build and workflow engine",
+  "section": "Network services",
+  "roots": [
+   "workflow"
   ]
  },
  {
   "file": "byzantine.md",
   "title": "Byzantine-tolerant store",
-  "section": "Capstones",
+  "section": "Trust and proofs",
   "roots": [
    "bftkv"
   ]
  },
  {
+  "file": "transparency_log.md",
+  "title": "Transparency log",
+  "section": "Trust and proofs",
+  "roots": [
+   "translog"
+  ]
+ },
+ {
   "file": "zero_knowledge.md",
   "title": "Zero-knowledge proofs",
-  "section": "Capstones",
+  "section": "Trust and proofs",
   "roots": [
    "sigma"
   ]
@@ -1060,7 +1091,7 @@ var capstoneChapters = [
  {
   "file": "stark.md",
   "title": "A small STARK",
-  "section": "Capstones",
+  "section": "Trust and proofs",
   "roots": [
    "stark"
   ]
@@ -1068,23 +1099,15 @@ var capstoneChapters = [
  {
   "file": "ledger.md",
   "title": "Verified ledger",
-  "section": "Capstones",
+  "section": "Trust and proofs",
   "roots": [
    "ledger"
   ]
  },
  {
-  "file": "object_store.md",
-  "title": "Erasure-coded object store",
-  "section": "Capstones",
-  "roots": [
-   "objstore"
-  ]
- },
- {
   "file": "zkvm.md",
   "title": "Provable virtual machine",
-  "section": "Capstones",
+  "section": "Trust and proofs",
   "roots": [
    "zkvm"
   ]
@@ -1092,33 +1115,25 @@ var capstoneChapters = [
  {
   "file": "compiler.md",
   "title": "A compiler for it",
-  "section": "Capstones",
+  "section": "Trust and proofs",
   "roots": [
    "zkc"
   ]
  },
  {
-  "file": "stream_processor.md",
-  "title": "Stream processor",
-  "section": "Capstones",
+  "file": "correctness_lab.md",
+  "title": "Correctness lab",
+  "section": "Verification",
   "roots": [
-   "stream"
+   "lab"
   ]
  },
  {
-  "file": "reliable_udp.md",
-  "title": "Reliable transport over UDP",
-  "section": "Capstones",
+  "file": "model_checker.md",
+  "title": "Model checker",
+  "section": "Verification",
   "roots": [
-   "rudp"
-  ]
- },
- {
-  "file": "memory_manager.md",
-  "title": "Memory allocator and garbage collector",
-  "section": "Capstones",
-  "roots": [
-   "gcheap"
+   "modelcheck"
   ]
  },
  {

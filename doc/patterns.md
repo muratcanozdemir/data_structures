@@ -276,6 +276,7 @@ encoding and memory management, are described on their own pages.
 | [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [circuit breaker](#stop-calling-what-keeps-failing) |
 | [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |
 | [Correctness lab](correctness_lab.md) |  |
+| [Model checker](model_checker.md) |  |
 | [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |
 | [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [membership change](#change-members-while-serving), [backoff](#retry-without-piling-on) |
 | [Zero-knowledge proofs](zero_knowledge.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |

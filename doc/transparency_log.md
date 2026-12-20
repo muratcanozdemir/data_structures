@@ -1,7 +1,6 @@
 # Capstone: transparency log
 
-> **Patterns:** [history](patterns.md#catch-a-rewritten-history), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [failure detection](patterns.md#notice-a-failed-node)<br>
-> **Missing:** Safe retry of appends ([why](patterns.md#by-capstone))
+> **Patterns:** [history](patterns.md#catch-a-rewritten-history), [safe retry](patterns.md#a-retry-must-not-apply-twice), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [failure detection](patterns.md#notice-a-failed-node)
 
 A log that anyone can check. Its operator may add entries, but cannot change or
 remove one, or tell two people different things, without leaving evidence. This
@@ -101,6 +100,19 @@ which *f* may lie, the rule is 2 × quorum > *n* + *f*, and staying available
 needs quorum ≤ *n* − *f*. Both fit when *n* ≥ 3*f* + 1, the same bound that
 Byzantine consensus has.
 
+## A retried append
+
+A client that loses the reply to `POST /add` cannot tell whether its entry was
+taken, so it sends it again. The log indexes entries by their leaf hash and
+gives the retry the index of the first:
+
+```go
+{{#include ../capstone/translog/log.go:add}}
+```
+
+So the same bytes are one entry. To record the same event twice, put something
+in the entry that tells the two apart, such as a time or a number.
+
 ## Catching a lie
 
 With a quorum that is too small, or none, both histories are accepted. Witnesses
@@ -168,7 +180,7 @@ swapping an entry, and bribing a witness.
 - A client does not remember its head across restarts.
 - No search by content: a reader must know an index.
 - Anyone may append or gossip. There is no authentication or rate limit.
-- Entries and the tree are kept in memory.
+- Entries, the tree and the index of leaf hashes are kept in memory.
 - Keys are generated into one directory and never rotated. Handing out public
   keys safely is assumed.
 - The formats are this project's own, not those of Certificate Transparency.

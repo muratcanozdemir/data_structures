@@ -129,12 +129,12 @@ encoding and memory management, are described on their own pages.
 
 ### A retry must not apply twice
 
-- **Mechanism:** a sequence number from the client, remembered by the replicated state machine
-- **In:** [the key-value store](capstone.md) and [the broker](broker.md)
-- **Guarantees:** a late retry of a numbered write changes nothing.
-- **Assumes:** the client numbers its writes. A producer also has one request in flight per partition.
+- **Mechanism:** a sequence number from the client, remembered by the replicated state machine; or the content itself as the request's identity
+- **In:** [the key-value store](capstone.md) and [the broker](broker.md) by number, [the transparency log](transparency_log.md) by content
+- **Guarantees:** a late retry of a numbered write, or of an entry the log holds, changes nothing.
+- **Assumes:** the client numbers its writes. A producer also has one request in flight per partition. Two log entries with the same bytes are meant as one.
 - **Does not cover:** in the broker, a very late retry after its message has been trimmed is appended again.
-- **Shown by:** `TestRetriedWriteAppliesOnce` in [`kv/server_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/kv/server_test.go); `TestPartitionDeduplicatesRetriesAndTrims` in [`broker/broker_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/broker/broker_test.go)
+- **Shown by:** `TestRetriedWriteAppliesOnce` in [`kv/server_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/kv/server_test.go); `TestPartitionDeduplicatesRetriesAndTrims` in [`broker/broker_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/broker/broker_test.go); `TestRetriedAddIsLoggedOnce` in [`translog/translog_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/translog/translog_test.go)
 
 ### Share work among consumers
 
@@ -250,7 +250,7 @@ something the code does today; an empty cell means none was identified.
 | [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file) | **Circuit breaker** |
 | [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
 | [Correctness lab](correctness_lab.md) |  |  |
-| [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) | **Safe retry** of appends |
+| [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
 | [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [membership change](#change-members-while-serving) | **Backoff** |
 | [Zero-knowledge proofs](zero_knowledge.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
 | [Verified ledger](ledger.md) | [lying server](#agree-although-one-server-lies), [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [verifiable computation](#check-a-result-without-redoing-the-work) |  |
@@ -266,14 +266,12 @@ The gaps, most consequential first:
 1. **Distributed SQL.** A client statement carries no request number. A client
    that loses the reply and sends an `INSERT` or `UPDATE` again cannot tell
    whether it was applied, and an update such as `n = n + 1` would apply twice.
-2. **Transparency log.** `POST /add` appends whatever arrives, so a retried
-   append is logged twice.
-3. **Search engine.** A host that stops answering is still asked for each of its
+2. **Search engine.** A host that stops answering is still asked for each of its
    queued pages, each waiting out the timeout.
-4. **Workflow engine.** A failed task is retried at once. Completed steps are
+3. **Workflow engine.** A failed task is retried at once. Completed steps are
    never undone, which matters only if tasks change things outside the workflow:
    that is where a saga would fit.
-5. **Byzantine store and stream processor.** Retries come at a fixed interval.
+4. **Byzantine store and stream processor.** Retries come at a fixed interval.
    This is minor with few clients.
 
 Two gaps cut across the table. Most servers expose no metrics or traces to show

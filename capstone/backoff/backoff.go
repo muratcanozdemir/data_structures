@@ -15,6 +15,12 @@ import (
 // starts at 1. It is between half of and all of base doubled once for each
 // failure after the first, and never more than limit.
 func Delay(failures int, base, limit time.Duration) time.Duration {
+	return DelayFrom(nil, failures, base, limit)
+}
+
+// DelayFrom is Delay with the chance taken from rng, so that a run with the
+// same seed waits the same. A nil rng means the shared one.
+func DelayFrom(rng *rand.Rand, failures int, base, limit time.Duration) time.Duration {
 	d := min(base, limit)
 	for ; failures > 1 && d < limit; failures-- {
 		if d > limit/2 { // doubling would pass it, or overflow
@@ -26,7 +32,11 @@ func Delay(failures int, base, limit time.Duration) time.Duration {
 	if d <= 0 {
 		return 0
 	}
-	return d/2 + rand.N(d-d/2+1)
+	span := int64(d - d/2 + 1)
+	if rng != nil {
+		return d/2 + time.Duration(rng.Int64N(span))
+	}
+	return d/2 + time.Duration(rand.Int64N(span))
 }
 
 // ANCHOR_END: delay

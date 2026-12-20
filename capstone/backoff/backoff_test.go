@@ -3,6 +3,7 @@ package backoff
 import (
 	"context"
 	"math"
+	"math/rand/v2"
 	"testing"
 	"time"
 )
@@ -46,5 +47,14 @@ func TestSleepEndsWithTheContext(t *testing.T) {
 	cancel()
 	if err := Sleep(ctx, time.Hour); err != context.Canceled {
 		t.Fatal(err)
+	}
+}
+
+func TestDelayFromASeedRepeats(t *testing.T) {
+	a, b := rand.New(rand.NewPCG(1, 2)), rand.New(rand.NewPCG(1, 2))
+	for failures := 1; failures < 20; failures++ {
+		if x, y := DelayFrom(a, failures, time.Second, time.Hour), DelayFrom(b, failures, time.Second, time.Hour); x != y {
+			t.Fatalf("after %d failures: %v and %v", failures, x, y)
+		}
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
@@ -53,7 +54,10 @@ type Options struct {
 	Poll    time.Duration // between rounds, in Run
 	// MaxBackoff is the longest Run waits between rounds that keep failing.
 	MaxBackoff time.Duration
-	Transport  http.RoundTripper
+	// Rand spreads those waits. A test that must repeat itself sets it; it is
+	// used only by Run.
+	Rand      *rand.Rand
+	Transport http.RoundTripper
 }
 
 // Job processes one stream. It is not safe for concurrent use.
@@ -127,7 +131,7 @@ func (j *Job) Run(ctx context.Context) error {
 			failures, wait = 0, j.options.Poll
 		} else {
 			failures++
-			wait = backoff.Delay(failures, 2*j.options.Poll, max(j.options.MaxBackoff, j.options.Poll))
+			wait = backoff.DelayFrom(j.options.Rand, failures, 2*j.options.Poll, max(j.options.MaxBackoff, j.options.Poll))
 		}
 		switch {
 		case ctx.Err() != nil:

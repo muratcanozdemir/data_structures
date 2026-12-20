@@ -53,6 +53,7 @@ jobs:
           go vet ./...
           # The package map is made from the code, so it must not differ from it.
           go run ./cmd/pkgmap | diff -u ../doc/packages.md - || { echo "doc/packages.md is stale: run make map"; exit 1; }
+          go run ./cmd/pkgmap -js | diff -u ../doc/map-data.js - || { echo "doc/map-data.js is stale: run make map"; exit 1; }
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
   # The slowest packages get runners of their own. "others" is whatever they do

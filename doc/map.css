@@ -1,0 +1,32 @@
+#map-controls { display: flex; flex-wrap: wrap; gap: 1.2em; align-items: center; margin: 1em 0 .5em; }
+#map-controls input[type=search] { padding: .3em .6em; min-width: 14em; }
+#map-info { min-height: 3.2em; max-height: 14em; overflow-y: auto; padding: .5em .8em; border-left: 4px solid var(--quote-border, #888); background: var(--quote-bg, transparent); margin-bottom: .5em; }
+#map-legend { font-size: .85em; margin-bottom: .5em; }
+#map-legend .k { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin: 0 .2em 0 1em; vertical-align: middle; }
+#map-wrap { overflow-x: auto; border: 1px solid var(--table-border-color, #8884); border-radius: 6px; }
+#map { display: block; min-width: 900px; width: 100%; }
+#map text { font: 11px var(--mono-font, monospace); fill: var(--fg); cursor: pointer; stroke: var(--bg); stroke-width: 3px; paint-order: stroke; }
+#map .head { font: 600 11px sans-serif; opacity: .6; cursor: default; stroke: none; }
+#map .edge { fill: none; stroke-width: 1.4; }
+#map .node circle { stroke: var(--bg); stroke-width: 1.5; }
+#map .node.lib circle { fill: #2a9d8f; }
+#map-legend .k.lib { background: #2a9d8f; }
+#map .node.shared circle { fill: #8e5bd0; }
+#map-legend .k.shared { background: #8e5bd0; }
+#map .node.cmd circle { fill: #888; }
+#map-legend .k.cmd { background: #888; }
+#map .dim { opacity: .12; }
+#map .edge.faint { stroke: var(--fg); opacity: .07; }
+#map .edge.up { stroke: #2f7fd6; opacity: .9; }
+#map .edge.down { stroke: #e8801a; opacity: .9; }
+#map .node.pattern rect { fill: #d9822b; }
+#map-legend .k.pattern { background: #d9822b; }
+#map .node.chapter rect { fill: #3a78c2; }
+#map-legend .k.chapter { background: #3a78c2; }
+#map .node rect { stroke: var(--bg); stroke-width: 1.5; }
+#map .edge.link { stroke: #3aa65a; opacity: .8; }
+.chips { margin-top: .4em; }
+.chip { font: inherit; font-size: .85em; margin: .15em .25em .15em 0; padding: .05em .6em; border-radius: 1em; border: 1px solid currentColor; background: none; color: var(--fg); cursor: pointer; }
+.chips .chip.pattern { border-color: #d9822b; } .chips .chip.chapter { border-color: #3a78c2; } .chips .chip.lib { border-color: #2a9d8f; } .chips .chip.shared { border-color: #8e5bd0; } .chips .chip.cmd { border-color: #888; }
+#map .node.sel circle { stroke: var(--fg); stroke-width: 3; }
+#map .node.hit text { font-weight: 700; }

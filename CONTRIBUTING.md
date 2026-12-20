@@ -13,7 +13,7 @@ Look in the shared packages first, and use or extend what is there. [doc/package
 3. **A command**, if it runs as a server, goes in `capstone/cmd/<name>/` and uses `serve`.
 4. **The book page** goes in `doc/<name>.md`, and an entry in `doc/SUMMARY.md`. Include code from the package with `{{#include ../capstone/<name>/file.go:anchor}}` and mark the lines with `// ANCHOR: anchor` and `// ANCHOR_END: anchor`. The tests check that every link, include and anchor resolves, and that every package appears in some page.
 5. **The README** gets a row in the capstone table, and `doc/introduction.md` the new count. `tests/test_docs.py` checks that they agree.
-6. **The package map** is regenerated with `make map`. CI fails if `doc/packages.md` differs from the code.
+6. **The package map** is regenerated with `make map`. It also rewrites `doc/map-data.js`, which draws the map page. CI fails if either differs from the code.
 
 ## Checks
 

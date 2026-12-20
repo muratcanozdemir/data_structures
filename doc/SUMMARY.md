@@ -78,4 +78,5 @@
 
 - [Metrics and tracing](telemetry.md)
 - [Patterns](patterns.md)
+- [The map](map.md)
 - [Package map](packages.md)

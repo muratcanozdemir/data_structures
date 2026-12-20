@@ -19,6 +19,10 @@ type Task struct {
 	Inputs  []string `json:"inputs,omitempty"`
 	Outputs []string `json:"outputs,omitempty"`
 	Retries int      `json:"retries,omitempty"`
+	// Undo is a shell command that takes back what Run changed outside the
+	// workflow. It must be safe when Run did nothing or only part of its work,
+	// and safe to run again.
+	Undo string `json:"undo,omitempty"`
 }
 
 // ErrCycle is returned for dependencies that go in a circle.
@@ -107,6 +111,24 @@ func newGraph(tasks []Task, targets []string) (*graph, error) {
 		g.component = append(g.component, sets.Find(i))
 	}
 	return g, nil
+}
+
+// needs names every task that task i depends on, directly or not.
+func (g *graph) needs(i int) []string {
+	var names []string
+	seen := map[int]bool{}
+	var walk func(int)
+	walk = func(i int) {
+		for _, d := range g.deps[i] {
+			if !seen[d] {
+				seen[d] = true
+				names = append(names, g.tasks[d].Name)
+				walk(d)
+			}
+		}
+	}
+	walk(i)
+	return names
 }
 
 // priorities is, for each task, the expected time from its start to the end of

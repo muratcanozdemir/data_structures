@@ -57,7 +57,7 @@ func run(path string, targets []string, jobs int, failFast bool) error {
 				line += "  " + r.Reason
 			}
 			fmt.Println(line)
-			if r.Status == workflow.Failed {
+			if r.Status == workflow.Failed || r.Status == workflow.UndoFailed {
 				failed++
 				if r.Output != "" {
 					fmt.Println("  " + strings.ReplaceAll(strings.TrimSpace(r.Output), "\n", "\n  "))

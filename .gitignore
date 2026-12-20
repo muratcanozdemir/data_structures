@@ -5,3 +5,5 @@ capstone/bin/
 capstone/.workflow/
 # A paper kept for reference; mdBook would publish it from here.
 doc/haboeck-alkindi-zk-stark.pdf
+capstone/deploy/site/
+capstone/deploy/.workflow/

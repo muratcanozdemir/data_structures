@@ -1,10 +1,9 @@
 # Capstone: a build and workflow engine
 
-> **Patterns:** [dependent steps](patterns.md#run-dependent-steps), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [caching](patterns.md#avoid-doing-the-same-work-twice), [backoff](patterns.md#retry-without-piling-on)<br>
-> **Missing:** Saga, optional ([why](patterns.md#by-capstone))
+> **Patterns:** [dependent steps](patterns.md#run-dependent-steps), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [caching](patterns.md#avoid-doing-the-same-work-twice), [backoff](patterns.md#retry-without-piling-on), [saga](patterns.md#undo-what-a-failure-leaves-behind)
 
 Runs a graph of tasks, in parallel where it can, and does not repeat work whose
-inputs have not changed.
+inputs have not changed. When a pipeline fails, it undoes the steps that say how.
 
 ## Architecture
 
@@ -63,6 +62,50 @@ about a tenth of a second to ten; it keeps its worker while it waits. What
 depends on a task that fails for good is skipped. Other work continues, unless `-fail-fast` stops the rest of the
 connected pipeline.
 
+## Undoing a failed pipeline
+
+Skipping what depends on a failure is enough while tasks only write files here.
+A task that changes something outside, such as a deployment, can leave it half
+changed. Such a task can say how to take its work back, with `"undo"`. This is
+a saga: a series of steps, each with a compensating one.
+
+`capstone/deploy/workflow.json` pretends to deploy `version.txt` with local
+files:
+
+```json
+{{#include ../capstone/deploy/workflow.json}}
+```
+
+```sh
+go run ./cmd/workflow -f deploy/workflow.json    # v1 goes live
+echo 'v2 broken' > deploy/version.txt
+go run ./cmd/workflow -f deploy/workflow.json    # verify fails, v1 is live again
+```
+
+- **What a saga is:** the tasks connected to each other. It lasts until all of
+  them have succeeded, however many runs that takes.
+- **What is undone:** every step with an `undo` that started in that saga,
+  including the one that failed, last first. A pipeline that succeeded before is
+  finished and left alone, and so are unrelated ones.
+- **A stopped or killed run has not failed.** The next run carries on, and if a
+  task then fails, the steps of the earlier run are undone too.
+- **A crash while undoing** is finished by the next run before anything else.
+- **A failing `undo`** is retried like the task. After that it stays for the
+  next run, and so does everything it depends on, since undoing that would leave
+  it standing on nothing. The pipeline does not run until it is undone.
+- **Caching:** only the last result of such a task counts, because a later run
+  replaced what an earlier one did outside. Going back from `v2` to `v1` deploys
+  again. An undone task runs again.
+
+Before a task with an `undo` starts, its command is written to a journal in
+`.workflow/`, so it can still be undone after a crash, or after the task has
+been edited out of the file.
+
+An `undo` must therefore be safe when its task did nothing or only part of its
+work, and safe to run twice. Unlike [two-phase
+commit](distributed_sql.md), nothing is locked: others can see a step before it
+is undone.
+
 ## Assumptions and choices
 
 **What it assumes**
@@ -70,6 +113,7 @@ connected pipeline.
 - A task reads only what it declares, and the same inputs give an equivalent result.
 - Whoever wrote the workflow file is trusted to run commands.
 - One run at a time uses a directory.
+- An `undo` command takes back its task, even a half-done one, and can be repeated.
 
 **Beyond the basic algorithm**
 
@@ -80,6 +124,7 @@ connected pipeline.
 
 - **Content hashes, not timestamps**, decide what is up to date.
 - **Longest remaining chain first**, using the durations of the last run.
+- **Undo commands, not locks**, for effects outside: nothing waits, and others may see a step that is later undone.
 - **Declared dependencies, not a sandbox** that would discover them: far simpler, and a forgotten input goes unnoticed.
 
 ## Limitations
@@ -88,7 +133,8 @@ connected pipeline.
   no sandbox.
 - A file a task reads without declaring it is invisible to the cache, and so are
   environment variables and tool versions.
-- Outputs must be files. The cache is never cleaned up.
+- Outputs must be files. The cache is never cleaned up, and deleting it forgets what was still to be undone.
+- Asking for only some targets finishes the saga for those, if they succeed.
 - One run at a time per directory, on Unix-like systems.
 
 The source is in

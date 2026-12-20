@@ -25,16 +25,24 @@ func (c *cluster) wipe(id string) {
 	}
 }
 
-// storing puts objects and waits for all their shards.
-func (c *cluster) storing(n int) map[string][]byte {
+// storing puts n objects, and more until each of the nodes in on holds a shard,
+// and waits for all their shards. n alone does not see to that: versions are
+// random, and new shards pass over a node that a busy machine has made seem
+// down.
+func (c *cluster) storing(n int, on ...string) map[string][]byte {
 	c.t.Helper()
+	empty := func(id string) bool { return len(c.files(id)) == 0 }
 	objects := map[string][]byte{}
-	for i := range n {
-		name := "o" + string(rune('a'+i))
+	deadline := time.Now().Add(20 * time.Second)
+	for i := 0; i < n || slices.ContainsFunc(on, empty); i++ {
+		if time.Now().After(deadline) {
+			c.t.Fatalf("%d objects, and not all of %v hold a shard", i, on)
+		}
+		name := "o" + strconv.Itoa(i)
 		objects[name] = object(uint64(i), 1000)
 		c.put(name, objects[name])
+		c.settle(6 * len(objects))
 	}
-	c.settle(6 * n)
 	return objects
 }
 
@@ -56,17 +64,12 @@ func (c *cluster) move(dead string) {
 func TestJoinedNodesTakeShards(t *testing.T) {
 	c := newCluster(t)
 	c.join("g1", "g2")
-	objects := c.storing(8)
-	for _, id := range []string{"g1", "g2"} {
-		if len(c.files(id)) == 0 {
-			t.Errorf("%s holds nothing", id)
-		}
-	}
+	objects := c.storing(8, "g1", "g2")
 	// A node that keeps only shards sends clients to one that knows.
 	var response *http.Response
 	c.waitFor("a leader to send the client to", func() bool {
 		var err error
-		if response, err = http.Get("http://" + c.addresses["g1"] + "/objects/oa"); err != nil {
+		if response, err = http.Get("http://" + c.addresses["g1"] + "/objects/o0"); err != nil {
 			t.Fatal(err)
 		}
 		response.Body.Close()
@@ -89,11 +92,7 @@ func TestJoinedNodesTakeShards(t *testing.T) {
 func TestShardsOfADeadNodeMove(t *testing.T) {
 	c := newCluster(t)
 	c.join("g1", "g2")
-	objects := c.storing(8)
-	lost := len(c.files("g1"))
-	if lost == 0 {
-		t.Fatal("g1 holds nothing")
-	}
+	objects := c.storing(8, "g1")
 	// Silence that is not yet long enough moves nothing.
 	c.stop("g1")
 	if got := c.scrubAll(); got.Moved != 0 {
@@ -126,7 +125,7 @@ func TestShardsOfADeadNodeMove(t *testing.T) {
 func TestReturningNode(t *testing.T) {
 	c := newCluster(t)
 	c.join("g1", "g2")
-	c.storing(8)
+	objects := c.storing(8, "g1")
 	held := len(c.files("g1"))
 	c.move("g1") // only the leader has scrubbed: the new holders may have nothing
 	c.start("g1")
@@ -156,7 +155,7 @@ func TestReturningNode(t *testing.T) {
 	}
 	c.scrubAll()
 	c.scrubAll()
-	c.settle(48)
+	c.settle(6 * len(objects))
 }
 
 // A shard that has been given away is still read from where it was, until its
@@ -190,11 +189,8 @@ func TestMovedShardsAreStillRead(t *testing.T) {
 func TestScrubWithAnUnansweringNode(t *testing.T) {
 	c := newCluster(t)
 	c.join("g1")
-	c.storing(8)
+	c.storing(8, "g1")
 	lost := len(c.files("g1"))
-	if lost == 0 {
-		t.Fatal("g1 holds nothing")
-	}
 	c.stop(ids[0]) // the first that g1 asks
 	var silent http.Handler = http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body) // or the server does not see the caller leave

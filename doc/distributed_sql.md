@@ -1,7 +1,6 @@
 # Capstone: distributed SQL
 
-> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [2PC](patterns.md#commit-across-shards), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [isolation](patterns.md#isolate-concurrent-transactions), [partitioning](patterns.md#split-data-across-nodes)<br>
-> **Missing:** Safe retry of client writes ([why](patterns.md#by-capstone))
+> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [2PC](patterns.md#commit-across-shards), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [isolation](patterns.md#isolate-concurrent-transactions), [partitioning](patterns.md#split-data-across-nodes), [safe retry](patterns.md#a-retry-must-not-apply-twice)
 
 The [SQL database](sql_database.md), spread over several
 [Raft](capstone.md) groups. Each holds a part of the keys, and a transaction
@@ -57,6 +56,37 @@ curl -X POST localhost:8401/tx/7/commit
 
 `409` means another transaction got there first and nothing was written. `504`
 means the reply to the commit was lost, so it may or may not have happened.
+[Numbering the request](#retrying-a-write) makes it safe to send again.
+
+## Retrying a write
+
+A client that gets `504`, or no reply at all, cannot tell whether its statement
+was applied, and sending `INSERT INTO ...` again might apply it twice. So it may
+name itself and number its requests:
+
+```sh
+curl -d '{"sql":"UPDATE accounts SET balance = 90 WHERE id = 1","client":"till-1","seq":7}' localhost:8401/sql
+```
+
+The name, the number and the reply are written as one more row of the same
+transaction, so they are committed with the statement's writes or not at all,
+and the row moves and survives like any other:
+
+```go
+{{#include ../capstone/distsql/once.go:once}}
+```
+
+Sent again, to any node, the request gets the reply it got the first time and
+changes nothing. Two copies in flight at once both write the client's row, so
+the first to commit wins and the other gets `409`; its retry finds the row. A
+commit takes the same two fields, `POST /tx/7/commit`, and sent again after the
+transaction is over answers `200` if that number committed. A client that ran
+the whole transaction again under the same number has the new run discarded at
+its commit.
+
+A client keeps one numbered request in flight and raises the number for each new
+one. An old number gets `410`, and a number used again for another statement
+`422`. A statement that failed was not recorded, and runs again when sent again.
 
 ## Splitting and moving shards
 
@@ -231,6 +261,7 @@ says nothing about progress, only that nothing wrong happens.
 **Beyond the basic algorithm**
 
 - Transactions across shards survive the loss of their coordinator.
+- A client that numbers its requests can retry them without applying them twice.
 - Shards split and move while the database serves.
 - The commit protocol is [specified in TLA+](#checked-against-a-specification), and runs of the Go code are replayed against it.
 
@@ -254,6 +285,10 @@ says nothing about progress, only that nothing wrong happens.
   writes the whole shard, and deleted keys are never reclaimed.
 - Every transaction asks one oracle group for its timestamps, once or twice.
 - An open transaction is lost, uncommitted, if its coordinator stops.
+- One row is kept for each client name ever used, and is never removed. A
+  numbered read writes it too.
+- A commit sent again to a node that does not hold the transaction, while the
+  first is still being carried out, may get `404`. Ask again.
 - A transaction that outlives 100,000 later timestamps can no longer read.
 - No authentication or TLS.
 

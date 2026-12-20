@@ -130,11 +130,11 @@ encoding and memory management, are described on their own pages.
 ### A retry must not apply twice
 
 - **Mechanism:** a sequence number from the client, remembered by the replicated state machine; or the content itself as the request's identity
-- **In:** [the key-value store](capstone.md) and [the broker](broker.md) by number, [the transparency log](transparency_log.md) by content
+- **In:** [the key-value store](capstone.md), [the broker](broker.md) and [distributed SQL](distributed_sql.md) by number, [the transparency log](transparency_log.md) by content
 - **Guarantees:** a late retry of a numbered write, or of an entry the log holds, changes nothing.
 - **Assumes:** the client numbers its writes. A producer also has one request in flight per partition. Two log entries with the same bytes are meant as one.
 - **Does not cover:** in the broker, a very late retry after its message has been trimmed is appended again.
-- **Shown by:** `TestRetriedWriteAppliesOnce` in [`kv/server_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/kv/server_test.go); `TestPartitionDeduplicatesRetriesAndTrims` in [`broker/broker_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/broker/broker_test.go); `TestRetriedAddIsLoggedOnce` in [`translog/translog_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/translog/translog_test.go)
+- **Shown by:** `TestRetriedWriteAppliesOnce` in [`kv/server_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/kv/server_test.go); `TestPartitionDeduplicatesRetriesAndTrims` in [`broker/broker_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/broker/broker_test.go); `TestRetriedAddIsLoggedOnce` in [`translog/translog_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/translog/translog_test.go); `TestNumberedRequestsApplyOnce`, `TestConcurrentCopiesApplyOnce` in [`distsql/once_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/distsql/once_test.go)
 
 ### Share work among consumers
 
@@ -255,7 +255,7 @@ something the code does today; an empty cell means none was identified.
 | [Message broker](broker.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes) |  |
 | [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps), [crash safety](#survive-a-crash-or-a-damaged-file), [caching](#avoid-doing-the-same-work-twice), [backoff](#retry-without-piling-on) | Saga, optional |
 | [Lock service](lock_service.md) | [copies](#keep-copies-that-agree), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
-| [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes) | **Safe retry** of client writes |
+| [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |  |
 | [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [circuit breaker](#stop-calling-what-keeps-failing) |  |
 | [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
 | [Correctness lab](correctness_lab.md) |  |  |
@@ -272,10 +272,7 @@ something the code does today; an empty cell means none was identified.
 
 The gaps, most consequential first:
 
-1. **Distributed SQL.** A client statement carries no request number. A client
-   that loses the reply and sends an `INSERT` or `UPDATE` again cannot tell
-   whether it was applied, and an update such as `n = n + 1` would apply twice.
-2. **Workflow engine.** Completed steps are never undone, which matters only if
+1. **Workflow engine.** Completed steps are never undone, which matters only if
    tasks change things outside the workflow: that is where a saga would fit.
 
 Two gaps cut across the table. Most servers expose no metrics or traces to show

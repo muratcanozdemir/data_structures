@@ -24,7 +24,7 @@ Twenty-three capstones, written in Go, put these to work:
 - [distributed SQL](distributed_sql.md): sharded, with two-phase commit,
 - a [search engine](search.md): crawler, index and PageRank,
 - a [collaborative editor](editor.md) that keeps working offline,
-- a [correctness lab](correctness_lab.md) that breaks four of these on purpose,
+- a [correctness lab](correctness_lab.md) that breaks many of these on purpose,
 - a [transparency log](transparency_log.md) whose operator cannot quietly rewrite
   it,
 - a [store replicated with HotStuff](byzantine.md) that stays correct while one

@@ -17,7 +17,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
 | `cmd/bftkv` | Runs the HotStuff key-value store: every replica in the config file, standbys included, or with -id just one. | `bftkv`, `hotstuff`, `serve`, `telemetry` | - |
 | `cmd/broker` | Runs one node of the message broker. | `broker`, `serve`, `telemetry` | - |
-| `cmd/compare` | Partitions both key-value stores and prints what happened. | `compare`, `telemetry` | - |
+| `cmd/compare` | Partitions both key-value stores and prints what happened, or with -rows times the row store against the column store. | `compare`, `telemetry` | - |
 | `cmd/distsql` | Runs one node of the distributed SQL database. | `distsql`, `group`, `serve`, `telemetry` | - |
 | `cmd/dynamonode` | Runs one node of the leaderless store. | `dynamo`, `serve`, `telemetry` | - |
 | `cmd/editor` | Runs the collaborative editor's servers: all those in the config file, or with -id just one of them. | `editor`, `serve`, `telemetry` | - |
@@ -38,7 +38,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/zk` | Shows the proofs at work: owning a key, moving hidden amounts, and proving a long computation without revealing where it started. | `sigma`, `stark`, `telemetry` | - |
 | `cmd/zkvm` | Runs a program, proves a run, or checks a proof. | `stark`, `telemetry`, `zkc`, `zkvm` | - |
 | `columnar` | An analytics engine that stores each column apart. | `sqldb`, `telemetry` | `compare` |
-| `compare` | Runs the same network partition against the Raft store (kv) and the leaderless store (dynamo), and records what clients experience. | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
+| `compare` | Holds two experiments: the same network partition run against the Raft store (kv) and the leaderless store (dynamo), recording what clients experience, and the same queries timed on the row store (sqldb) and the column store (columnar). | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
 | `disk` | The little of a filesystem that the durable parts of these systems use. | - | 17 packages, among them `bftkv`, `bftnode`, `bptree` |
 | `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |

@@ -38,4 +38,6 @@ e·*N*/*w* with probability at most e<sup>−*d*</sup>. Rare items suffer most.
 
 `CountMin` in [`capstone/sketch`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/sketch) has a fixed size and can check
 the shape of a sketch received from another server. It has no `merge`. The
-[gateway](gateway.md) and the [search engine](search.md) use the package.
+[gateway](gateway.md), the
+[search engine](search.md) and the [SQL database](sql_database.md) use the
+package.

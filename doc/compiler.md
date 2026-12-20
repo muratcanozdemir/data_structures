@@ -99,9 +99,30 @@ of up to 16 secret numbers) takes 52 of the 63.
 - **Proofs.** The compiled `fib` and `factor` are proved and verified, and a
   changed output is refused.
 
-## Limits
+## Assumptions and choices
+
+**What it assumes**
+
+- The [virtual machine](zkvm.md) and its assembler are right: the proof is about the compiled program, not the source.
+- Programs are tiny.
+
+**Beyond the basic algorithm**
+
+- Types are checked before any code is made.
+- What it compiles can be run, proved and verified, and random expressions are compared with Go.
+
+**Choices made**
+
+- **No spilling and no functions:** running out of registers is a compile error.
+- **`&&` and `||` evaluate both sides**, so that every path through them is the same program.
+- **Assembly as output**, so that the machine and its proof stay unchanged.
+
+## Limitations
 
 An index is checked at compile time when it is a number, and not at run time. A
 store past the end of one array lands in the next. The machine refuses only an
 address beyond its 65,536 words. Variables are `u32` and `bool`, never arrays
 of `bool`; there are no functions, no strings, and no signed numbers.
+
+The source is in
+[`capstone/zkc`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/zkc).

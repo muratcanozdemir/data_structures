@@ -84,8 +84,29 @@ Three layers, each catching what the one before cannot.
 To see that this has teeth, break the marker so it skips the first slot of each
 object: six tests fail at once.
 
-## Limits
+## Assumptions and choices
+
+**What it assumes**
+
+- One thread uses the heap.
+- Callers register as a root whatever they still hold.
+
+**Beyond the basic algorithm**
+
+- Precise collection, with a checker that trusts nothing kept outside the arena.
+- It is tested against a model of the reachable objects, and by fuzzing.
+
+**Choices made**
+
+- **Slabs for small objects, runs of pages for large ones.**
+- **Mark and sweep without moving**, so that addresses stay valid.
+- **Tagged slots**, so that the collector never guesses what is a pointer.
+
+## Limitations
 
 The heap is one array and one thread. Objects never move. There is no
 generational scheme, no write barrier and no finalizers, and the collector
 stops the world for its whole run. Integers have 63 bits.
+
+The source is in
+[`capstone/gcheap`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/gcheap).

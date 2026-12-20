@@ -1,5 +1,7 @@
-// Package compare runs the same network partition against the Raft store (kv)
-// and the leaderless store (dynamo), and records what clients experience.
+// Package compare holds two experiments: the same network partition run against
+// the Raft store (kv) and the leaderless store (dynamo), recording what clients
+// experience, and the same queries timed on the row store (sqldb) and the column
+// store (columnar).
 package compare
 
 import (

@@ -82,9 +82,30 @@ a condition on a rising column should skip nearly every chunk. The row store
 has the advantage on `SELECT *` of a handful of rows by primary key, which the
 column store does not index at all.
 
-## Limits
+## Assumptions and choices
+
+**What it assumes**
+
+- A table fits in memory and only grows.
+- The data repeats, or arrives in an order that zone maps can use. Otherwise there is little to gain.
+
+**Beyond the basic algorithm**
+
+- Run-length encoding, dictionaries and zone maps, with filters that work on the encoded data.
+- Its answers are checked against the row store on the same rows.
+
+**Choices made**
+
+- **The SQL database's parser**, so that both engines can be given one query.
+- **A dictionary per chunk**, not per table: a chunk can be read on its own, at the cost of repeating strings.
+- **64-bit values throughout**, which keeps the loops simple.
+
+## Limitations
 
 Codes and values are stored as 64-bit integers even when a byte would do, so
 the encoding saves on repeated values but not on narrow ones. A chunk's
 dictionary is its own, so the same string is stored again in each chunk.
 Nothing is written to disk.
+
+The source is in
+[`capstone/columnar`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/columnar).

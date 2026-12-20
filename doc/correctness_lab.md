@@ -6,7 +6,9 @@ Runs the [Raft store](capstone.md), the [lock service](lock_service.md), the
 [message broker](broker.md), [distributed SQL](distributed_sql.md) and the
 [stream processor](stream_processor.md) on a network that loses and delays messages, cuts
 nodes off, crashes them and cuts their power, then checks whether what the clients saw could have
-come from a single correct server. The [leaderless store](dynamo.md),
+come from a single correct server. The [object store](object_store.md#testing)
+and the [HotStuff store](byzantine.md) are checked the same way, with faults of
+their own. The [leaderless store](dynamo.md),
 [gateway](gateway.md) and [editor](editor.md) do not claim to behave like one,
 and are [checked for what they do claim](#systems-that-promise-less).
 
@@ -299,8 +301,10 @@ in turn, after each of which they must refuse to open or read as before:
 
 A server that refuses stays down. The others carry on while they are a majority.
 The key-value store can replace it by [changing
-members](capstone.md), and so can the [object
-store](object_store.md#replacing-a-metadata-node); the other systems have no way
+members](capstone.md#changing-members), and so can the [object
+store](object_store.md#replacing-a-metadata-node), [distributed
+SQL](distributed_sql.md#splitting-and-moving-shards) and the [HotStuff
+store](byzantine.md#changing-the-replicas); the other systems have no way
 to yet.
 
 The [object store](object_store.md#testing) has faults of its own: its disks are
@@ -339,9 +343,9 @@ emptied, their files damaged, and nodes die for good.
 - That the leaderless store waits for two copies before acknowledging is not
   checked: a synced copy survives everything but damage to that one disk.
 - No cuts between a client and a server.
-- Producers never retry, so that path is tested only by the unit tests.
-- The leaderless store and editor run without clocks that drift or nodes that
-  pause.
+- The broker's own test clients never retry an append. Only the stream
+  processor's job and the unit tests do.
+- Clocks drift and nodes pause only in the runs described [above](#clocks).
 
 The source is in
 [`capstone/lab`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/lab).

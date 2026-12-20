@@ -37,5 +37,6 @@ O(*n*).
 ## In Go
 
 [`capstone/heap`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/heap) takes the ordering as a function, so it holds any type.
-It has no `peek` and no building from a list. The search, proximity and workflow
-capstones use it.
+It has no `peek` and no building from a list. The [search](search.md),
+[proximity](proximity.md), [workflow](workflow.md),
+[stream](stream_processor.md) and [transport](reliable_udp.md) capstones use it.

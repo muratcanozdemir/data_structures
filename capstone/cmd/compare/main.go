@@ -1,4 +1,5 @@
-// Command compare partitions both key-value stores and prints what happened.
+// Command compare partitions both key-value stores and prints what happened, or
+// with -rows times the row store against the column store.
 package main
 
 import (

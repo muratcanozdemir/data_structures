@@ -36,9 +36,11 @@ page is about:
 | `serve` | reads a JSON config, keeps signing keys, runs HTTP servers until interrupted |
 | `jsonhttp` | makes and answers HTTP requests whose bodies are JSON |
 | `outbox` | sends the messages queued for one peer, in order, as gob over HTTP |
+| `gobs` | turns values into bytes and back with `encoding/gob` |
 
-The package `compare` is the experiment of [Raft against a leaderless
-store](compare.md), run by `cmd/compare`.
+The package `compare` holds two experiments, both run by `cmd/compare`: [Raft
+against a leaderless store](compare.md), and [rows against
+columns](columnar.md#experiment-rows-against-columns).
 
 ## Run it
 

@@ -43,7 +43,7 @@ encoding and memory management, are described on their own pages.
 ### Stop a holder that stalled
 
 - **Mechanism:** leases with fencing tokens
-- **In:** [the lock service](lock_service.md)
+- **In:** [the lock service](lock_service.md); [the broker](broker.md) does the same with consumer group generations
 - **Guarantees:** the resource refuses a token older than one it has seen.
 - **Assumes:** the resource checks the token, and clocks run at about the right rate.
 - **Does not cover:** a resource that does not check is not protected.
@@ -130,7 +130,7 @@ encoding and memory management, are described on their own pages.
 ### A retry must not apply twice
 
 - **Mechanism:** a sequence number from the client, remembered by the replicated state machine; or the content itself as the request's identity
-- **In:** [the key-value store](capstone.md), [the broker](broker.md) and [distributed SQL](distributed_sql.md) by number, [the transparency log](transparency_log.md) by content
+- **In:** [the key-value store](capstone.md), [the broker](broker.md), [distributed SQL](distributed_sql.md), [the Byzantine-tolerant store](byzantine.md) and [the verified ledger](ledger.md) by number, [the transparency log](transparency_log.md) by content
 - **Guarantees:** a late retry of a numbered write, or of an entry the log holds, changes nothing.
 - **Assumes:** the client numbers its writes. A producer also has one request in flight per partition. Two log entries with the same bytes are meant as one.
 - **Does not cover:** in the broker, a very late retry after its message has been trimmed is appended again.

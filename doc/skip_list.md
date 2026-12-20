@@ -37,8 +37,6 @@ worst case. Each node has two pointers on average.
 {{#include ../src/skip_list.py}}
 ```
 
-The [SQL database](sql_database.md) uses a Go version for recent writes.
-
 ## In Go
 
 [`capstone/skiplist`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/skiplist) has string keys and values of any type, and visits

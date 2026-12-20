@@ -6,6 +6,11 @@ Each entry says what is guaranteed, what that rests on, where it stops and which
 test shows it. A passing test shows the cases it tries, not a proof. The page of
 each system has its full list of assumptions and limitations.
 
+The entries are the problems of keeping a running system correct, available and
+trustworthy that the capstones solve. They are not every pattern there is.
+Algorithms for one domain, such as search ranking, spatial indexes, columnar
+encoding and memory management, are described on their own pages.
+
 ## Coordination and consistency
 
 ### Keep copies that agree
@@ -52,6 +57,73 @@ each system has its full list of assumptions and limitations.
 - **Assumes:** nodes never lie, and clients send back the context they read.
 - **Does not cover:** reading your latest write: a read may ask nodes that missed it.
 - **Shown by:** `TestStaysWritableWhilePartitioned`, `TestReplicasConverge` in [`dynamo/dynamo_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/dynamo/dynamo_test.go); `TestLeaderlessStore` in [`lab/dynamo_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/lab/dynamo_test.go)
+
+## Data and storage
+
+### Survive a crash or a damaged file
+
+- **Mechanism:** a [write-ahead log](wal.md) of checksummed records, and files replaced atomically
+- **In:** most systems that keep data, through the `record` and `disk` packages
+- **Guarantees:** an acknowledged record survives a power cut, a half-written one is cut off, and damage is refused.
+- **Assumes:** what was synced stays on disk.
+- **Does not cover:** repairing the damage, or noticing a file that is missing or is an old but intact copy.
+- **Shown by:** `TestTornAnywhere`, `TestEveryFlippedBit` in [`record/record_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/record/record_test.go); `TestPowerCuts` in [`sqldb/power_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/sqldb/power_test.go)
+
+### Isolate concurrent transactions
+
+- **Mechanism:** multi-version concurrency control, with conflicts found at commit
+- **In:** [the SQL database](sql_database.md) and [distributed SQL](distributed_sql.md)
+- **Guarantees:** a snapshot does not move and two writers of a row cannot both commit. The serializable level also refuses write skew.
+- **Assumes:** the application retries a transaction that is refused.
+- **Does not cover:** write skew under snapshot isolation, which is the weaker of the two levels.
+- **Shown by:** `TestIsolation` in [`sqldb/sqldb_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/sqldb/sqldb_test.go); `TestSQLAcrossShardsAndNodeLoss` in [`distsql/distsql_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/distsql/distsql_test.go)
+
+### Split data across nodes
+
+- **Mechanism:** [consistent hashing](consistent_hashing.md) of keys onto shards or nodes
+- **In:** the key-value, leaderless and object stores, the broker and distributed SQL
+- **Guarantees:** adding a shard to the ring moves keys only to it. Distributed SQL also moves shards while serving.
+- **Assumes:** the nodes are listed in the configuration, or, in the object store, known by gossip.
+- **Does not cover:** deciding when to move, and cheap range scans: a hashed range is spread over every shard.
+- **Shown by:** `TestAddingAShardMovesKeysOnlyToIt` in [`ring/ring_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/ring/ring_test.go); `TestSplitAndMoveWhileInUse` in [`distsql/move_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/distsql/move_test.go)
+
+### Survive lost disks without full copies
+
+- **Mechanism:** a Reed-Solomon code with four data and two parity shards, and scrubbing that repairs
+- **In:** [the object store](object_store.md)
+- **Guarantees:** an object can be read with any two of its six shards gone.
+- **Assumes:** disks fail independently, and nodes do not lie.
+- **Does not cover:** a third lost shard before repair.
+- **Shown by:** `TestEveryLoss` in [`erasure/code_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/erasure/code_test.go); `TestLostAndDamagedShards` in [`objstore/objstore_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/objstore/objstore_test.go)
+
+### Avoid doing the same work twice
+
+- **Mechanism:** a cache: of responses, of task outputs by content hash, or of tree pages with [LRU](lru_cache.md) eviction
+- **In:** [the API gateway](gateway.md), [the workflow engine](workflow.md) and [the SQL database](sql_database.md)
+- **Guarantees:** the gateway does not answer a request with credentials from its shared cache, and a task runs again when a declared input changes.
+- **Assumes:** a task reads only what it declares, and a route that is cached may be that stale.
+- **Does not cover:** invalidating a cached response before it expires, or clearing out the workflow cache.
+- **Shown by:** `TestCache` in [`gateway/gateway_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gateway/gateway_test.go); `TestRunsOnlyWhatChanged` in [`workflow/workflow_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/workflow/workflow_test.go); `TestReadsFewPages` in [`bptree/bptree_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/bptree/bptree_test.go)
+
+## Membership
+
+### Notice a failed node
+
+- **Mechanism:** [gossiped](gossip.md) heartbeats and a timeout
+- **In:** the leaderless and object stores, the API gateway, the lock service, the editor and the transparency log
+- **Guarantees:** a peer with no news for longer than the timeout is treated as down, until there is news.
+- **Assumes:** peers report honestly.
+- **Does not cover:** telling a dead node from a slow or unreachable one.
+- **Shown by:** `TestSilence`, `TestSpreads` in [`gossip/gossip_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gossip/gossip_test.go)
+
+### Change members while serving
+
+- **Mechanism:** one voter at a time in Raft, after catching up as a learner; in HotStuff, a signed change that ends an epoch
+- **In:** [the key-value store](capstone.md), [the object store](object_store.md) and [the Byzantine-tolerant store](byzantine.md)
+- **Guarantees:** every original server can be replaced and the committed history is kept.
+- **Assumes:** enough members stay up to commit the change, and the HotStuff administrator is honest.
+- **Does not cover:** changing the number of shards, or the ledger's fixed replicas.
+- **Shown by:** `TestReplaceEveryServer` in [`raft/members_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/raft/members_test.go); `TestReplaceEveryReplica` in [`hotstuff/reconfig_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/hotstuff/reconfig_test.go); `TestChangingMembership` in [`lab/membership_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/lab/membership_test.go)
 
 ## Messages and processing
 
@@ -111,6 +183,15 @@ each system has its full list of assumptions and limitations.
 - **Does not cover:** an unreachable owner: requests are let through. API keys are not verified.
 - **Shown by:** `TestLimitHoldsAcrossGateways`, `TestSurvivesOwnerFailure` in [`gateway/gateway_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gateway/gateway_test.go)
 
+### Do not overrun a slow receiver
+
+- **Mechanism:** flow control: the receiver says how much it has room for
+- **In:** [reliable UDP](reliable_udp.md)
+- **Guarantees:** a sender stops when the receiver is full, and a long wait does not end the connection.
+- **Assumes:** the peer follows the protocol.
+- **Does not cover:** congestion in the network, which is the congestion window's job, or pushing back on application requests.
+- **Shown by:** `TestFlowControl` in [`rudp/sim_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/rudp/sim_test.go)
+
 ## Trust
 
 ### Catch a rewritten history
@@ -122,6 +203,15 @@ each system has its full list of assumptions and limitations.
 - **Does not cover:** whether an honest entry is true.
 - **Shown by:** `TestForkCannotBothReachQuorum`, `TestGossipExposesSplitView` in [`translog/translog_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/translog/translog_test.go)
 
+### Check a result without redoing the work
+
+- **Mechanism:** a [STARK](stark.md): a proof that a computation was run correctly
+- **In:** [zero-knowledge proofs](zero_knowledge.md), [the virtual machine](zkvm.md), [its compiler](compiler.md) and [the verified ledger](ledger.md)
+- **Guarantees:** a false execution is rejected, up to the computed soundness level.
+- **Assumes:** the STARK and its hash are sound, which nobody outside has reviewed.
+- **Does not cover:** what was left out: a ledger proof does not show that no transfer was censored.
+- **Shown by:** `TestFalseTracesAreRejected` in [`stark/stark_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/stark/stark_test.go); `TestForgeries` in [`zkvm/cheat_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/zkvm/cheat_test.go); `TestProofOfABatch` in [`ledger/circuit_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/ledger/circuit_test.go)
+
 ## By capstone
 
 *Uses* links to the entries above. *Missing* is where a pattern would fix
@@ -129,28 +219,28 @@ something the code does today; an empty cell means none was identified.
 
 | Capstone | Uses | Missing |
 |---|---|---|
-| [Raft key-value store](capstone.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice) |  |
-| [Leaderless store](dynamo.md) | [writable in partition](#stay-writable-during-a-partition) |  |
-| [API gateway](gateway.md) | [shared limit](#limit-a-client-across-several-instances) | **Circuit breaker**, **bulkhead** |
+| [Raft key-value store](capstone.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [membership change](#change-members-while-serving) |  |
+| [Leaderless store](dynamo.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [failure detection](#notice-a-failed-node) |  |
+| [API gateway](gateway.md) | [shared limit](#limit-a-client-across-several-instances), [caching](#avoid-doing-the-same-work-twice), [failure detection](#notice-a-failed-node) | **Circuit breaker**, **bulkhead** |
 | [Proximity and routing](proximity.md) |  |  |
-| [SQL database](sql_database.md) |  |  |
+| [SQL database](sql_database.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [caching](#avoid-doing-the-same-work-twice) |  |
 | [Columnar engine](columnar.md) |  |  |
-| [Message broker](broker.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [fencing](#stop-a-holder-that-stalled) |  |
-| [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps) | **Backoff**; saga, optional |
-| [Lock service](lock_service.md) | [copies](#keep-copies-that-agree), [fencing](#stop-a-holder-that-stalled) |  |
-| [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards) | **Safe retry** of client writes |
-| [Search engine](search.md) |  | **Circuit breaker** |
-| [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition) |  |
+| [Message broker](broker.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes) |  |
+| [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps), [crash safety](#survive-a-crash-or-a-damaged-file), [caching](#avoid-doing-the-same-work-twice) | **Backoff**; saga, optional |
+| [Lock service](lock_service.md) | [copies](#keep-copies-that-agree), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
+| [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes) | **Safe retry** of client writes |
+| [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file) | **Circuit breaker** |
+| [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
 | [Correctness lab](correctness_lab.md) |  |  |
-| [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history) | **Safe retry** of appends |
-| [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice) | **Backoff** |
-| [Zero-knowledge proofs](zero_knowledge.md) |  |  |
-| [Verified ledger](ledger.md) | [lying server](#agree-although-one-server-lies), [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice) |  |
-| [Object store](object_store.md) | [copies](#keep-copies-that-agree) |  |
-| [Provable VM](zkvm.md) |  |  |
-| [Compiler](compiler.md) |  |  |
+| [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) | **Safe retry** of appends |
+| [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [membership change](#change-members-while-serving) | **Backoff** |
+| [Zero-knowledge proofs](zero_knowledge.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
+| [Verified ledger](ledger.md) | [lying server](#agree-although-one-server-lies), [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [verifiable computation](#check-a-result-without-redoing-the-work) |  |
+| [Object store](object_store.md) | [copies](#keep-copies-that-agree), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [erasure coding](#survive-lost-disks-without-full-copies), [failure detection](#notice-a-failed-node), [membership change](#change-members-while-serving) |  |
+| [Provable VM](zkvm.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
+| [Compiler](compiler.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
 | [Stream processor](stream_processor.md) | [exactly once](#write-each-result-exactly-once), [safe retry](#a-retry-must-not-apply-twice) | **Backoff** |
-| [Reliable UDP](reliable_udp.md) | [lost packet](#recover-from-a-lost-packet) |  |
+| [Reliable UDP](reliable_udp.md) | [lost packet](#recover-from-a-lost-packet), [flow control](#do-not-overrun-a-slow-receiver) |  |
 | [Allocator and GC](memory_manager.md) |  |  |
 
 The gaps, most consequential first:

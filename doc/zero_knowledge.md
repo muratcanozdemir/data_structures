@@ -1,6 +1,6 @@
 # Capstone: zero-knowledge proofs
 
-> **Patterns:** none from [the list](patterns.md)
+> **Patterns:** [verifiable computation](patterns.md#check-a-result-without-redoing-the-work)
 
 A zero-knowledge proof convinces someone that a statement is true and tells them
 nothing else: that you hold a key, without showing the key; that a payment

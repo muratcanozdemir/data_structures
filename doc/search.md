@@ -1,6 +1,6 @@
 # Capstone: search engine
 
-> **Patterns:** none from [the list](patterns.md)<br>
+> **Patterns:** [crash safety](patterns.md#survive-a-crash-or-a-damaged-file)<br>
 > **Missing:** Circuit breaker ([why](patterns.md#by-capstone))
 
 A crawler fetches pages, an indexer records which words each one holds and who

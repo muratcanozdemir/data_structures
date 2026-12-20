@@ -1,6 +1,6 @@
 # Capstone: distributed SQL
 
-> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [2PC](patterns.md#commit-across-shards)<br>
+> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [2PC](patterns.md#commit-across-shards), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [isolation](patterns.md#isolate-concurrent-transactions), [partitioning](patterns.md#split-data-across-nodes)<br>
 > **Missing:** Safe retry of client writes ([why](patterns.md#by-capstone))
 
 The [SQL database](sql_database.md), spread over several

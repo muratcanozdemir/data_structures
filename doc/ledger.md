@@ -1,6 +1,6 @@
 # Capstone: a verified ledger
 
-> **Patterns:** [lying server](patterns.md#agree-although-one-server-lies), [history](patterns.md#catch-a-rewritten-history), [safe retry](patterns.md#a-retry-must-not-apply-twice)
+> **Patterns:** [lying server](patterns.md#agree-although-one-server-lies), [history](patterns.md#catch-a-rewritten-history), [safe retry](patterns.md#a-retry-must-not-apply-twice), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [verifiable computation](patterns.md#check-a-result-without-redoing-the-work)
 
 A ledger whose reader takes nobody's word. It joins three earlier capstones:
 

@@ -1,6 +1,6 @@
 # Capstone: a provable virtual machine
 
-> **Patterns:** none from [the list](patterns.md)
+> **Patterns:** [verifiable computation](patterns.md#check-a-result-without-redoing-the-work)
 
 A small computer that can show it ran a program correctly. The proof is a
 [STARK](stark.md): checking it takes a fraction of a second, without running the

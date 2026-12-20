@@ -1,6 +1,6 @@
 # Capstone: transparency log
 
-> **Patterns:** [history](patterns.md#catch-a-rewritten-history)<br>
+> **Patterns:** [history](patterns.md#catch-a-rewritten-history), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [failure detection](patterns.md#notice-a-failed-node)<br>
 > **Missing:** Safe retry of appends ([why](patterns.md#by-capstone))
 
 A log that anyone can check. Its operator may add entries, but cannot change or

@@ -1,6 +1,6 @@
 # Capstone: a build and workflow engine
 
-> **Patterns:** [dependent steps](patterns.md#run-dependent-steps)<br>
+> **Patterns:** [dependent steps](patterns.md#run-dependent-steps), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [caching](patterns.md#avoid-doing-the-same-work-twice)<br>
 > **Missing:** Backoff; saga, optional ([why](patterns.md#by-capstone))
 
 Runs a graph of tasks, in parallel where it can, and does not repeat work whose

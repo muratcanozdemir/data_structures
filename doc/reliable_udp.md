@@ -1,6 +1,6 @@
 # Capstone: reliable transport over UDP
 
-> **Patterns:** [lost packet](patterns.md#recover-from-a-lost-packet)
+> **Patterns:** [lost packet](patterns.md#recover-from-a-lost-packet), [flow control](patterns.md#do-not-overrun-a-slow-receiver)
 
 UDP delivers a datagram or does not, in any order, and says nothing either way.
 This builds on it what TCP offers: a stream of bytes that arrives whole and in

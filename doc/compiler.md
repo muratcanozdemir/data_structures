@@ -1,6 +1,6 @@
 # Capstone: a compiler for the provable machine
 
-> **Patterns:** none from [the list](patterns.md)
+> **Patterns:** [verifiable computation](patterns.md#check-a-result-without-redoing-the-work)
 
 The [provable VM](zkvm.md) runs assembly: eight registers, `jz` and a label.
 Nobody wants to write a proof statement that way. `zkc` is a small typed

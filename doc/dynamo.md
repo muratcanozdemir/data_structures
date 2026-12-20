@@ -1,6 +1,6 @@
 # Capstone: a leaderless store
 
-> **Patterns:** [writable in partition](patterns.md#stay-writable-during-a-partition)
+> **Patterns:** [writable in partition](patterns.md#stay-writable-during-a-partition), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [partitioning](patterns.md#split-data-across-nodes), [failure detection](patterns.md#notice-a-failed-node)
 
 A key-value store in the style of Amazon's Dynamo. Where the
 [Raft store](capstone.md) refuses a write it cannot make safely, this one accepts

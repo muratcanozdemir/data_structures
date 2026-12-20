@@ -1,6 +1,6 @@
 # Capstone: a SQL database
 
-> **Patterns:** none from [the list](patterns.md)
+> **Patterns:** [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [isolation](patterns.md#isolate-concurrent-transactions), [caching](patterns.md#avoid-doing-the-same-work-twice)
 
 An embedded database with tables, indexes, a cost-based query optimizer and
 transactions that run concurrently without blocking each other's reads.

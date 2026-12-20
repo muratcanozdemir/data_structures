@@ -1,6 +1,6 @@
 # Capstone: a message broker
 
-> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [safe retry](patterns.md#a-retry-must-not-apply-twice), [consumers](patterns.md#share-work-among-consumers), [fencing](patterns.md#stop-a-holder-that-stalled)
+> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [safe retry](patterns.md#a-retry-must-not-apply-twice), [consumers](patterns.md#share-work-among-consumers), [fencing](patterns.md#stop-a-holder-that-stalled), [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [partitioning](patterns.md#split-data-across-nodes)
 
 Topics split into partitions, each an ordered, replicated log that consumers read
 at their own pace, in the style of Kafka.

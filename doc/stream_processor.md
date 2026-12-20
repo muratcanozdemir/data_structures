@@ -1,5 +1,8 @@
 # Capstone: a stream processor
 
+> **Patterns:** [exactly once](patterns.md#write-each-result-exactly-once), [safe retry](patterns.md#a-retry-must-not-apply-twice)<br>
+> **Missing:** Backoff ([why](patterns.md#by-capstone))
+
 Counts and sums the events on a [message broker](broker.md) topic in windows of
 time, and writes each result to another topic exactly once, however often it
 crashes.

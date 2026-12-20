@@ -1,5 +1,7 @@
 # Capstone: a columnar analytics engine
 
+> **Patterns:** none from [the list](patterns.md)
+
 The [SQL database](sql_database.md) keeps a row's values together, which suits
 a query that wants one whole row. A query that sums one column over millions of
 rows reads every other column too. A column store keeps each column on its own.

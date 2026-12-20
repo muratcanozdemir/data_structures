@@ -1,5 +1,7 @@
 # Capstone: an erasure-coded object store
 
+> **Patterns:** [copies](patterns.md#keep-copies-that-agree)
+
 Every store before this one survives a lost disk by keeping whole copies.
 Three copies cost three times the space. This one cuts each object into four
 pieces, adds two more, and survives losing any two of the six at one and a half

@@ -1,5 +1,7 @@
 # Capstone: a lock service
 
+> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [fencing](patterns.md#stop-a-holder-that-stalled)
+
 Leases that other systems can use to elect a leader or guard a resource, in the
 style of Chubby.
 

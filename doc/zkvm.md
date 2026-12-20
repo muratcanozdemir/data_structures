@@ -1,5 +1,7 @@
 # Capstone: a provable virtual machine
 
+> **Patterns:** none from [the list](patterns.md)
+
 A small computer that can show it ran a program correctly. The proof is a
 [STARK](stark.md): checking it takes a fraction of a second, without running the
 program, and tells nothing of what happened inside.

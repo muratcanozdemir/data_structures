@@ -76,4 +76,5 @@
 
 # Reference
 
+- [Patterns](patterns.md)
 - [Package map](packages.md)

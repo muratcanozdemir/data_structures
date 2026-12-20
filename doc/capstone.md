@@ -1,5 +1,7 @@
 # Capstone: a Raft key-value store
 
+> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [safe retry](patterns.md#a-retry-must-not-apply-twice)
+
 A sharded, replicated, persistent store that chooses consistency: see
 [how it compares](compare.md) with the [leaderless one](dynamo.md). It is written in Go, using only the standard library: goroutines and
 `net/http` suit a networked server, and the language's explicit error handling

@@ -1,5 +1,8 @@
 # Capstone: a store that survives a liar
 
+> **Patterns:** [lying server](patterns.md#agree-although-one-server-lies), [safe retry](patterns.md#a-retry-must-not-apply-twice)<br>
+> **Missing:** Backoff ([why](patterns.md#by-capstone))
+
 [Raft](raft.md) and [Paxos](paxos.md) survive servers that stop. They assume
 that a server which does answer tells the truth. Here one does not.
 

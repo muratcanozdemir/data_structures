@@ -1,5 +1,7 @@
 # Capstone: a SQL database
 
+> **Patterns:** none from [the list](patterns.md)
+
 An embedded database with tables, indexes, a cost-based query optimizer and
 transactions that run concurrently without blocking each other's reads.
 

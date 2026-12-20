@@ -1,5 +1,8 @@
 # Capstone: search engine
 
+> **Patterns:** none from [the list](patterns.md)<br>
+> **Missing:** Circuit breaker ([why](patterns.md#by-capstone))
+
 A crawler fetches pages, an indexer records which words each one holds and who
 links to it, and a web page answers queries, by keyword or by meaning.
 

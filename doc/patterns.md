@@ -183,6 +183,24 @@ encoding and memory management, are described on their own pages.
 - **Does not cover:** an unreachable owner: requests are let through. API keys are not verified.
 - **Shown by:** `TestLimitHoldsAcrossGateways`, `TestSurvivesOwnerFailure` in [`gateway/gateway_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gateway/gateway_test.go)
 
+### Stop calling what keeps failing
+
+- **Mechanism:** a circuit breaker: after failures in a row, refuse calls for a while, then probe with one
+- **In:** [the API gateway](gateway.md), one for each route
+- **Guarantees:** while it is open, no request is sent to the upstream, and one probe at a time afterwards.
+- **Assumes:** a timeout, a broken connection, `502`, `503` and `504` mean the upstream is in trouble.
+- **Does not cover:** an upstream that fails only now and then, or one that answers `500` to everything.
+- **Shown by:** `TestBreakerOpensAndRecovers`, `TestClientsDoNotTripTheBreaker` in [`gateway/upstream_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gateway/upstream_test.go); `TestOneProbeDecides` in [`breaker/breaker_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/breaker/breaker_test.go)
+
+### Keep one slow dependency from taking the rest
+
+- **Mechanism:** a bulkhead and a timeout: each route may have only so many requests waiting, and none waits for ever
+- **In:** [the API gateway](gateway.md)
+- **Guarantees:** a route that is full refuses at once, and the other routes keep their places.
+- **Assumes:** the limits of all routes together are within what the process can hold.
+- **Does not cover:** slow clients, which hold places too, or a limit shared between gateways.
+- **Shown by:** `TestInFlightLimit`, `TestSilentUpstream` in [`gateway/upstream_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gateway/upstream_test.go)
+
 ### Do not overrun a slow receiver
 
 - **Mechanism:** flow control: the receiver says how much it has room for
@@ -221,7 +239,7 @@ something the code does today; an empty cell means none was identified.
 |---|---|---|
 | [Raft key-value store](capstone.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [membership change](#change-members-while-serving) |  |
 | [Leaderless store](dynamo.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [failure detection](#notice-a-failed-node) |  |
-| [API gateway](gateway.md) | [shared limit](#limit-a-client-across-several-instances), [caching](#avoid-doing-the-same-work-twice), [failure detection](#notice-a-failed-node) | **Circuit breaker**, **bulkhead** |
+| [API gateway](gateway.md) | [shared limit](#limit-a-client-across-several-instances), [caching](#avoid-doing-the-same-work-twice), [failure detection](#notice-a-failed-node), [circuit breaker](#stop-calling-what-keeps-failing), [bulkhead](#keep-one-slow-dependency-from-taking-the-rest) |  |
 | [Proximity and routing](proximity.md) |  |  |
 | [SQL database](sql_database.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [caching](#avoid-doing-the-same-work-twice) |  |
 | [Columnar engine](columnar.md) |  |  |
@@ -245,21 +263,17 @@ something the code does today; an empty cell means none was identified.
 
 The gaps, most consequential first:
 
-1. **API gateway.** A route's upstream is proxied with no response timeout, no
-   limit on requests in flight and no breaker, so one slow upstream can pile up
-   connections and use what the other routes need. Give each route its own limit
-   and timeout, and stop calling an upstream that keeps failing.
-2. **Distributed SQL.** A client statement carries no request number. A client
+1. **Distributed SQL.** A client statement carries no request number. A client
    that loses the reply and sends an `INSERT` or `UPDATE` again cannot tell
    whether it was applied, and an update such as `n = n + 1` would apply twice.
-3. **Transparency log.** `POST /add` appends whatever arrives, so a retried
+2. **Transparency log.** `POST /add` appends whatever arrives, so a retried
    append is logged twice.
-4. **Search engine.** A host that stops answering is still asked for each of its
+3. **Search engine.** A host that stops answering is still asked for each of its
    queued pages, each waiting out the timeout.
-5. **Workflow engine.** A failed task is retried at once. Completed steps are
+4. **Workflow engine.** A failed task is retried at once. Completed steps are
    never undone, which matters only if tasks change things outside the workflow:
    that is where a saga would fit.
-6. **Byzantine store and stream processor.** Retries come at a fixed interval.
+5. **Byzantine store and stream processor.** Retries come at a fixed interval.
    This is minor with few clients.
 
 Two gaps cut across the table. Most servers expose no metrics or traces to show
@@ -273,8 +287,6 @@ Nothing in the repository implements or demonstrates these:
 | Pattern | Nearest thing here |
 |---|---|
 | Saga | two-phase commit, which holds locks and aborts instead of compensating |
-| Circuit breaker | the gateway lets requests through when an owner fails, but keeps calling it |
-| Bulkhead | none |
 | Event sourcing | the Raft logs replay commands, but compact them into snapshots and keep no history of domain events |
 | CQRS | the stream processor derives a result topic from an input topic, with no command or query model |
 | Role or attribute based access control | none: authentication is out of scope |

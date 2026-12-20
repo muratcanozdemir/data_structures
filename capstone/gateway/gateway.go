@@ -1,13 +1,16 @@
 // Package gateway is a reverse proxy with rate limits that hold across several
 // instances. Consistent hashing gives each client one owning gateway, which
 // keeps that client's bucket; the others ask it. Responses are cached in an LRU,
-// and gateways gossip mergeable statistics to each other.
+// and gateways gossip mergeable statistics to each other. Each route has its own
+// upstream timeout, limit on requests in flight and circuit breaker, so that a
+// slow or failing upstream does not take the other routes with it.
 //
 // The admin handler has no authentication: expose it only to other gateways.
 package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/gob"
 	"encoding/json"
@@ -15,6 +18,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"log"
 	"maps"
 	"math"
 	"math/rand/v2"
@@ -28,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/breaker"
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/limiter"
 	"github.com/muratcanozdemir/data_structures/capstone/lru"
@@ -35,6 +40,14 @@ import (
 )
 
 const maxCached = 1 << 20 // bytes per response
+
+// What a route gets for the settings it leaves at zero.
+const (
+	defaultTimeoutMs   = 10_000
+	defaultMaxInFlight = 100
+	defaultBreakAfter  = 5
+	defaultCooldownMs  = 5_000
+)
 
 // Route forwards requests under Prefix to Upstream. The longest prefix wins.
 type Route struct {
@@ -44,6 +57,12 @@ type Route struct {
 	Rate      float64 `json:"rate"`      // requests a second per client
 	Burst     float64 `json:"burst"`
 	CacheMs   int     `json:"cache_ms"` // 0 disables caching
+	// The rest protect the gateway from the upstream, each gateway for itself.
+	// Zero selects the default.
+	TimeoutMs   int `json:"timeout_ms"`    // longest wait while the upstream says nothing
+	MaxInFlight int `json:"max_in_flight"` // requests at the upstream at once
+	BreakAfter  int `json:"break_after"`   // failures in a row that open the breaker
+	CooldownMs  int `json:"cooldown_ms"`   // how long it stays open before a probe
 }
 
 // Config is the same for every gateway.
@@ -89,6 +108,8 @@ type Gateway struct {
 	detector *gossip.Detector
 	client   *http.Client
 	proxies  []*httputil.ReverseProxy // by route
+	slots    []chan struct{}          // by route, one place for each request in flight
+	breakers []*breaker.Breaker       // by route
 
 	mu      sync.Mutex
 	buckets *lru.Cache[string, limiter.Limiter]
@@ -140,10 +161,25 @@ func New(id string, config Config, options Options) (*Gateway, error) {
 		if route.Algorithm != "" && route.Algorithm != "token" && route.Algorithm != "leaky" {
 			return nil, fmt.Errorf("route %q: unknown algorithm %q", route.Prefix, route.Algorithm)
 		}
-		proxy := &httputil.ReverseProxy{Transport: options.Upstream, Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(upstream)
-			r.SetXForwarded()
-		}}
+		if route.TimeoutMs < 0 || route.MaxInFlight < 0 || route.BreakAfter < 0 || route.CooldownMs < 0 {
+			return nil, fmt.Errorf("route %q: timeout, limits and cooldown cannot be negative", route.Prefix)
+		}
+		timeout := time.Duration(cmp.Or(route.TimeoutMs, defaultTimeoutMs)) * time.Millisecond
+		cooldown := time.Duration(cmp.Or(route.CooldownMs, defaultCooldownMs)) * time.Millisecond
+		g.slots = append(g.slots, make(chan struct{}, cmp.Or(route.MaxInFlight, defaultMaxInFlight)))
+		g.breakers = append(g.breakers, breaker.New(cmp.Or(route.BreakAfter, defaultBreakAfter), cooldown))
+		next := options.Upstream
+		if next == nil {
+			next = http.DefaultTransport
+		}
+		proxy := &httputil.ReverseProxy{
+			Transport: guard{next, timeout, g.now},
+			Rewrite: func(r *httputil.ProxyRequest) {
+				r.SetURL(upstream)
+				r.SetXForwarded()
+			},
+			ErrorHandler: upstreamError,
+		}
 		if route.CacheMs > 0 {
 			proxy.ModifyResponse = g.keep(i, time.Duration(route.CacheMs)*time.Millisecond)
 		}
@@ -235,7 +271,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.state.record(g.run, client, d.OK)
 	g.mu.Unlock()
 	if !d.OK {
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(d.Retry.Seconds()))))
+		retryAfter(w, d.Retry)
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
@@ -252,7 +288,44 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r = r.WithContext(context.WithValue(r.Context(), cacheKey{}, key))
 	}
-	g.proxies[index].ServeHTTP(w, r)
+	g.forward(index, w, r)
+}
+
+// forward proxies to the route's upstream, unless the route already has all the
+// requests there that it may, or its breaker is open. Neither refusal waits.
+func (g *Gateway) forward(route int, w http.ResponseWriter, r *http.Request) {
+	select {
+	case g.slots[route] <- struct{}{}:
+		defer func() { <-g.slots[route] }()
+	default:
+		unavailable(w, "too many requests in flight", 0)
+		return
+	}
+	call, retry := g.breakers[route].Allow(g.now())
+	if call == nil {
+		unavailable(w, "upstream is failing", retry)
+		return
+	}
+	defer call.Drop() // for a request that ended without saying how it went
+	g.proxies[route].ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callKey{}, call)))
+}
+
+func unavailable(w http.ResponseWriter, why string, retry time.Duration) {
+	retryAfter(w, max(retry, time.Second))
+	http.Error(w, why, http.StatusServiceUnavailable)
+}
+
+func retryAfter(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+}
+
+func upstreamError(w http.ResponseWriter, _ *http.Request, err error) {
+	log.Printf("gateway: upstream: %v", err)
+	if errors.Is(err, errSilent) {
+		w.WriteHeader(http.StatusGatewayTimeout)
+		return
+	}
+	w.WriteHeader(http.StatusBadGateway)
 }
 
 // limit asks the client's owner. If the owner cannot be reached it decides

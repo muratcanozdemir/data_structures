@@ -1,5 +1,7 @@
 # Capstone: a memory allocator and garbage collector
 
+> **Patterns:** none from [the list](patterns.md)
+
 Every language that hands out memory has to answer two questions: where does a
 new object go, and when is an old one dead? `gcheap` answers both over a flat
 array of words, small enough to read and to check exhaustively.

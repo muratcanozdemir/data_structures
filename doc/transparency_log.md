@@ -1,5 +1,8 @@
 # Capstone: transparency log
 
+> **Patterns:** [history](patterns.md#catch-a-rewritten-history)<br>
+> **Missing:** Safe retry of appends ([why](patterns.md#by-capstone))
+
 A log that anyone can check. Its operator may add entries, but cannot change or
 remove one, or tell two people different things, without leaving evidence. This
 is how Certificate Transparency watches the authorities that issue web

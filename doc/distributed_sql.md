@@ -1,5 +1,8 @@
 # Capstone: distributed SQL
 
+> **Patterns:** [copies](patterns.md#keep-copies-that-agree), [2PC](patterns.md#commit-across-shards)<br>
+> **Missing:** Safe retry of client writes ([why](patterns.md#by-capstone))
+
 The [SQL database](sql_database.md), spread over several
 [Raft](capstone.md) groups. Each holds a part of the keys, and a transaction
 that touches more than one is still all or nothing.

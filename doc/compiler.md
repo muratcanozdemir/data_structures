@@ -1,5 +1,7 @@
 # Capstone: a compiler for the provable machine
 
+> **Patterns:** none from [the list](patterns.md)
+
 The [provable VM](zkvm.md) runs assembly: eight registers, `jz` and a label.
 Nobody wants to write a proof statement that way. `zkc` is a small typed
 language that compiles to that assembly, so a program written in it can be run,

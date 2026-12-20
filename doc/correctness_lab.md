@@ -1,5 +1,7 @@
 # Capstone: a correctness lab
 
+> **Patterns:** none from [the list](patterns.md)
+
 Runs the [Raft store](capstone.md), the [lock service](lock_service.md), the
 [message broker](broker.md), [distributed SQL](distributed_sql.md) and the
 [stream processor](stream_processor.md) on a network that loses and delays messages, cuts

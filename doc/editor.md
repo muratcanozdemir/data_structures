@@ -1,5 +1,7 @@
 # Capstone: collaborative editor
 
+> **Patterns:** [writable in partition](patterns.md#stay-writable-during-a-partition)
+
 Several people type in one document at once, from different servers, and may
 carry on while disconnected. Nothing is locked and no edit is refused: the
 document is a [CRDT](crdt.md), so everyone who has seen the same edits sees the

@@ -1,5 +1,7 @@
 # Capstone: a verified ledger
 
+> **Patterns:** [lying server](patterns.md#agree-although-one-server-lies), [history](patterns.md#catch-a-rewritten-history), [safe retry](patterns.md#a-retry-must-not-apply-twice)
+
 A ledger whose reader takes nobody's word. It joins three earlier capstones:
 
 - [HotStuff](byzantine.md) replicas agree on the order of transfers while one of

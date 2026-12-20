@@ -1,5 +1,7 @@
 # Capstone: proximity and routing
 
+> **Patterns:** none from [the list](patterns.md)
+
 A map service that answers three questions: what is near me, which place starts
 with these letters, and how do I get there.
 

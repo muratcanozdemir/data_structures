@@ -1,5 +1,8 @@
 # Capstone: an API gateway
 
+> **Patterns:** [shared limit](patterns.md#limit-a-client-across-several-instances)<br>
+> **Missing:** Circuit breaker, bulkhead ([why](patterns.md#by-capstone))
+
 A reverse proxy whose rate limits hold even when a client spreads its requests
 over several instances.
 

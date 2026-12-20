@@ -22,11 +22,18 @@
 - [Count-min sketch](count_min_sketch.md)
 - [HyperLogLog](hyperloglog.md)
 
-# Storage engines
+# Storage and databases
 
 - [Write-ahead log](wal.md)
 - [LSM tree](lsm_tree.md)
 - [B+ tree](bplus_tree.md)
+- [SQL database](sql_database.md)
+  - [Columnar analytics engine](columnar.md)
+- [Erasure-coded object store](object_store.md)
+
+# Machines and memory
+
+- [Memory allocator and garbage collector](memory_manager.md)
 
 # Partitioning and rate limiting
 
@@ -46,33 +53,38 @@
 - [Paxos](paxos.md)
 - [Raft](raft.md)
 
-# Capstones
+# Replicated systems
 
 - [Raft key-value store](capstone.md)
 - [Leaderless store](dynamo.md)
   - [Experiment: one partition, two stores](compare.md)
-- [API gateway](gateway.md)
-- [Proximity and routing](proximity.md)
-- [SQL database](sql_database.md)
-  - [Columnar analytics engine](columnar.md)
-- [Message broker](broker.md)
-- [Build and workflow engine](workflow.md)
 - [Lock service](lock_service.md)
 - [Distributed SQL](distributed_sql.md)
-- [Search engine](search.md)
+- [Message broker](broker.md)
+- [Stream processor](stream_processor.md)
 - [Collaborative editor](editor.md)
-- [Correctness lab](correctness_lab.md)
-- [Transparency log](transparency_log.md)
+
+# Network services
+
+- [Reliable transport over UDP](reliable_udp.md)
+- [API gateway](gateway.md)
+- [Proximity and routing](proximity.md)
+- [Search engine](search.md)
+- [Build and workflow engine](workflow.md)
+
+# Trust and proofs
+
 - [Byzantine-tolerant store](byzantine.md)
+- [Transparency log](transparency_log.md)
 - [Zero-knowledge proofs](zero_knowledge.md)
   - [A small STARK](stark.md)
 - [Verified ledger](ledger.md)
-- [Erasure-coded object store](object_store.md)
 - [Provable virtual machine](zkvm.md)
   - [A compiler for it](compiler.md)
-- [Stream processor](stream_processor.md)
-- [Reliable transport over UDP](reliable_udp.md)
-- [Memory allocator and garbage collector](memory_manager.md)
+
+# Verification
+
+- [Correctness lab](correctness_lab.md)
 
 # Reference
 

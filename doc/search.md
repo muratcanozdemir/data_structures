@@ -1,7 +1,6 @@
 # Capstone: search engine
 
-> **Patterns:** [crash safety](patterns.md#survive-a-crash-or-a-damaged-file)<br>
-> **Missing:** Circuit breaker ([why](patterns.md#by-capstone))
+> **Patterns:** [crash safety](patterns.md#survive-a-crash-or-a-damaged-file), [circuit breaker](patterns.md#stop-calling-what-keeps-failing)
 
 A crawler fetches pages, an indexer records which words each one holds and who
 links to it, and a web page answers queries, by keyword or by meaning.
@@ -16,6 +15,7 @@ links to it, and a web page answers queries, by keyword or by meaning.
 |---|---|---|
 | `limiter` | a token bucket for each host, so none is hurried | [Token bucket](token_bucket.md) |
 | `heap` | which host may be asked next; the best ten results | [Binary heap](heap.md) |
+| `breaker` | stops asking a host that stays down | [below](#crawling-politely) |
 | `bloom` | addresses already queued | [Bloom filter](bloom_filter.md) |
 | `sketch` | counts distinct addresses and queries in 4 KiB each | [HyperLogLog](hyperloglog.md) |
 | `lsm` | crawled pages and posting lists on disk | [LSM tree](lsm_tree.md) |
@@ -48,6 +48,17 @@ fewer if its `robots.txt` asks for a longer `Crawl-delay` (up to a minute). A
 host with no `robots.txt` allows everything; one that fails to produce it with a
 server error is left alone entirely. Redirects are not followed blindly: the
 target is queued like any other link, so it must pass the same rules.
+
+A host may stop answering in the middle of a crawl, and each of its queued pages
+would then wait out the timeout. Each host has a circuit breaker. After three
+page requests in a row that time out, fail to connect, or are answered `429`,
+`502`, `503` or `504`, the host is left alone for ten seconds, then tried with
+one page. If two such tries fail as well, its remaining pages are dropped and
+counted.
+
+```go
+{{#include ../capstone/search/crawl.go:breaker}}
+```
 
 ## The index
 
@@ -223,6 +234,8 @@ machine; the shares found do not.
 
 ## Limitations
 
+- A page that failed is not asked for again, and a host given up on stays so for
+  the rest of the crawl.
 - Every crawl starts over, and the index is rebuilt in memory, which suits
   thousands of pages rather than millions.
 - A Bloom filter can mistake a new address for a seen one, so about one page in

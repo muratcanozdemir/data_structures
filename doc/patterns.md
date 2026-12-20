@@ -171,7 +171,7 @@ encoding and memory management, are described on their own pages.
 - **In:** [reliable UDP](reliable_udp.md)
 - **Guarantees:** bytes arrive once and in order, or the connection is given up.
 - **Assumes:** the network delivers some packets eventually.
-- **Does not cover:** retries of application requests. The workflow engine retries a task without backing off.
+- **Does not cover:** retries of application requests, which [back off](#retry-without-piling-on) on their own.
 - **Shown by:** `TestDeliversThroughAnything`, `TestSilentPeerIsGivenUp` in [`rudp/sim_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/rudp/sim_test.go)
 
 ### Limit a client across several instances
@@ -186,11 +186,20 @@ encoding and memory management, are described on their own pages.
 ### Stop calling what keeps failing
 
 - **Mechanism:** a circuit breaker: after failures in a row, refuse calls for a while, then probe with one
-- **In:** [the API gateway](gateway.md), one for each route
-- **Guarantees:** while it is open, no request is sent to the upstream, and one probe at a time afterwards.
+- **In:** [the API gateway](gateway.md), one for each route, and [the search crawler](search.md), one for each host
+- **Guarantees:** while it is open, no request is sent, and one probe at a time afterwards.
 - **Assumes:** a timeout, a broken connection, `502`, `503` and `504` mean the upstream is in trouble.
-- **Does not cover:** an upstream that fails only now and then, or one that answers `500` to everything.
-- **Shown by:** `TestBreakerOpensAndRecovers`, `TestClientsDoNotTripTheBreaker` in [`gateway/upstream_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gateway/upstream_test.go); `TestOneProbeDecides` in [`breaker/breaker_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/breaker/breaker_test.go)
+- **Does not cover:** one that fails only now and then, or answers `500` to everything.
+- **Shown by:** `TestBreakerOpensAndRecovers`, `TestClientsDoNotTripTheBreaker` in [`gateway/upstream_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/gateway/upstream_test.go); `TestOneProbeDecides` in [`breaker/breaker_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/breaker/breaker_test.go); `TestCrawlerLeavesADownHostAlone` in [`search/search_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/search/search_test.go)
+
+### Retry without piling on
+
+- **Mechanism:** exponential backoff with jitter: each wait about twice the last, up to a limit, and random within a factor of two
+- **In:** [the stream processor](stream_processor.md), [the workflow engine](workflow.md) and [the Byzantine-tolerant store](byzantine.md)
+- **Guarantees:** retries of something that keeps failing get rarer, down to one for each limit.
+- **Assumes:** the failure passes without the caller's help.
+- **Does not cover:** giving up, which the caller decides, or a budget for retries shared between callers.
+- **Shown by:** `TestDelayDoublesUpToTheLimit` in [`backoff/backoff_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/backoff/backoff_test.go); `TestRunBacksOff` in [`stream/job_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/stream/job_test.go); `TestRetriesWaitLonger` in [`workflow/workflow_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/workflow/workflow_test.go)
 
 ### Keep one slow dependency from taking the rest
 
@@ -244,20 +253,20 @@ something the code does today; an empty cell means none was identified.
 | [SQL database](sql_database.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [caching](#avoid-doing-the-same-work-twice) |  |
 | [Columnar engine](columnar.md) |  |  |
 | [Message broker](broker.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes) |  |
-| [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps), [crash safety](#survive-a-crash-or-a-damaged-file), [caching](#avoid-doing-the-same-work-twice) | **Backoff**; saga, optional |
+| [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps), [crash safety](#survive-a-crash-or-a-damaged-file), [caching](#avoid-doing-the-same-work-twice), [backoff](#retry-without-piling-on) | Saga, optional |
 | [Lock service](lock_service.md) | [copies](#keep-copies-that-agree), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
 | [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes) | **Safe retry** of client writes |
-| [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file) | **Circuit breaker** |
+| [Search engine](search.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [circuit breaker](#stop-calling-what-keeps-failing) |  |
 | [Collaborative editor](editor.md) | [writable in partition](#stay-writable-during-a-partition), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
 | [Correctness lab](correctness_lab.md) |  |  |
 | [Transparency log](transparency_log.md) | [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |  |
-| [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [membership change](#change-members-while-serving) | **Backoff** |
+| [Byzantine-tolerant store](byzantine.md) | [lying server](#agree-although-one-server-lies), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [membership change](#change-members-while-serving), [backoff](#retry-without-piling-on) |  |
 | [Zero-knowledge proofs](zero_knowledge.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
 | [Verified ledger](ledger.md) | [lying server](#agree-although-one-server-lies), [history](#catch-a-rewritten-history), [safe retry](#a-retry-must-not-apply-twice), [crash safety](#survive-a-crash-or-a-damaged-file), [verifiable computation](#check-a-result-without-redoing-the-work) |  |
 | [Object store](object_store.md) | [copies](#keep-copies-that-agree), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes), [erasure coding](#survive-lost-disks-without-full-copies), [failure detection](#notice-a-failed-node), [membership change](#change-members-while-serving) |  |
 | [Provable VM](zkvm.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
 | [Compiler](compiler.md) | [verifiable computation](#check-a-result-without-redoing-the-work) |  |
-| [Stream processor](stream_processor.md) | [exactly once](#write-each-result-exactly-once), [safe retry](#a-retry-must-not-apply-twice) | **Backoff** |
+| [Stream processor](stream_processor.md) | [exactly once](#write-each-result-exactly-once), [safe retry](#a-retry-must-not-apply-twice), [backoff](#retry-without-piling-on) |  |
 | [Reliable UDP](reliable_udp.md) | [lost packet](#recover-from-a-lost-packet), [flow control](#do-not-overrun-a-slow-receiver) |  |
 | [Allocator and GC](memory_manager.md) |  |  |
 
@@ -266,13 +275,8 @@ The gaps, most consequential first:
 1. **Distributed SQL.** A client statement carries no request number. A client
    that loses the reply and sends an `INSERT` or `UPDATE` again cannot tell
    whether it was applied, and an update such as `n = n + 1` would apply twice.
-2. **Search engine.** A host that stops answering is still asked for each of its
-   queued pages, each waiting out the timeout.
-3. **Workflow engine.** A failed task is retried at once. Completed steps are
-   never undone, which matters only if tasks change things outside the workflow:
-   that is where a saga would fit.
-4. **Byzantine store and stream processor.** Retries come at a fixed interval.
-   This is minor with few clients.
+2. **Workflow engine.** Completed steps are never undone, which matters only if
+   tasks change things outside the workflow: that is where a saga would fit.
 
 Two gaps cut across the table. Most servers expose no metrics or traces to show
 any of this happening. Access control is out of scope for every capstone.

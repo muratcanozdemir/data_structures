@@ -4,7 +4,7 @@
 
 ## Before writing a helper
 
-Look in the shared packages first, and use or extend what is there. [doc/packages.md](doc/packages.md) lists every package and how many others build on it, so the shared ones stand out. Among them are `serve` (config, keys, running servers, a local server for a demo), `jsonhttp` (JSON calls and replies), `gobs` (gob to bytes and back), `record` (framed logs, sealed files), and `disk` (the filesystem and its faults). Look again before you open the pull request: a helper written early may have a twin by then.
+Look in the shared packages first, and use or extend what is there. [doc/packages.md](doc/packages.md) lists every package and how many others build on it, so the shared ones stand out. Among them are `serve` (config, keys, running servers, a local server for a demo), `jsonhttp` (JSON calls and replies), `backoff` (spacing out retries), `breaker` (leaving alone what keeps failing), `gobs` (gob to bytes and back), `record` (framed logs, sealed files), and `disk` (the filesystem and its faults). Look again before you open the pull request: a helper written early may have a twin by then.
 
 ## A new capstone
 

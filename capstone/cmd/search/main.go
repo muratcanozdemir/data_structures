@@ -96,8 +96,8 @@ func run(listen, seeds, data, modelDir string, demoPort, maxPages int, rate floa
 		if err != nil {
 			return err
 		}
-		log.Printf("crawl: %d requested, %d stored, %d redirected, %d failed, %d disallowed, about %d addresses seen",
-			stats.Requested, stats.Stored, stats.Redirected, stats.Failed, stats.Disallowed, stats.Discovered)
+		log.Printf("crawl: %d requested, %d stored, %d redirected, %d failed, %d disallowed, %d left on hosts that stayed down, about %d addresses seen",
+			stats.Requested, stats.Stored, stats.Redirected, stats.Failed, stats.Disallowed, stats.Abandoned, stats.Discovered)
 		if model != nil {
 			log.Print("reading the pages with the model, which takes a while the first time")
 		}

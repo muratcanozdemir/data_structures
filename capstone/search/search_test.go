@@ -2,12 +2,14 @@ package search
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -311,4 +313,52 @@ func FuzzPostings(f *testing.F) {
 	f.Add(encodePostings([]posting{{doc: 3, positions: []int{1, 4}}, {doc: 9, positions: []int{2}}}))
 	f.Add([]byte{200, 200})
 	f.Fuzz(func(t *testing.T, data []byte) { decodePostings(data) })
+}
+
+// flaky serves a front page linking to 20 others, of which page requests number
+// from through to are refused.
+func flaky(t *testing.T, from, to int32) string {
+	var pages atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		if n := pages.Add(1); n >= from && n <= to {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/" {
+			for i := range 20 {
+				fmt.Fprintf(w, "<a href=/p%d>p</a>", i)
+			}
+		}
+		fmt.Fprintf(w, "<p>page %s</p>", r.URL.Path)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL + "/"
+}
+
+func TestCrawlerLeavesADownHostAlone(t *testing.T) {
+	config := CrawlConfig{Seeds: []string{flaky(t, 2, 1000)}, Rate: 1000,
+		BreakerCooldown: 50 * time.Millisecond}
+	start := time.Now()
+	_, stats := build(t, config)
+	// The front page, three failures that open the breaker, and two probes.
+	if stats.Requested != 6 || stats.Failed != 5 || stats.Abandoned != 15 {
+		t.Fatalf("%+v", stats)
+	}
+	if took := time.Since(start); took < 2*config.BreakerCooldown {
+		t.Fatalf("probed without waiting: %v", took)
+	}
+}
+
+func TestCrawlerReturnsToAHostThatRecovers(t *testing.T) {
+	// Three pages fail and so does the first probe; the second finds it back.
+	_, stats := build(t, CrawlConfig{Seeds: []string{flaky(t, 2, 5)}, Rate: 1000,
+		BreakerCooldown: 20 * time.Millisecond})
+	if stats.Requested != 21 || stats.Failed != 4 || stats.Stored != 17 || stats.Abandoned != 0 {
+		t.Fatalf("%+v", stats)
+	}
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/bloom"
+	"github.com/muratcanozdemir/data_structures/capstone/breaker"
 	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/heap"
 	"github.com/muratcanozdemir/data_structures/capstone/limiter"
@@ -42,11 +43,17 @@ type CrawlConfig struct {
 	Rate     float64  // requests per second to one host
 	Burst    float64
 	Client   *http.Client
+	// A host whose pages fail BreakerFailures times in a row is left alone for
+	// BreakerCooldown, then tried with one page. If that and one more such try
+	// fail too, the crawl gives the host up.
+	BreakerFailures int
+	BreakerCooldown time.Duration
 }
 
 // CrawlStats counts what a crawl did.
 type CrawlStats struct {
 	Requested, Stored, Redirected, Failed, Disallowed int
+	Abandoned                                         int    // pages of hosts given up on, never requested
 	Discovered                                        uint64 // distinct URLs linked to, estimated
 }
 
@@ -68,7 +75,15 @@ type host struct {
 	rules  *robots // nil until robots.txt has been fetched
 	busy   bool
 	ready  time.Time
+
+	breaker *breaker.Breaker
+	call    *breaker.Call // the page request in flight
+	failing int           // page requests in a row that found the host down
+	gone    bool          // given up on
 }
+
+// probes is how many tries an open breaker gets before the host is given up.
+const probes = 2
 
 type result struct {
 	host     *host
@@ -77,6 +92,7 @@ type result struct {
 	document *document
 	redirect string
 	err      error
+	down     bool // the host is in trouble, not just the page
 }
 
 type crawler struct {
@@ -104,6 +120,10 @@ func Crawl(ctx context.Context, db *lsm.DB, config CrawlConfig) (CrawlStats, err
 		config.Rate = 2
 	}
 	config.Burst = max(config.Burst, 1)
+	set(&config.BreakerFailures, 3)
+	if config.BreakerCooldown <= 0 {
+		config.BreakerCooldown = 10 * time.Second
+	}
 	client := http.Client{Timeout: 10 * time.Second}
 	if config.Client != nil {
 		client = *config.Client
@@ -126,7 +146,8 @@ func Crawl(ctx context.Context, db *lsm.DB, config CrawlConfig) (CrawlStats, err
 		}
 		seeds = append(seeds, u)
 		if c.hosts[u.Host] == nil {
-			c.hosts[u.Host] = &host{name: u.Host, bucket: limiter.NewTokenBucket(config.Rate, config.Burst, time.Now())}
+			c.hosts[u.Host] = &host{name: u.Host, bucket: limiter.NewTokenBucket(config.Rate, config.Burst, time.Now()),
+				breaker: breaker.New(config.BreakerFailures, config.BreakerCooldown)}
 		}
 	}
 	if len(seeds) == 0 {
@@ -175,6 +196,10 @@ func (c *crawler) discover(u *url.URL, depth int) {
 	c.urls.Add(address)
 	h := c.hosts[u.Host]
 	if h == nil || depth > c.config.MaxDepth || !c.seen.Add(address) {
+		return
+	}
+	if h.gone {
+		c.stats.Abandoned++
 		return
 	}
 	h.queue = append(h.queue, target{u, depth})
@@ -249,11 +274,26 @@ func (c *crawler) start(ctx context.Context, h *host, now time.Time, results cha
 			return false
 		}
 	}
+	// ANCHOR: breaker
+	var call *breaker.Call
+	if h.rules != nil {
+		var retry time.Duration
+		if call, retry = h.breaker.Allow(now); call == nil {
+			h.ready = now.Add(retry)
+			c.due.Push(h)
+			return false
+		}
+	}
+	// ANCHOR_END: breaker
 	if ok, retry := h.bucket.Allow(now); !ok {
+		if call != nil {
+			call.Drop()
+		}
 		h.ready = now.Add(retry)
 		c.due.Push(h)
 		return false
 	}
+	h.call = call
 	h.busy = true
 	next := h.queue[0]
 	if h.rules == nil {
@@ -278,6 +318,9 @@ func (c *crawler) finish(r result) error {
 			c.due.Push(h)
 		}
 	}()
+	if r.rules == nil {
+		c.judge(h, r.down)
+	}
 	switch {
 	case r.rules != nil:
 		h.rules = r.rules
@@ -325,6 +368,22 @@ func (c *crawler) finish(r result) error {
 	return nil
 }
 
+// judge tells the host's breaker how a page request went, and gives the host up
+// if it stays down.
+func (c *crawler) judge(h *host, down bool) {
+	if !down {
+		h.failing = 0
+		h.call.Success()
+		return
+	}
+	h.call.Failure(time.Now())
+	if h.failing++; h.failing < c.config.BreakerFailures+probes {
+		return
+	}
+	c.stats.Abandoned += len(h.queue)
+	h.queue, h.gone = nil, true
+}
+
 func (c *crawler) get(ctx context.Context, address string) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -359,10 +418,15 @@ func (c *crawler) fetch(ctx context.Context, h *host, t target) result {
 	out := result{host: h, target: t}
 	response, err := c.get(ctx, t.url.String())
 	if err != nil {
-		out.err = err
+		out.err, out.down = err, true
 		return out
 	}
 	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusTooManyRequests, http.StatusBadGateway,
+		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		out.down = true
+	}
 	if code := response.StatusCode; code >= 300 && code < 400 {
 		out.redirect = response.Header.Get("Location")
 		if out.redirect == "" {
@@ -377,7 +441,7 @@ func (c *crawler) fetch(ctx context.Context, h *host, t target) result {
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody))
 	if err != nil {
-		out.err = err
+		out.err, out.down = err, true
 		return out
 	}
 	document := parseHTML(strings.ToValidUTF8(string(body), "�"))

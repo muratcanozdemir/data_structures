@@ -4,13 +4,18 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
+	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
 
 // door is a server whose handler can be swapped, as if a process restarted or
@@ -344,5 +349,83 @@ func TestEmptyEntryRefused(t *testing.T) {
 	l.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/add", nil))
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("adding nothing: %d %s", w.Code, w.Body)
+	}
+}
+
+// A client that lost the reply sends the entry again, and gets the same index.
+func TestRetriedAddIsLoggedOnce(t *testing.T) {
+	w := newWorld(t)
+	dir := t.TempDir()
+	l := w.open(dir, names)
+	add := func(entry string, status int, index uint64) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		l.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/add", strings.NewReader(entry)))
+		var out added
+		if err := json.Unmarshal(response.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if response.Code != status || out.Index != index {
+			t.Fatalf("adding %q: %d, index %d; want %d, index %d", entry, response.Code, out.Index, status, index)
+		}
+	}
+	add("a", http.StatusOK, 0)
+
+	// Too few witnesses: the entry is kept, and the retry is not a second one.
+	for _, name := range names {
+		w.doors[name].set(http.NotFoundHandler())
+	}
+	add("b", http.StatusAccepted, 1)
+	add("b", http.StatusAccepted, 1)
+	add("a", http.StatusOK, 0) // published before, so no witness is needed
+	for _, name := range names {
+		w.start(name)
+	}
+	add("b", http.StatusOK, 1)
+
+	// The log remembers across a restart.
+	l.Close()
+	l = w.open(dir, names)
+	add("b", http.StatusOK, 1) // and publishes it again
+	add("c", http.StatusOK, 2)
+	if len(l.entries) != 3 {
+		t.Fatalf("%d entries, want 3", len(l.entries))
+	}
+}
+
+func TestConcurrentRetriesAddOnce(t *testing.T) {
+	l := newWorld(t).log(nil)
+	var group sync.WaitGroup
+	for range 20 {
+		group.Go(func() {
+			if index, err := l.Add([]byte("same")); index != 0 || err != nil {
+				t.Errorf("index %d, %v", index, err)
+			}
+		})
+	}
+	group.Wait()
+	if len(l.entries) != 1 {
+		t.Fatalf("%d entries, want 1", len(l.entries))
+	}
+}
+
+// A log from before deduplication may hold an entry twice. It opens as it is,
+// since what was signed cannot change, and a retry gets the first index.
+func TestOldDuplicatesAreKept(t *testing.T) {
+	dir := t.TempDir()
+	store, _, err := record.OpenOn(disk.OS, filepath.Join(dir, "entries.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"a", "b", "a"} {
+		if err := store.Append([]byte(entry)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.Close()
+	l := newWorld(t).open(dir, nil)
+	index, err := l.Add([]byte("a"))
+	if index != 0 || err != nil || l.tree.Size() != 3 {
+		t.Fatalf("index %d, size %d, %v", index, l.tree.Size(), err)
 	}
 }

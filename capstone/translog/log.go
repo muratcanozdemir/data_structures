@@ -28,9 +28,10 @@ type Log struct {
 	witnesses map[string]string // name to base URL
 	client    *http.Client
 
-	mu        sync.Mutex // guards the next four
+	mu        sync.Mutex // guards the next five
 	tree      mlog.Tree
 	entries   [][]byte
+	index     map[mlog.Hash]uint64 // where each entry is, by its leaf hash
 	store     *record.Log
 	published Checkpoint
 
@@ -50,10 +51,9 @@ func OpenLogOn(d disk.FS, dir string, trust Trust, key ed25519.PrivateKey, witne
 		return nil, err
 	}
 	l := &Log{trust: trust, key: key, witnesses: witnesses, client: newClient(),
-		store: store, seen: map[string]uint64{}}
+		store: store, seen: map[string]uint64{}, index: map[mlog.Hash]uint64{}}
 	for _, entry := range entries {
-		l.tree.Append(entry)
-		l.entries = append(l.entries, entry)
+		l.keep(entry)
 	}
 	return l, nil
 }
@@ -61,8 +61,27 @@ func OpenLogOn(d disk.FS, dir string, trust Trust, key ed25519.PrivateKey, witne
 // Close closes the entry file.
 func (l *Log) Close() error { return l.store.Close() }
 
+// keep adds a stored entry to the tree and the index. A log written before
+// entries were deduplicated may hold one twice: the first stands for both.
+func (l *Log) keep(entry []byte) {
+	if h := mlog.LeafHash(entry); !l.has(h) {
+		l.index[h] = uint64(len(l.entries))
+	}
+	l.tree.Append(entry)
+	l.entries = append(l.entries, entry)
+}
+
+func (l *Log) has(h mlog.Hash) bool {
+	_, ok := l.index[h]
+	return ok
+}
+
+// ANCHOR: add
+
 // Add stores an entry and returns its index. It is on disk before any head that
 // covers it is signed: a signed entry that got lost would look like a rewrite.
+// An entry the log already holds is not stored again, and its index is returned:
+// a client that lost the reply can send it again.
 func (l *Log) Add(entry []byte) (uint64, error) {
 	if len(entry) == 0 {
 		return 0, errEmpty
@@ -72,13 +91,17 @@ func (l *Log) Add(entry []byte) (uint64, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if index, ok := l.index[mlog.LeafHash(entry)]; ok {
+		return index, nil
+	}
 	if err := l.store.Append(entry); err != nil {
 		return 0, err
 	}
-	l.tree.Append(entry)
-	l.entries = append(l.entries, entry)
+	l.keep(entry)
 	return uint64(len(l.entries) - 1), nil
 }
+
+// ANCHOR_END: add
 
 type submission struct {
 	Checkpoint Checkpoint  `json:"checkpoint"`
@@ -206,6 +229,11 @@ func (l *Log) Handler() http.Handler {
 		}
 		if err != nil {
 			http.Error(w, "storing failed", http.StatusInternalServerError)
+			return
+		}
+		// A retry of an entry already published has nothing left to do.
+		if index < l.Latest().Size {
+			jsonhttp.Reply(w, added{index})
 			return
 		}
 		// The entry is kept even if too few witnesses answer; a later

@@ -108,8 +108,10 @@ func (p *Prover) Step(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("ledger: batch %d ends elsewhere than the replicas say", h.Height)
 	}
 	if !proved {
-		// Logged before the proof is kept: stopping in between logs the
-		// batch twice, which readers ignore, and never not at all.
+		// Logged before the proof is kept: stopping in between sends the
+		// batch again, and never not at all. The log keeps one copy of an
+		// identical entry, and readers ignore a second one with other
+		// signatures.
 		var added struct{}
 		if err := call(ctx, p.client, http.MethodPost, p.log+"/add", e, &added); err != nil {
 			return false, err

@@ -18,6 +18,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/raft"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 // ErrNotLeader means the command was certainly not applied here.
@@ -120,7 +121,7 @@ func New(id string, nodes map[string]string, options Options) (*Host, error) {
 	}
 	h := &Host{id: id, nodes: nodes, options: options, replicas: map[string]*replica{},
 		queues: map[string]chan envelope{},
-		client: &http.Client{Timeout: 10 * time.Second, Transport: options.Transport}}
+		client: &http.Client{Timeout: 10 * time.Second, Transport: telemetry.Transport(options.Transport)}}
 	h.done, h.stop = context.WithCancel(context.Background())
 	return h, nil
 }
@@ -238,7 +239,9 @@ func (h *Host) Read(name string, read func(Machine)) bool {
 
 // Execute replicates a command and waits until it has been applied here. If ctx
 // ends first the outcome is unknown: the command may still commit.
-func (h *Host) Execute(ctx context.Context, name string, command []byte) (any, error) {
+func (h *Host) Execute(ctx context.Context, name string, command []byte) (_ any, err error) {
+	ctx, end := executions.Within(ctx)
+	defer end(&err)
 	return h.replicate(ctx, name, func(node *raft.Node) (uint64, uint64, error) {
 		index, term, ok := node.Propose(command)
 		if !ok {
@@ -312,7 +315,16 @@ func (h *Host) locked(name string, r *replica, act func()) {
 	if r.closed || r.failed {
 		return
 	}
+	before := r.node.Leader()
 	act()
+	if now := r.node.Leader(); now != before {
+		leaders.Inc(h.id, name)
+		is := 0.0
+		if now == h.id {
+			is = 1
+		}
+		leading.Set(is, h.id, name)
+	}
 	for _, m := range r.node.Messages() {
 		h.post(name, m)
 	}

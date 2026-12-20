@@ -20,6 +20,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/limiter"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 	"github.com/muratcanozdemir/data_structures/capstone/sketch"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 // Agent is how the crawler names itself, in requests and in robots.txt.
@@ -107,7 +108,9 @@ type crawler struct {
 
 // Crawl replaces the content of db with the pages reachable from the seeds. It
 // goes breadth first within each host.
-func Crawl(ctx context.Context, db *lsm.DB, config CrawlConfig) (CrawlStats, error) {
+func Crawl(ctx context.Context, db *lsm.DB, config CrawlConfig) (_ CrawlStats, err error) {
+	ctx, end := crawls.Trace(ctx)
+	defer end(&err)
 	set := func(v *int, d int) {
 		if *v <= 0 {
 			*v = d
@@ -124,7 +127,7 @@ func Crawl(ctx context.Context, db *lsm.DB, config CrawlConfig) (CrawlStats, err
 	if config.BreakerCooldown <= 0 {
 		config.BreakerCooldown = 10 * time.Second
 	}
-	client := http.Client{Timeout: 10 * time.Second}
+	client := http.Client{Timeout: 10 * time.Second, Transport: telemetry.Transport(nil)}
 	if config.Client != nil {
 		client = *config.Client
 	}
@@ -159,7 +162,7 @@ func Crawl(ctx context.Context, db *lsm.DB, config CrawlConfig) (CrawlStats, err
 	for _, u := range seeds {
 		c.discover(u, 0)
 	}
-	err := c.run(ctx)
+	err = c.run(ctx)
 	c.stats.Discovered = c.urls.Count()
 	return c.stats, err
 }
@@ -415,6 +418,8 @@ func (c *crawler) fetchRobots(ctx context.Context, address string) robots {
 }
 
 func (c *crawler) fetch(ctx context.Context, h *host, t target) result {
+	ctx, end := fetches.Within(ctx)
+	defer end(nil)
 	out := result{host: h, target: t}
 	response, err := c.get(ctx, t.url.String())
 	if err != nil {

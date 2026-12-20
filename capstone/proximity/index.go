@@ -74,6 +74,7 @@ type Nearby struct {
 
 // Near returns the places within radius metres of (x, y), closest first.
 func (ix *Index) Near(x, y, radius float64) []Nearby {
+	defer nearby.Time()(nil)
 	var out []Nearby
 	ix.places.Within(x, y, radius, func(p quadtree.Point, d float64) {
 		out = append(out, Nearby{ix.city.Places[p.ID], d})
@@ -103,7 +104,8 @@ type Route struct {
 // Route finds the shortest path between the corners nearest to two points. With
 // useAStar the straight-line distance to the goal steers the search; it never
 // overestimates, so the result is just as short as Dijkstra's.
-func (ix *Index) Route(fromX, fromY, toX, toY float64, useAStar bool) (Route, error) {
+func (ix *Index) Route(fromX, fromY, toX, toY float64, useAStar bool) (_ Route, err error) {
+	defer routes.Time()(&err)
 	from, okFrom := ix.corners.Nearest(fromX, fromY)
 	to, okTo := ix.corners.Nearest(toX, toY)
 	if !okFrom || !okTo || ix.component[from.ID] != ix.component[to.ID] {

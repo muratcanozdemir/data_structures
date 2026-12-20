@@ -13,6 +13,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
 )
 
@@ -50,7 +51,7 @@ func NewNode(name string, store *Store, peers map[string]string, options Options
 		store:    store,
 		peers:    peers,
 		detector: gossip.New(name, slices.Sorted(maps.Keys(peers)), 5*time.Second),
-		client:   &http.Client{Timeout: 5 * time.Second, Transport: options.Transport},
+		client:   &http.Client{Timeout: 5 * time.Second, Transport: telemetry.Transport(options.Transport)},
 	}
 	if options.Seed != 0 {
 		own := fnv.New64a()
@@ -112,7 +113,8 @@ func (n *Node) Handler() http.Handler {
 
 // Gossip performs one round: pick a peer, swap heartbeats and clocks, and
 // bring each document that differs up to date on both sides.
-func (n *Node) Gossip(ctx context.Context) error {
+func (n *Node) Gossip(ctx context.Context) (err error) {
+	defer rounds.Time()(&err)
 	peer, beats := n.detector.Beat()
 	if peer == "" {
 		return nil

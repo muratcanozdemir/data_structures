@@ -137,7 +137,14 @@ func (s *Server) leads(w http.ResponseWriter, r *http.Request, name string) bool
 	return false
 }
 
-func (s *Server) execute(w http.ResponseWriter, r *http.Request, name string, command any) (any, bool) {
+func (s *Server) execute(w http.ResponseWriter, r *http.Request, name string, command any) (_ any, ok bool) {
+	defer func() {
+		result := "ok"
+		if !ok {
+			result = "error"
+		}
+		commands.Inc(result)
+	}()
 	data, err := gobs.Encode(command)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)

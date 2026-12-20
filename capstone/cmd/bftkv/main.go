@@ -28,6 +28,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/bftkv"
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 type file struct {
@@ -37,6 +38,7 @@ type file struct {
 }
 
 func main() {
+	defer telemetry.Report()
 	path := flag.String("config", "bftkv.json", "JSON file with the addresses and the clients' names")
 	id := flag.String("id", "", "run only this replica")
 	data := flag.String("data", "data/bftkv", "directory for blocks and keys")

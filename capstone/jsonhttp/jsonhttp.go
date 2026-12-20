@@ -9,9 +9,14 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const maxError = 64 << 10
+
+// plain is the default client, with its requests counted and traced.
+var plain = &http.Client{Transport: telemetry.Transport(nil)}
 
 // Error is an answer whose status is not a success. Body is what came with it,
 // cut off at 64 KiB.
@@ -46,7 +51,7 @@ func Call(ctx context.Context, client *http.Client, method, url string, in, out 
 		request.Header.Set("Content-Type", "application/json")
 	}
 	if client == nil {
-		client = http.DefaultClient
+		client = plain
 	}
 	response, err := client.Do(request)
 	if err != nil {

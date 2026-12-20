@@ -20,6 +20,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/paxos"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const (
@@ -122,7 +123,7 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 	s := &Server{id: id, config: config, options: options, node: node, table: newTable(options.Clock),
 		detector: gossip.New(id, peers, 10*options.Tick),
 		queues:   map[string]chan envelope{}, pending: map[uint64]waiter{},
-		client: &http.Client{Timeout: 2 * time.Second, Transport: options.Transport}}
+		client: &http.Client{Timeout: 2 * time.Second, Transport: telemetry.Transport(options.Transport)}}
 	if options.Seed != 0 {
 		hash := fnv.New64a()
 		hash.Write([]byte(id))
@@ -267,7 +268,9 @@ func (s *Server) drain() {
 }
 
 // execute agrees on a command and returns what applying it produced.
-func (s *Server) execute(ctx context.Context, c Command) (Result, error) {
+func (s *Server) execute(ctx context.Context, c Command) (_ Result, err error) {
+	ctx, end := commands.Within(ctx)
+	defer end(&err)
 	c.ID = rand.Text()
 	done := make(chan outcome, 1)
 	s.mu.Lock()

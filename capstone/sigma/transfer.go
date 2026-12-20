@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math/big"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/transcript"
 )
 
@@ -55,7 +56,9 @@ func (tx *Transfer) excess() *big.Int {
 
 // NewTransfer spends the inputs into outputs of the given amounts, and returns
 // the openings of the outputs, which their owners need to spend them.
-func NewTransfer(memo string, inputs []Opening, amounts []uint64, fee uint64) (*Transfer, []Opening, error) {
+func NewTransfer(memo string, inputs []Opening, amounts []uint64, fee uint64) (_ *Transfer, _ []Opening, err error) {
+	_, end := transfers.Trace(context.Background())
+	defer end(&err)
 	if len(inputs) < 1 || len(inputs) > MaxParts || len(amounts) < 1 || len(amounts) > MaxParts {
 		return nil, nil, errors.New("sigma: too many or too few inputs or outputs")
 	}
@@ -98,7 +101,9 @@ func NewTransfer(memo string, inputs []Opening, amounts []uint64, fee uint64) (*
 // Verify checks the transfer. It does not check that the inputs exist and are
 // unspent: that is the ledger's job. Since they are outputs of earlier
 // transfers, their ranges were checked then.
-func (tx *Transfer) Verify(memo string) error {
+func (tx *Transfer) Verify(memo string) (err error) {
+	_, end := verifications.Trace(context.Background())
+	defer end(&err)
 	if len(tx.Inputs) < 1 || len(tx.Inputs) > MaxParts || len(tx.Outputs) < 1 ||
 		len(tx.Outputs) > MaxParts || len(tx.Ranges) != len(tx.Outputs) {
 		return ErrProof

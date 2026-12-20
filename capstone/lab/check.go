@@ -35,6 +35,13 @@ type Model struct {
 // that respects real time. If some key has none, it returns that key's history.
 // This is the algorithm of Wing and Gong, with Lowe's memoisation.
 func Check(model Model, history []Op) (bad []Op, ok bool) {
+	defer func() {
+		result := "linearizable"
+		if !ok {
+			result = "not linearizable"
+		}
+		checked.Inc(result)
+	}()
 	byKey := map[string][]Op{}
 	var keys []string
 	for _, op := range history {

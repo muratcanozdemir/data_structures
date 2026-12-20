@@ -15,6 +15,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
 	"github.com/muratcanozdemir/data_structures/capstone/outbox"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const maxMessage = 256 << 20
@@ -85,7 +86,7 @@ func Open(config Config) (*Node, error) {
 		return nil, err
 	}
 	n := &Node{id: config.ID, storage: storage, node: node, config: config,
-		client: &http.Client{Timeout: 10 * time.Second, Transport: config.Transport},
+		client: &http.Client{Timeout: 10 * time.Second, Transport: telemetry.Transport(config.Transport)},
 		peers:  map[string]peer{}}
 	n.done, n.stop = context.WithCancel(context.Background())
 	for id, address := range config.Nodes {

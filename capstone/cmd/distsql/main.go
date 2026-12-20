@@ -10,9 +10,11 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/distsql"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	id := flag.String("id", "n1", "node ID from the config")
 	path := flag.String("config", "distsql.json", "cluster configuration")
 	data := flag.String("data", "data/distsql", "data directory")

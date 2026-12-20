@@ -452,6 +452,7 @@ func (n *Node) commit(hash Hash, proof QC) {
 		hash = chain[end].Hash()
 	}
 	n.decided = append(n.decided, chain...)
+	decided.Add(float64(len(chain)))
 	n.state.Committed, n.dirty = hash, true
 	for _, b := range chain {
 		for _, c := range b.Commands {
@@ -501,6 +502,7 @@ func (n *Node) onTimeout(m Message) {
 	if !n.signedBy(m.From, "timeout", m.View, Hash{}, m.Signature) {
 		return
 	}
+	timeouts.Inc()
 	if m.TC != nil && afterTimeout(m.TC.View) > n.state.View && n.validTC(m.TC) {
 		n.enter(afterTimeout(m.TC.View), m.TC)
 	}

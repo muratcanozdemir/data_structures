@@ -29,6 +29,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 	"github.com/muratcanozdemir/data_structures/capstone/reconcile"
 	"github.com/muratcanozdemir/data_structures/capstone/ring"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 	"github.com/muratcanozdemir/data_structures/capstone/vclock"
 )
 
@@ -122,7 +123,7 @@ func Open(id, dir string, config Config, options Options) (*Node, error) {
 		id: id, config: config, options: options, db: db,
 		ring:     ring.New(names, 100),
 		detector: gossip.New(id, peers, 8*options.GossipEvery),
-		client:   &http.Client{Timeout: time.Second, Transport: options.Transport},
+		client:   &http.Client{Timeout: time.Second, Transport: telemetry.Transport(options.Transport)},
 	}
 	n.shared, n.hints = map[string]*reconcile.Set{}, map[string]bool{}
 	for _, peer := range peers {
@@ -256,7 +257,8 @@ func (n *Node) update(key string, change func(Record) Record) (Record, error) {
 
 // Put stores a new value that replaces what past covers. Concurrent writes are
 // all kept. It returns the context for a following write.
-func (n *Node) Put(key string, value []byte, deleted bool, past vclock.Clock) (vclock.Clock, error) {
+func (n *Node) Put(key string, value []byte, deleted bool, past vclock.Clock) (_ vclock.Clock, err error) {
+	defer puts.Time()(&err)
 	var version Version
 	record, err := n.update(dataPrefix+key, func(r Record) Record {
 		// The counter must exceed every dot the actor has issued for the key.
@@ -412,7 +414,8 @@ func (n *Node) held(key string) (Record, error) {
 // Get asks the replicas, merges R answers, and repairs any that were stale. As
 // for writes, a replica that cannot be reached is replaced by a later node on
 // the ring, so reads stay available too, though a stand-in may know nothing.
-func (n *Node) Get(key string) (Record, error) {
+func (n *Node) Get(key string) (_ Record, err error) {
+	defer gets.Time()(&err)
 	type answer struct {
 		node   string
 		record Record

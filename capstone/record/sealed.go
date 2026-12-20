@@ -21,7 +21,12 @@ func Seal(content []byte) []byte {
 
 // Unseal returns the content of a sealed file. A file from before files were
 // sealed is returned as it is, for the caller to make sense of.
-func Unseal(file []byte) ([]byte, error) {
+func Unseal(file []byte) (_ []byte, err error) {
+	defer func() {
+		if err != nil {
+			damaged.Inc()
+		}
+	}()
 	differ := 0
 	for i := range min(len(file), len(magic)) {
 		if file[i] != magic[i] {

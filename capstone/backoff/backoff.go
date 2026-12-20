@@ -21,6 +21,7 @@ func Delay(failures int, base, limit time.Duration) time.Duration {
 // DelayFrom is Delay with the chance taken from rng, so that a run with the
 // same seed waits the same. A nil rng means the shared one.
 func DelayFrom(rng *rand.Rand, failures int, base, limit time.Duration) time.Duration {
+	waits.Inc()
 	d := min(base, limit)
 	for ; failures > 1 && d < limit; failures-- {
 		if d > limit/2 { // doubling would pass it, or overflow

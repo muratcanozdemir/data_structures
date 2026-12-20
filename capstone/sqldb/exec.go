@@ -112,7 +112,8 @@ type executor struct{ Store }
 func (t *Txn) Exec(sql string) (Result, error) { return Execute(t, sql) }
 
 // Execute runs one statement against a store.
-func Execute(store Store, sql string) (Result, error) {
+func Execute(store Store, sql string) (_ Result, err error) {
+	defer statements.Time()(&err)
 	t := executor{store}
 	s, err := parse(sql)
 	if err != nil {

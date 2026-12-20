@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math/bits"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/poseidon"
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
 )
@@ -270,7 +271,9 @@ func climb(rows [][]stark.Elem, s *State, account int, was, is Account, carried 
 }
 
 // Prove applies a batch to s and proves that it did. On error s is unchanged.
-func Prove(s *State, batch []Transfer) (*stark.Proof, error) {
+func Prove(s *State, batch []Transfer) (_ *stark.Proof, err error) {
+	_, end := proofs.Trace(context.Background())
+	defer end(&err)
 	from := s.Root()
 	next := s.Clone()
 	for _, t := range batch {

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 	"github.com/muratcanozdemir/data_structures/capstone/zkc"
 	"github.com/muratcanozdemir/data_structures/capstone/zkvm"
 )
@@ -31,6 +32,7 @@ type file struct {
 }
 
 func main() {
+	defer telemetry.Report()
 	if err := run(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}

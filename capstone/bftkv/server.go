@@ -227,11 +227,12 @@ func (s *Server) serveReconfigure(w http.ResponseWriter, request *http.Request) 
 var errNotMember = errors.New("this replica is not in the current set")
 
 // run queues the command and waits until it has been executed here.
-func (s *Server) run(ctx context.Context, c Command, data []byte) (*Reply, error) {
+func (s *Server) run(ctx context.Context, c Command, data []byte) (_ *Reply, err error) {
+	ctx, end := commands.Within(ctx)
+	defer end(&err)
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	done := make(chan *Reply, 1)
-	var err error
 	s.node.Locked(func() {
 		// This replica may have executed it before the client's copy arrived.
 		switch last := s.sessions[c.Client]; {

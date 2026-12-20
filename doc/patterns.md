@@ -228,6 +228,15 @@ encoding and memory management, are described on their own pages.
 - **Does not cover:** congestion in the network, which is the congestion window's job, or pushing back on application requests.
 - **Shown by:** `TestFlowControl` in [`rudp/sim_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/rudp/sim_test.go)
 
+### See what a running system does
+
+- **Mechanism:** [metrics and tracing](telemetry.md): counts and timings in each process, and a trace carried between them in a header
+- **In:** every server, through `serve` and its HTTP clients, and every command on request
+- **Guarantees:** a request a server answered is counted by route and status.
+- **Assumes:** whoever wants to keep the numbers collects them.
+- **Does not cover:** storing or gathering them, alerting, and following a command through a replicated log.
+- **Shown by:** `TestTraceCrossesServers`, `TestMetrics` in [`telemetry/telemetry_test.go`](https://github.com/muratcanozdemir/data_structures/blob/main/capstone/telemetry/telemetry_test.go)
+
 ## Trust
 
 ### Catch a rewritten history
@@ -278,8 +287,9 @@ encoding and memory management, are described on their own pages.
 | [Reliable UDP](reliable_udp.md) | [lost packet](#recover-from-a-lost-packet), [flow control](#do-not-overrun-a-slow-receiver) |
 | [Allocator and GC](memory_manager.md) |  |
 
-Two gaps cut across the table. Most servers expose no metrics or traces to show
-any of this happening. Access control is out of scope for every capstone.
+Every server [shows what it does](#see-what-a-running-system-does), so the
+table does not repeat it. One gap cuts across it: access control is out of
+scope for every capstone.
 Nothing here calls for event sourcing or CQRS.
 
 ## Not implemented
@@ -291,7 +301,6 @@ Nothing in the repository implements or demonstrates these:
 | Event sourcing | the Raft logs replay commands, but compact them into snapshots and keep no history of domain events |
 | CQRS | the stream processor derives a result topic from an input topic, with no command or query model |
 | Role or attribute based access control | none: authentication is out of scope |
-| Distributed tracing | none: the gateway gossips request statistics |
 
 Layered, hexagonal and microservice architectures are ways to arrange code and
 deployments. No page here compares them.

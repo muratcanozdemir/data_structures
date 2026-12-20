@@ -8,11 +8,14 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const maxBody = 1 << 20
 
-func newClient() *http.Client { return &http.Client{Timeout: 5 * time.Second} }
+func newClient() *http.Client {
+	return &http.Client{Timeout: 5 * time.Second, Transport: telemetry.Transport(nil)}
+}
 
 // call is jsonhttp.Call for a log or witness. It returns the status even with
 // an error, and decodes a conflict's body too.

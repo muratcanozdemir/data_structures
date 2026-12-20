@@ -10,9 +10,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/sigma"
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	if err := keys(); err != nil {
 		log.Fatal(err)
 	}

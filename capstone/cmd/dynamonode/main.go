@@ -8,9 +8,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/dynamo"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	id := flag.String("id", "", "this node's ID in the config")
 	path := flag.String("config", "dynamo.json", "cluster configuration")
 	data := flag.String("data", "", "data directory (default data/dynamo-<id>)")

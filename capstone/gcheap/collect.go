@@ -12,7 +12,8 @@ type CollectStats struct {
 // Collect frees every object that cannot be reached from a root, by marking
 // what can be reached and sweeping the rest. A pointer to anything but a live
 // object is corruption and stops the collection with ErrCorrupt.
-func (h *Heap) Collect() (CollectStats, error) {
+func (h *Heap) Collect() (_ CollectStats, err error) {
+	defer collections.Time()(&err)
 	h.Collections++
 	var st CollectStats
 	if err := h.mark(&st); err != nil {
@@ -20,6 +21,7 @@ func (h *Heap) Collect() (CollectStats, error) {
 		return st, err
 	}
 	h.sweep(&st)
+	freed.Add(float64(st.Freed))
 	return st, nil
 }
 

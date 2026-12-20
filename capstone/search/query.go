@@ -136,7 +136,8 @@ func hasPhrase(words []string, positions map[string][]int) bool {
 }
 
 // Search returns the best limit results and how many documents matched.
-func (ix *Index) Search(query string, limit int) ([]Hit, int, error) {
+func (ix *Index) Search(query string, limit int) (_ []Hit, _ int, err error) {
+	defer queries.Time()(&err)
 	terms, phrases := parseQuery(query)
 	if len(terms) == 0 || limit <= 0 {
 		return nil, 0, nil

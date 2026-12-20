@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/mlog"
 	"github.com/muratcanozdemir/data_structures/capstone/transcript"
 )
 
 // Prove proves that the trace, given as rows, satisfies the AIR.
-func Prove(air AIR, trace [][]Elem) (*Proof, error) {
+func Prove(air AIR, trace [][]Elem) (_ *Proof, err error) {
+	_, end := proofs.Trace(context.Background())
+	defer end(&err)
 	if err := Check(air, trace); err != nil {
 		return nil, err
 	}

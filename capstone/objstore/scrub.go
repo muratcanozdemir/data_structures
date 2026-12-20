@@ -74,7 +74,9 @@ func (s *Server) list(ctx context.Context) (Catalog, error) {
 // Scrub checks this node's disk against the catalog: it removes what belongs to
 // nothing, and rebuilds each shard that is missing or damaged. An error means
 // that something could not be repaired this time. Close cuts a scrub short.
-func (s *Server) Scrub(ctx context.Context) (Scrubbed, error) {
+func (s *Server) Scrub(ctx context.Context) (_ Scrubbed, err error) {
+	ctx, end := scrubs.Trace(ctx)
+	defer end(&err)
 	var out Scrubbed
 	select {
 	case s.scrubbing <- struct{}{}:
@@ -193,7 +195,9 @@ func (s *Server) relocate(ctx context.Context, objects []Manifest) (moved int, e
 // ANCHOR_END: relocate
 
 // rebuild reads enough of the other shards to work one out again.
-func (s *Server) rebuild(ctx context.Context, m Manifest, id shardID) error {
+func (s *Server) rebuild(ctx context.Context, m Manifest, id shardID) (err error) {
+	ctx, end := rebuilds.Within(ctx)
+	defer end(&err)
 	shards, err := s.gather(ctx, m, id.Index)
 	if err != nil {
 		return err

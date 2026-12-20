@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/hnsw"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	n := flag.Int("n", 20000, "vectors stored")
 	dim := flag.Int("dim", 64, "numbers in a vector")
 	queries := flag.Int("queries", 500, "searches timed")

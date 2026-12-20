@@ -297,7 +297,9 @@ func Dial(ctx context.Context, address string, options Options) (*Conn, error) {
 }
 
 // DialOn connects over a socket, which the connection then owns and closes.
-func DialOn(ctx context.Context, socket net.PacketConn, remote net.Addr, options Options) (*Conn, error) {
+func DialOn(ctx context.Context, socket net.PacketConn, remote net.Addr, options Options) (_ *Conn, err error) {
+	ctx, end := dials.Within(ctx)
+	defer end(&err)
 	enlarge(socket)
 	var id [4]byte
 	rand.Read(id[:])

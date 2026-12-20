@@ -14,6 +14,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/backoff"
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 // Client issues commands under one identity. It is not safe for concurrent use,
@@ -49,7 +50,9 @@ func matching(set map[string]hotstuff.Member) int { return (len(set)-1)/3 + 1 }
 // Do sends a command to every replica and returns the reply that enough of them
 // agree on. An error leaves it unknown whether the command ran. If too few
 // agree, it looks for a change to the replica set and tries the new one.
-func (c *Client) Do(ctx context.Context, op int, key string, value []byte) (Reply, error) {
+func (c *Client) Do(ctx context.Context, op int, key string, value []byte) (_ Reply, err error) {
+	ctx, end := requests.Within(ctx)
+	defer end(&err)
 	// The clock keeps the numbers rising from one run to the next.
 	c.seq = max(c.seq+1, uint64(time.Now().UnixNano()))
 	command := Command{Client: c.Name, Seq: c.seq, Op: op, Key: key, Value: value}.Sign(c.Key)
@@ -173,6 +176,9 @@ func (c *Client) Reconfigure(ctx context.Context, admin ed25519.PrivateKey, memb
 	}
 }
 
+// plain is the default client, with its requests counted and traced.
+var plain = &http.Client{Transport: telemetry.Transport(nil)}
+
 func (c *Client) ask(ctx context.Context, method, address, path string, body []byte) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, method, "http://"+address+path, bytes.NewReader(body))
 	if err != nil {
@@ -180,7 +186,7 @@ func (c *Client) ask(ctx context.Context, method, address, path string, body []b
 	}
 	client := c.HTTP
 	if client == nil {
-		client = http.DefaultClient
+		client = plain
 	}
 	response, err := client.Do(request)
 	if err != nil {

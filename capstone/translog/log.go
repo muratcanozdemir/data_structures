@@ -82,7 +82,8 @@ func (l *Log) has(h mlog.Hash) bool {
 // covers it is signed: a signed entry that got lost would look like a rewrite.
 // An entry the log already holds is not stored again, and its index is returned:
 // a client that lost the reply can send it again.
-func (l *Log) Add(entry []byte) (uint64, error) {
+func (l *Log) Add(entry []byte) (_ uint64, err error) {
+	defer adds.Time()(&err)
 	if len(entry) == 0 {
 		return 0, errEmpty
 	}
@@ -117,7 +118,8 @@ type cosignature struct {
 
 // Publish signs the current head, collects witnesses' signatures and, if there
 // are enough, makes it the head that clients see.
-func (l *Log) Publish(ctx context.Context) error {
+func (l *Log) Publish(ctx context.Context) (err error) {
+	defer publications.Time()(&err)
 	l.publishing.Lock()
 	defer l.publishing.Unlock()
 	l.mu.Lock()

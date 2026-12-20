@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/record"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 // Config reads a JSON file into value.
@@ -90,7 +91,7 @@ func Local(handler *http.Handler) (url string, stop func(), err error) {
 		return "", nil, err
 	}
 	server := &http.Server{ReadHeaderTimeout: time.Second,
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*handler).ServeHTTP(w, r) })}
+		Handler: telemetry.Server(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*handler).ServeHTTP(w, r) }))}
 	go server.Serve(listener)
 	return "http://" + listener.Addr().String(), func() { server.Close() }, nil
 }
@@ -102,7 +103,7 @@ func Run(handlers map[string]http.Handler) error {
 	failed := make(chan error, len(handlers))
 	var servers []*http.Server
 	for address, handler := range handlers {
-		server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		server := &http.Server{Addr: address, Handler: telemetry.Server(handler), ReadHeaderTimeout: 5 * time.Second}
 		servers = append(servers, server)
 		log.Printf("listening on %s", address)
 		go func() {

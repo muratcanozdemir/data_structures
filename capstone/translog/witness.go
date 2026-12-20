@@ -121,7 +121,8 @@ var (
 // Cosign signs a checkpoint that provably extends the last one signed. The new
 // head reaches the disk before the signature leaves, so that a restart cannot
 // make the witness sign a second history.
-func (w *Witness) Cosign(s submission) ([]byte, error) {
+func (w *Witness) Cosign(s submission) (_ []byte, err error) {
+	defer cosigns.Time()(&err)
 	c := s.Checkpoint
 	if !w.trust.fromLog(c) {
 		return nil, fmt.Errorf("%w: not signed by the log", errRefused)

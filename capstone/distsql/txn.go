@@ -215,7 +215,8 @@ func (t *Txn) participants() map[string]*prepared {
 // Commit runs two-phase commit. The first shard with a write is the primary: it
 // is prepared first, so that a lock anywhere else implies the primary knows of
 // the transaction, and its log records the decision.
-func (t *Txn) Commit() error {
+func (t *Txn) Commit() (err error) {
+	defer commits.Time()(&err)
 	if len(t.writes) == 0 {
 		return nil // a snapshot is already consistent
 	}

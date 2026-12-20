@@ -20,10 +20,12 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/ledger"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 	"github.com/muratcanozdemir/data_structures/capstone/translog"
 )
 
 func main() {
+	defer telemetry.Report()
 	if err := demo(os.Stdout); err != nil {
 		log.Fatal(err)
 	}

@@ -19,9 +19,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
 	"github.com/muratcanozdemir/data_structures/capstone/stream"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	path := flag.String("config", "stream.json", "JSON file describing the job")
 	flag.Parse()
 

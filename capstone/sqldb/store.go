@@ -272,7 +272,8 @@ func (t *Txn) finish() {
 // ANCHOR: commit
 
 // Commit makes the writes durable and visible, or returns ErrConflict.
-func (t *Txn) Commit() error {
+func (t *Txn) Commit() (err error) {
+	defer commits.Time()(&err)
 	if t.done {
 		return errDone
 	}

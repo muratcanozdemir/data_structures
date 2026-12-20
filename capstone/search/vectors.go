@@ -158,7 +158,8 @@ func (ix *Index) nearest(vector []float32, terms []string, limit, skip int) ([]H
 // Nearest returns the documents that mean most nearly what the query says,
 // whether or not they use its words. It may miss one: the graph is searched,
 // not every vector.
-func (ix *Index) Nearest(query string, limit int) ([]Hit, error) {
+func (ix *Index) Nearest(query string, limit int) (_ []Hit, err error) {
+	defer nearest.Time()(&err)
 	if ix.model == nil {
 		return nil, ErrNoModel
 	}

@@ -44,7 +44,9 @@ func (r *Reader) Root() Digest { return r.root }
 
 // Sync checks what has appeared in the log since last time and returns the new
 // batches. It stops at the first that fails.
-func (r *Reader) Sync(ctx context.Context) ([]Header, error) {
+func (r *Reader) Sync(ctx context.Context) (_ []Header, err error) {
+	ctx, end := syncs.Trace(ctx)
+	defer end(&err)
 	// Witnessed, and an extension of every head seen before.
 	head, err := r.log.Head(ctx)
 	if err != nil {

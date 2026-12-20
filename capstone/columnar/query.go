@@ -121,7 +121,8 @@ func (t *Table) Query(sql string) (sqldb.Result, error) {
 }
 
 // QueryStats is Query and also says how much work was avoided.
-func (t *Table) QueryStats(sql string) (sqldb.Result, Stats, error) {
+func (t *Table) QueryStats(sql string) (_ sqldb.Result, _ Stats, err error) {
+	defer scans.Time()(&err)
 	s, err := sqldb.ParseSelect(sql)
 	if err != nil {
 		return sqldb.Result{}, Stats{}, err

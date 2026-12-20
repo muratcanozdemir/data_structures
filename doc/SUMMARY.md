@@ -76,5 +76,6 @@
 
 # Reference
 
+- [Metrics and tracing](telemetry.md)
 - [Patterns](patterns.md)
 - [Package map](packages.md)

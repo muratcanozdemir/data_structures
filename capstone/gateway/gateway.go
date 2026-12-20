@@ -37,6 +37,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/limiter"
 	"github.com/muratcanozdemir/data_structures/capstone/lru"
 	"github.com/muratcanozdemir/data_structures/capstone/ring"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const maxCached = 1 << 20 // bytes per response
@@ -141,7 +142,7 @@ func New(id string, config Config, options Options) (*Gateway, error) {
 		id: id, config: config, now: options.Now,
 		ring:     ring.New(names, 100),
 		detector: gossip.New(id, peers, 5*options.GossipEvery),
-		client:   &http.Client{Timeout: options.OwnerTimeout, Transport: options.Transport},
+		client:   &http.Client{Timeout: options.OwnerTimeout, Transport: telemetry.Transport(options.Transport)},
 		buckets:  lru.New[string, limiter.Limiter](100_000),
 		cache:    lru.New[string, cached](1_000),
 		state:    newState(),
@@ -173,7 +174,7 @@ func New(id string, config Config, options Options) (*Gateway, error) {
 			next = http.DefaultTransport
 		}
 		proxy := &httputil.ReverseProxy{
-			Transport: guard{next, timeout, g.now},
+			Transport: guard{telemetry.Transport(next), timeout, g.now},
 			Rewrite: func(r *httputil.ProxyRequest) {
 				r.SetURL(upstream)
 				r.SetXForwarded()
@@ -271,6 +272,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.state.record(g.run, client, d.OK)
 	g.mu.Unlock()
 	if !d.OK {
+		limited.Inc()
 		retryAfter(w, d.Retry)
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
@@ -282,10 +284,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.mu.Unlock()
 		if ok && g.now().Before(hit.expires) {
 			maps.Copy(w.Header(), hit.header)
+			cacheOf.Inc("hit")
 			w.Header().Set("X-Cache", "hit")
 			w.Write(hit.body)
 			return
 		}
+		cacheOf.Inc("miss")
 		r = r.WithContext(context.WithValue(r.Context(), cacheKey{}, key))
 	}
 	g.forward(index, w, r)
@@ -298,11 +302,13 @@ func (g *Gateway) forward(route int, w http.ResponseWriter, r *http.Request) {
 	case g.slots[route] <- struct{}{}:
 		defer func() { <-g.slots[route] }()
 	default:
+		refused.Inc("in flight")
 		unavailable(w, "too many requests in flight", 0)
 		return
 	}
 	call, retry := g.breakers[route].Allow(g.now())
 	if call == nil {
+		refused.Inc("breaker open")
 		unavailable(w, "upstream is failing", retry)
 		return
 	}

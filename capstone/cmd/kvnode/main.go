@@ -8,9 +8,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/kv"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	id := flag.String("id", "", "this node's ID in the config")
 	configPath := flag.String("config", "cluster.json", "cluster configuration")
 	data := flag.String("data", "", "data directory (default data/<id>)")

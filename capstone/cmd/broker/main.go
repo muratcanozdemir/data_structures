@@ -9,9 +9,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/broker"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	id := flag.String("id", "b1", "node ID from the config")
 	path := flag.String("config", "broker.json", "cluster configuration")
 	data := flag.String("data", "data/broker", "data directory")

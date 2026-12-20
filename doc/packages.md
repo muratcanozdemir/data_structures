@@ -6,90 +6,91 @@ Every package in the capstone, what it is for, and how it connects to the others
 
 | Package | What it is | Builds on | Built on by |
 |---|---|---|---|
-| `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | - | `bftkv`, `stream`, `workflow` |
-| `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff` | `cmd/bftkv` |
-| `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox` | `bftkv`, `ledger` |
+| `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | `bftkv`, `stream`, `workflow` |
+| `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
+| `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
 | `bloom` | A set that may report an item it never saw, but never forgets one it did. | - | `lsm`, `search` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
-| `breaker` | A circuit breaker: it stops calls to something that keeps failing. | - | `gateway`, `search` |
-| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring` | `cmd/broker`, `stream` |
+| `breaker` | A circuit breaker: it stops calls to something that keeps failing. | `telemetry` | `gateway`, `search` |
+| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | `cmd/broker`, `stream` |
 | `cmd` | - | - | - |
 | `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
-| `cmd/bftkv` | Runs the HotStuff key-value store: every replica in the config file, standbys included, or with -id just one. | `bftkv`, `hotstuff`, `serve` | - |
-| `cmd/broker` | Runs one node of the message broker. | `broker`, `serve` | - |
-| `cmd/compare` | Partitions both key-value stores and prints what happened. | `compare` | - |
-| `cmd/distsql` | Runs one node of the distributed SQL database. | `distsql`, `group`, `serve` | - |
-| `cmd/dynamonode` | Runs one node of the leaderless store. | `dynamo`, `serve` | - |
-| `cmd/editor` | Runs the collaborative editor's servers: all those in the config file, or with -id just one of them. | `editor`, `serve` | - |
-| `cmd/gateway` | Runs one instance of the API gateway. | `gateway`, `serve` | - |
-| `cmd/hnsw` | Measures the vector index against comparing with every vector: how many of the true nearest ten it finds, and how much faster. | `hnsw` | - |
-| `cmd/kvnode` | Runs one node of the key-value store. | `kv`, `serve` | - |
-| `cmd/ledger` | Runs the whole verified ledger in one process: four HotStuff replicas, a transparency log with three witnesses, a prover, and a reader who checks everything. | `ledger`, `serve`, `translog` | - |
-| `cmd/lockd` | Runs one node of the lock service. | `lockd`, `serve` | - |
-| `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp` | - |
-| `cmd/objstore` | Runs the erasure-coded object store: every node in the config file, or with -id just one. | `objstore`, `serve` | - |
+| `cmd/bftkv` | Runs the HotStuff key-value store: every replica in the config file, standbys included, or with -id just one. | `bftkv`, `hotstuff`, `serve`, `telemetry` | - |
+| `cmd/broker` | Runs one node of the message broker. | `broker`, `serve`, `telemetry` | - |
+| `cmd/compare` | Partitions both key-value stores and prints what happened. | `compare`, `telemetry` | - |
+| `cmd/distsql` | Runs one node of the distributed SQL database. | `distsql`, `group`, `serve`, `telemetry` | - |
+| `cmd/dynamonode` | Runs one node of the leaderless store. | `dynamo`, `serve`, `telemetry` | - |
+| `cmd/editor` | Runs the collaborative editor's servers: all those in the config file, or with -id just one of them. | `editor`, `serve`, `telemetry` | - |
+| `cmd/gateway` | Runs one instance of the API gateway. | `gateway`, `serve`, `telemetry` | - |
+| `cmd/hnsw` | Measures the vector index against comparing with every vector: how many of the true nearest ten it finds, and how much faster. | `hnsw`, `telemetry` | - |
+| `cmd/kvnode` | Runs one node of the key-value store. | `kv`, `serve`, `telemetry` | - |
+| `cmd/ledger` | Runs the whole verified ledger in one process: four HotStuff replicas, a transparency log with three witnesses, a prover, and a reader who checks everything. | `ledger`, `serve`, `telemetry`, `translog` | - |
+| `cmd/lockd` | Runs one node of the lock service. | `lockd`, `serve`, `telemetry` | - |
+| `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp`, `telemetry` | - |
+| `cmd/objstore` | Runs the erasure-coded object store: every node in the config file, or with -id just one. | `objstore`, `serve`, `telemetry` | - |
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
-| `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve` | - |
-| `cmd/search` | Crawls a set of sites, indexes them and serves a search page. | `lsm`, `minilm`, `search`, `serve` | - |
-| `cmd/sqldb` | An interactive shell for the database. | `sqldb` | - |
-| `cmd/stream` | Runs one windowed aggregation over a broker topic. | `serve`, `stream` | - |
-| `cmd/translog` | Runs a transparency log and its witnesses: all those in the config file, or with -id just one. | `serve`, `translog` | - |
-| `cmd/workflow` | Runs the tasks in a workflow file, skipping unchanged ones. | `workflow` | - |
-| `cmd/zk` | Shows the proofs at work: owning a key, moving hidden amounts, and proving a long computation without revealing where it started. | `sigma`, `stark` | - |
-| `cmd/zkvm` | Runs a program, proves a run, or checks a proof. | `stark`, `zkc`, `zkvm` | - |
-| `columnar` | An analytics engine that stores each column apart. | `sqldb` | `compare` |
-| `compare` | Runs the same network partition against the Raft store (kv) and the leaderless store (dynamo), and records what clients experience. | `columnar`, `dynamo`, `kv`, `sqldb` | `cmd/compare` |
+| `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve`, `telemetry` | - |
+| `cmd/search` | Crawls a set of sites, indexes them and serves a search page. | `lsm`, `minilm`, `search`, `serve`, `telemetry` | - |
+| `cmd/sqldb` | An interactive shell for the database. | `sqldb`, `telemetry` | - |
+| `cmd/stream` | Runs one windowed aggregation over a broker topic. | `serve`, `stream`, `telemetry` | - |
+| `cmd/translog` | Runs a transparency log and its witnesses: all those in the config file, or with -id just one. | `serve`, `telemetry`, `translog` | - |
+| `cmd/workflow` | Runs the tasks in a workflow file, skipping unchanged ones. | `telemetry`, `workflow` | - |
+| `cmd/zk` | Shows the proofs at work: owning a key, moving hidden amounts, and proving a long computation without revealing where it started. | `sigma`, `stark`, `telemetry` | - |
+| `cmd/zkvm` | Runs a program, proves a run, or checks a proof. | `stark`, `telemetry`, `zkc`, `zkvm` | - |
+| `columnar` | An analytics engine that stores each column apart. | `sqldb`, `telemetry` | `compare` |
+| `compare` | Runs the same network partition against the Raft store (kv) and the leaderless store (dynamo), and records what clients experience. | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
 | `disk` | The little of a filesystem that the durable parts of these systems use. | - | 17 packages, among them `bftkv`, `bftnode`, `bptree` |
-| `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb` | `cmd/distsql` |
-| `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `vclock` | `cmd/dynamonode`, `compare` |
-| `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `vclock` | `cmd/editor` |
+| `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |
+| `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `telemetry`, `vclock` | `cmd/dynamonode`, `compare` |
+| `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `telemetry`, `vclock` | `cmd/editor` |
 | `erasure` | A Reed-Solomon erasure code: it turns data into k+m shards, any k of which give the data back. | - | `objstore` |
-| `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch` | `cmd/gateway` |
-| `gcheap` | A toy memory manager: a slab allocator over a flat array of words, and a mark-sweep collector that finds live objects precisely. | - | - |
+| `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch`, `telemetry` | `cmd/gateway` |
+| `gcheap` | A toy memory manager: a slab allocator over a flat array of words, and a mark-sweep collector that finds live objects precisely. | `telemetry` | - |
 | `geohash` | Encodes coordinates as short strings with shared prefixes. | - | `proximity` |
 | `gobs` | Encodes values to bytes and back with encoding/gob. | - | 12 packages, among them `broker`, `distsql`, `dynamo` |
 | `gossip` | Detects failed nodes by spreading heartbeat counters between random pairs of peers. | - | 6 packages, among them `dynamo`, `editor`, `gateway` |
-| `group` | Runs Raft groups over HTTP. | `disk`, `outbox`, `raft` | 5 packages, among them `broker`, `cmd/distsql`, `distsql` |
+| `group` | Runs Raft groups over HTTP. | `disk`, `outbox`, `raft`, `telemetry` | 5 packages, among them `broker`, `cmd/distsql`, `distsql` |
 | `heap` | A binary min-heap. | - | 7 packages, among them `hnsw`, `proximity`, `quadtree` |
-| `hnsw` | Finds the vectors nearest to a query without comparing it with all of them, using a hierarchical navigable small world graph (Malkov and Yashunin, 2016). | `heap` | `cmd/hnsw`, `search` |
-| `hotstuff` | Implements chained HotStuff, a consensus algorithm that stays correct while fewer than a third of the replicas lie. | `disk`, `gobs`, `record` | `bftkv`, `bftnode`, `cmd/bftkv` |
-| `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | - | 7 packages, among them `editor`, `ledger`, `objstore` |
+| `hnsw` | Finds the vectors nearest to a query without comparing it with all of them, using a hierarchical navigable small world graph (Malkov and Yashunin, 2016). | `heap`, `telemetry` | `cmd/hnsw`, `search` |
+| `hotstuff` | Implements chained HotStuff, a consensus algorithm that stays correct while fewer than a third of the replicas lie. | `disk`, `gobs`, `record`, `telemetry` | `bftkv`, `bftnode`, `cmd/bftkv` |
+| `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | `telemetry` | 7 packages, among them `editor`, `ledger`, `objstore` |
 | `kv` | A sharded, replicated key-value store served over HTTP. | `disk`, `gobs`, `group`, `lsm`, `raft`, `ring` | `cmd/kvnode`, `compare` |
-| `lab` | Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time. | - | - |
-| `ledger` | A ledger that nobody has to take on trust. | `bftnode`, `jsonhttp`, `poseidon`, `record`, `stark`, `translog` | `cmd/ledger` |
+| `lab` | Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time. | `telemetry` | - |
+| `ledger` | A ledger that nobody has to take on trust. | `bftnode`, `jsonhttp`, `poseidon`, `record`, `stark`, `telemetry`, `translog` | `cmd/ledger` |
 | `limiter` | Implements token bucket and leaky bucket rate limiting. | - | `broker`, `gateway`, `search` |
-| `lockd` | A lock service in the style of Chubby: a Multi-Paxos group that grants leases. | `disk`, `gobs`, `gossip`, `outbox`, `paxos` | `cmd/lockd` |
+| `lockd` | A lock service in the style of Chubby: a Multi-Paxos group that grants leases. | `disk`, `gobs`, `gossip`, `outbox`, `paxos`, `telemetry` | `cmd/lockd` |
 | `lru` | A fixed-size map that evicts the least recently used entry. | - | `bptree`, `broker`, `gateway` |
-| `lsm` | A small log-structured merge tree: a persistent key-value store with atomic batches. | `bloom`, `disk`, `gobs`, `record` | `cmd/search`, `dynamo`, `kv`, `search` |
+| `lsm` | A small log-structured merge tree: a persistent key-value store with atomic batches. | `bloom`, `disk`, `gobs`, `record`, `telemetry` | `cmd/search`, `dynamo`, `kv`, `search` |
 | `merkle` | Builds a hash tree over a fixed number of buckets, so that two replicas can find the buckets that differ by exchanging a few hashes. | - | `workflow` |
 | `minilm` | Runs all-MiniLM-L6-v2, a small sentence transformer: it turns a text into 384 numbers, and texts that mean alike get vectors that point alike. | - | `cmd/search` |
 | `mlog` | An append-only Merkle tree, with the hashing and proofs of Certificate Transparency (RFC 6962 and RFC 9162). | - | `stark`, `translog` |
-| `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring` | `cmd/objstore` |
+| `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
-| `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record` | `lockd` |
+| `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
 | `poseidon` | A hash made of field arithmetic, so that a STARK can prove it was computed. | `stark` | `ledger` |
-| `proximity` | Answers "what is near me", "what starts with this" and "how do I get there" over a city map. | `geohash`, `heap`, `jsonhttp`, `quadtree`, `trie`, `unionfind` | `cmd/proximity` |
+| `proximity` | Answers "what is near me", "what starts with this" and "how do I get there" over a city map. | `geohash`, `heap`, `jsonhttp`, `quadtree`, `telemetry`, `trie`, `unionfind` | `cmd/proximity` |
 | `quadtree` | Indexes points in a plane. | `heap` | `proximity` |
 | `raft` | Implements the Raft consensus algorithm as a state machine with no goroutines, clocks or network of its own. | `disk`, `gobs`, `record` | `distsql`, `group`, `kv`, `objstore` |
 | `reconcile` | Finds what differs between two sets of (key, digest) pairs by range-based set reconciliation (Meyer, 2022). | - | `dynamo` |
-| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk` | 12 packages, among them `bptree`, `editor`, `hotstuff` |
+| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 12 packages, among them `bptree`, `editor`, `hotstuff` |
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 6 packages, among them `broker`, `distsql`, `dynamo` |
-| `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap` | `cmd/netcompare` |
-| `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `breaker`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `trie` | `cmd/search` |
-| `serve` | Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns. | `record` | 14 packages, among them `cmd/bftkv`, `cmd/broker`, `cmd/distsql` |
-| `sigma` | Proves statements about secret numbers without revealing them: Schnorr proofs of knowledge, Pedersen commitments, proofs that a committed number is in a range, and a transfer of hidden amounts built from them. | `transcript` | `cmd/zk` |
+| `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare` |
+| `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `breaker`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `telemetry`, `trie` | `cmd/search` |
+| `serve` | Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns. | `record`, `telemetry` | 14 packages, among them `cmd/bftkv`, `cmd/broker`, `cmd/distsql` |
+| `sigma` | Proves statements about secret numbers without revealing them: Schnorr proofs of knowledge, Pedersen commitments, proofs that a committed number is in a range, and a transfer of hidden amounts built from them. | `telemetry`, `transcript` | `cmd/zk` |
 | `sketch` | Holds fixed-memory estimates of a stream: how often each item appeared (count-min) and how many distinct items there were (HyperLogLog). | - | `gateway`, `search`, `sqldb` |
 | `skiplist` | A sorted map with string keys. | - | `sqldb` |
-| `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
-| `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
-| `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp` | `cmd/stream` |
+| `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
+| `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
+| `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 56 packages, among them `backoff`, `bftkv`, `bftnode` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
-| `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record` | `cmd/ledger`, `cmd/translog`, `ledger` |
+| `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |
 | `unionfind` | Tracks disjoint sets of the integers 0..n-1. | - | `proximity`, `workflow` |
 | `vclock` | Implements vector clocks. | - | `dynamo`, `editor` |
-| `workflow` | Runs a graph of tasks, in parallel where it can, and skips those whose command and inputs are unchanged since an earlier success. | `backoff`, `disk`, `heap`, `merkle`, `record`, `unionfind` | `cmd/workflow` |
-| `zkc` | A small typed language that compiles to the zkvm's assembly, so that a program written in it can be run and proved. | `zkvm` | `cmd/zkvm` |
-| `zkvm` | A small computer whose runs can be proved: a STARK shows that a program, started with these inputs, halted with these outputs, to someone who does not run it and learns nothing of what it did in between. | `stark` | `cmd/zkvm`, `zkc` |
+| `workflow` | Runs a graph of tasks, in parallel where it can, and skips those whose command and inputs are unchanged since an earlier success. | `backoff`, `disk`, `heap`, `merkle`, `record`, `telemetry`, `unionfind` | `cmd/workflow` |
+| `zkc` | A small typed language that compiles to the zkvm's assembly, so that a program written in it can be run and proved. | `telemetry`, `zkvm` | `cmd/zkvm` |
+| `zkvm` | A small computer whose runs can be proved: a STARK shows that a program, started with these inputs, halted with these outputs, to someone who does not run it and learns nothing of what it did in between. | `stark`, `telemetry` | `cmd/zkvm`, `zkc` |

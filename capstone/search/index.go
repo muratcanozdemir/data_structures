@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/lsm"
 )
@@ -121,7 +122,9 @@ type indexMeta struct {
 
 // Build indexes the crawled pages in from, replacing the index in into at once.
 // Without a model, which may be nil, the index cannot be searched by meaning.
-func Build(from, into *lsm.DB, model Embedder) error {
+func Build(from, into *lsm.DB, model Embedder) (err error) {
+	_, end := builds.Trace(context.Background())
+	defer end(&err)
 	stored, err := from.Dump()
 	if err != nil {
 		return err

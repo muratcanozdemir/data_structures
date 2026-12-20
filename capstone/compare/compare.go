@@ -15,8 +15,10 @@ import (
 	"sync"
 	"time"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/dynamo"
 	"github.com/muratcanozdemir/data_structures/capstone/kv"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 var ids = []string{"n1", "n2", "n3", "n4", "n5"}
@@ -95,7 +97,7 @@ func serve(open func(id string, addresses map[string]string, net *network) (http
 // do sends a request as a client on one side of the network: it can only reach,
 // and follow redirects to, nodes on that side.
 func (s *store) do(node, method, key, body, contextHeader string) (status int, reply, context string) {
-	client := &http.Client{Timeout: 1500 * time.Millisecond,
+	client := &http.Client{Timeout: 1500 * time.Millisecond, Transport: telemetry.Transport(nil),
 		CheckRedirect: func(r *http.Request, _ []*http.Request) error {
 			for id, address := range s.addresses {
 				if address == r.URL.Host && s.net.blocked(node, id) {
@@ -283,7 +285,9 @@ func experiment(name string, s *store, keys int) (Result, error) {
 }
 
 // Run performs the experiment on both stores, using temporary directories.
-func Run(keys int) ([]Result, error) {
+func Run(keys int) (_ []Result, err error) {
+	_, end := partitions.Trace(context.Background())
+	defer end(&err)
 	var results []Result
 	for _, s := range []struct {
 		name string

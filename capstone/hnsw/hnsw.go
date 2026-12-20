@@ -174,6 +174,7 @@ func contents(v []float32) string {
 // ANCHOR: add
 // Add stores a copy of v and returns its ID: 0, 1, 2 and so on.
 func (ix *Index) Add(v []float32) int {
+	defer adds.Time()(nil)
 	q := ix.unit(v)
 	id := len(ix.vectors)
 	ix.vectors = append(ix.vectors, q)
@@ -241,6 +242,7 @@ func compare(a, b Result) int {
 // Search returns about the k vectors closest to v, nearest first. It keeps ef
 // candidates while it looks, at least k: more is slower and misses less.
 func (ix *Index) Search(v []float32, k, ef int) []Result {
+	defer searches.Time()(nil)
 	q := ix.unit(v)
 	if k <= 0 || len(ix.vectors) == 0 {
 		return nil

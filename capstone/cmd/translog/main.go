@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 	"github.com/muratcanozdemir/data_structures/capstone/translog"
 )
 
@@ -24,6 +25,7 @@ type config struct {
 }
 
 func main() {
+	defer telemetry.Report()
 	path := flag.String("config", "translog.json", "JSON file with the addresses and the quorum")
 	id := flag.String("id", "", `run only "log" or this witness`)
 	data := flag.String("data", "data/translog", "directory for entries, keys and heads")

@@ -138,7 +138,8 @@ type Message struct {
 
 // Exchange stores the new operations of a message, once they are on disk, and
 // answers with the ones its sender has not seen.
-func (s *Store) Exchange(name string, in Message) (Message, error) {
+func (s *Store) Exchange(name string, in Message) (_ Message, err error) {
+	defer exchanges.Time()(&err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.docs[name]

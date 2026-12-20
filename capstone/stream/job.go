@@ -26,6 +26,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/backoff"
 	"github.com/muratcanozdemir/data_structures/capstone/broker"
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 // Config describes one job and where to find what it uses.
@@ -113,7 +114,7 @@ func New(config Config, options Options) (*Job, error) {
 	sum := sha256.Sum256(fmt.Appendf(nil, "%q %d %q %d %d %d", config.Input, config.Partitions,
 		config.Output, config.Size, config.Slide, config.Lateness))
 	return &Job{config: config, options: options, heard: make([]time.Time, config.Partitions), spec: fmt.Sprintf("%x", sum[:8]),
-		client: &http.Client{Transport: options.Transport, Timeout: options.Timeout}}, nil
+		client: &http.Client{Transport: telemetry.Transport(options.Transport), Timeout: options.Timeout}}, nil
 }
 
 // Run steps the job until the context ends, or input it needs is gone. Other
@@ -154,6 +155,8 @@ func (j *Job) Run(ctx context.Context) error {
 // checkpoint if it is time. It returns how many messages it read. After an
 // error the next call carries on where this one stopped.
 func (j *Job) Step(ctx context.Context) (read int, err error) {
+	defer func() { readIn.Add(float64(read)) }()
+	defer steps.Time()(&err)
 	if j.windows == nil {
 		if err := j.restore(ctx); err != nil {
 			return 0, err
@@ -230,7 +233,9 @@ func (j *Job) watch(ctx context.Context, partition, read int) error {
 
 // flush writes the pending results in order, each stored before the next is
 // sent, so that a number the broker has seen means all below it were stored.
-func (j *Job) flush(ctx context.Context) error {
+func (j *Job) flush(ctx context.Context) (err error) {
+	ctx, end := flushes.Within(ctx)
+	defer end(&err)
 	for len(j.pending) > 0 {
 		if err := j.produce(ctx, j.pending[0]); err != nil {
 			return err

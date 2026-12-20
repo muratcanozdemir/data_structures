@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/columnar"
 	"github.com/muratcanozdemir/data_structures/capstone/sqldb"
 )
@@ -39,7 +40,9 @@ var engineQueries = []string{
 // RowsVsColumns loads one event log into the row store (sqldb) and the
 // column store (columnar), checks that both answer five queries alike, and
 // times them. Events arrive in time order, so day rises with id.
-func RowsVsColumns(rows int) (Layout, error) {
+func RowsVsColumns(rows int) (_ Layout, err error) {
+	_, end := layouts.Trace(context.Background())
+	defer end(&err)
 	dir, err := os.MkdirTemp("", "compare-")
 	if err != nil {
 		return Layout{}, err

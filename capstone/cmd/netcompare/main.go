@@ -21,11 +21,13 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/rudp"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 var controllers = map[string]func() rudp.Controller{"reno": rudp.Reno, "bbr": rudp.BBR}
 
 func main() {
+	defer telemetry.Report()
 	size := flag.Int("size", 8, "MiB to send")
 	serveAt := flag.String("serve", "", "only receive, at this address")
 	to := flag.String("to", "", "only send, to a -serve at this address")

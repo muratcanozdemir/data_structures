@@ -16,10 +16,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 	"github.com/muratcanozdemir/data_structures/capstone/workflow"
 )
 
 func main() {
+	defer telemetry.Report()
 	path := flag.String("f", "workflow.json", "workflow file")
 	jobs := flag.Int("j", runtime.NumCPU(), "tasks to run at once")
 	failFast := flag.Bool("fail-fast", false, "stop the rest of a pipeline when one of its tasks fails")

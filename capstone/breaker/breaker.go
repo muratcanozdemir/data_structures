@@ -45,9 +45,11 @@ func (b *Breaker) Allow(now time.Time) (call *Call, retry time.Duration) {
 	defer b.mu.Unlock()
 	if b.open {
 		if wait := b.until.Sub(now); wait > 0 {
+			refusals.Inc()
 			return nil, wait
 		}
 		if b.probing {
+			refusals.Inc()
 			return nil, 0
 		}
 		b.probing = true
@@ -89,6 +91,7 @@ func (c *Call) Failure(now time.Time) {
 			b.open, b.until, b.probing = true, now.Add(b.cooldown), false
 			b.failures = 0
 			b.epoch++
+			opened.Inc()
 		}
 	})
 }

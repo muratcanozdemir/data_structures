@@ -148,7 +148,8 @@ func Encode(payload []byte) []byte {
 }
 
 // Append returns once the record is on disk. The payload must not be empty.
-func (l *Log) Append(payload []byte) error {
+func (l *Log) Append(payload []byte) (err error) {
+	defer appends.Time()(&err)
 	if l.broken != nil {
 		return l.broken
 	}

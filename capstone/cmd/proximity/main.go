@@ -8,9 +8,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/proximity"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	listen := flag.String("listen", "127.0.0.1:8090", "address to serve on")
 	size := flag.Int("size", 40, "streets in each direction")
 	seed := flag.Uint64("seed", 1, "which city to generate")

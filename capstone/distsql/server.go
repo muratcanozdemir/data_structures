@@ -26,6 +26,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/bptree"
 	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const (
@@ -89,7 +90,7 @@ func Open(id, dir string, config Config, options group.Options) (*Server, error)
 	}
 	s := &Server{id: id, config: config, options: options, host: host,
 		shards:   slices.Sorted(maps.Keys(config.Shards)),
-		client:   &http.Client{Timeout: hopTimeout, Transport: options.Transport},
+		client:   &http.Client{Timeout: hopTimeout, Transport: telemetry.Transport(options.Transport)},
 		sessions: map[uint64]*session{}, leaders: map[string]string{}, placed: initial}
 	clock := options.Clock
 	if clock == nil {
@@ -358,7 +359,12 @@ func (s *Server) write(ctx context.Context, name string, c command) (outcome, er
 // settle finds out what became of a transaction that is in the way, aborting it
 // if it has been undecided too long, and applies that to the shard it blocks.
 // It reports whether the way is clear.
-func (s *Server) settle(ctx context.Context, blocked string, l lock) bool {
+func (s *Server) settle(ctx context.Context, blocked string, l lock) (done bool) {
+	defer func() {
+		if done {
+			settled.Inc()
+		}
+	}()
 	txn := prepared{Start: l.Txn}
 	status, err := s.write(ctx, l.Primary, command{Op: "status", Txn: txn})
 	if err != nil || status.Pending {

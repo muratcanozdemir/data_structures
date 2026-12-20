@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/zkvm"
 )
 
@@ -39,7 +40,9 @@ func Compile(source string) (string, error) {
 }
 
 // Build compiles source and assembles it.
-func Build(source string) (zkvm.Program, error) {
+func Build(source string) (_ zkvm.Program, err error) {
+	_, end := builds.Trace(context.Background())
+	defer end(&err)
 	asm, err := Compile(source)
 	if err != nil {
 		return zkvm.Program{}, err

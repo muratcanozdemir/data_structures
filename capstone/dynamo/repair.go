@@ -44,7 +44,8 @@ func (n *Node) DeliverHints() {
 
 // Sync is one round of anti-entropy with peer: range-based set reconciliation of
 // the keys both hold, exchanging the records that differ.
-func (n *Node) Sync(peer string) error {
+func (n *Node) Sync(peer string) (err error) {
+	defer syncs.Time()(&err)
 	n.mu.Lock()
 	set := n.shared[peer]
 	var message syncMessage

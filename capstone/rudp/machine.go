@@ -460,6 +460,7 @@ func (m *machine) send(now time.Duration) (out []packet) {
 		}
 		if s.sent {
 			m.retransmitted++
+			retransmits.Inc()
 		}
 		m.probe = false
 		if flight == 0 {

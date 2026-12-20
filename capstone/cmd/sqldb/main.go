@@ -12,9 +12,11 @@ import (
 	"strings"
 
 	"github.com/muratcanozdemir/data_structures/capstone/sqldb"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	dir := flag.String("data", "data/sqldb", "database directory")
 	flag.Parse()
 	db, err := sqldb.Open(*dir)

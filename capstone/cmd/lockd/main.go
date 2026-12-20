@@ -10,9 +10,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/lockd"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	id := flag.String("id", "l1", "node ID from the config")
 	path := flag.String("config", "lockd.json", "cluster configuration")
 	data := flag.String("data", "data/lockd", "data directory")

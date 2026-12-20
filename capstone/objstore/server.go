@@ -32,6 +32,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/gossip"
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const (
@@ -143,7 +144,7 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		}
 	}
 	s := &Server{id: id, config: config, options: options, code: code, began: time.Now(),
-		disk: disk{fsys.Or(options.Disk), filepath.Join(dir, "shards")}, bookPath: filepath.Join(dir, "meta", "book"), client: &http.Client{Transport: options.Transport},
+		disk: disk{fsys.Or(options.Disk), filepath.Join(dir, "shards")}, bookPath: filepath.Join(dir, "meta", "book"), client: &http.Client{Transport: telemetry.Transport(options.Transport)},
 		stale: map[string]int{}, scrubbing: make(chan struct{}, 1), addresses: map[string]string{}}
 	s.done, s.stop = context.WithCancel(context.Background())
 	members := slices.Sorted(maps.Keys(config.Nodes))
@@ -460,14 +461,16 @@ func (s *Server) store(ctx context.Context, node string, id shardID, data []byte
 	return s.call(ctx, node, "/shard/put", stored{id, data}, nil)
 }
 
-func (s *Server) fetch(ctx context.Context, node string, id shardID) ([]byte, error) {
+func (s *Server) fetch(ctx context.Context, node string, id shardID) (_ []byte, err error) {
+	ctx, end := fetches.Within(ctx)
+	defer end(&err)
 	if node == s.id {
 		return s.disk.read(id)
 	}
 	var out stored
 	ctx, cancel := context.WithTimeout(ctx, s.options.CallTimeout)
 	defer cancel()
-	err := s.call(ctx, node, "/shard/get", id, &out)
+	err = s.call(ctx, node, "/shard/get", id, &out)
 	return out.Data, err
 }
 

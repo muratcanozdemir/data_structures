@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/compare"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	keys := flag.Int("keys", 50, "number of keys to write")
 	rows := flag.Int("rows", 0, "instead, load this many events into the row store and the column store and time five queries")
 	flag.Parse()

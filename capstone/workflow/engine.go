@@ -20,6 +20,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/backoff"
 	"github.com/muratcanozdemir/data_structures/capstone/heap"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 // Statuses a task can end with.
@@ -67,7 +68,9 @@ type finished struct {
 // in the order the tasks finished, with one more for each step undone. The
 // error reports a bad workflow or a journal that cannot be read or written;
 // failed tasks show up only in the results.
-func Run(ctx context.Context, tasks []Task, targets []string, options Options) ([]Result, error) {
+func Run(ctx context.Context, tasks []Task, targets []string, options Options) (_ []Result, err error) {
+	ctx, end := runs.Trace(ctx)
+	defer end(&err)
 	if options.Backoff <= 0 {
 		options.Backoff = 100 * time.Millisecond
 	}
@@ -220,7 +223,19 @@ func Run(ctx context.Context, tasks []Task, targets []string, options Options) (
 }
 
 // execute brings one task up to date.
+// execute is run, counted and traced.
 func execute(ctx context.Context, store cache, steps *journal, step pending, options Options, t Task, deps []action, names []string) (Result, action) {
+	start := time.Now()
+	ctx, span := telemetry.Child(ctx, "task "+t.Name)
+	result, a := run(ctx, store, steps, step, options, t, deps, names)
+	tasks.Inc(fmt.Sprint(result.Status))
+	ran.Since(start)
+	span.Set("status", fmt.Sprint(result.Status))
+	span.End(nil)
+	return result, a
+}
+
+func run(ctx context.Context, store cache, steps *journal, step pending, options Options, t Task, deps []action, names []string) (Result, action) {
 	dir := options.Dir
 	result := Result{Task: t.Name, Status: Failed}
 	files, err := inputs(dir, t, deps, names)

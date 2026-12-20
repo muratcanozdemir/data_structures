@@ -23,6 +23,7 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/objstore"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 type file struct {
@@ -31,6 +32,7 @@ type file struct {
 }
 
 func main() {
+	defer telemetry.Report()
 	path := flag.String("config", "objstore.json", "JSON file with the nodes and the code")
 	id := flag.String("id", "", "run only this node")
 	listen := flag.String("listen", "", "address of a node that is not in the config")

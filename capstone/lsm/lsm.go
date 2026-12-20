@@ -188,7 +188,8 @@ func (db *DB) remember(batch []Op) {
 	}
 }
 
-func (db *DB) flush() error {
+func (db *DB) flush() (err error) {
+	defer flushes.Time()(&err)
 	if len(db.memtable) == 0 {
 		return nil
 	}
@@ -217,7 +218,8 @@ func (db *DB) flush() error {
 }
 
 // compact merges every SSTable, dropping overwritten values and tombstones.
-func (db *DB) compact() error {
+func (db *DB) compact() (err error) {
+	defer compactions.Time()(&err)
 	merged, err := db.merged()
 	if err != nil {
 		return err

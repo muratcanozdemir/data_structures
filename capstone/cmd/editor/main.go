@@ -13,9 +13,11 @@ import (
 
 	"github.com/muratcanozdemir/data_structures/capstone/editor"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	config := flag.String("config", "editor.json", "JSON file naming each server and its address")
 	id := flag.String("id", "", "run only this server")
 	data := flag.String("data", "data/editor", "directory for the documents")

@@ -21,9 +21,11 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/minilm"
 	"github.com/muratcanozdemir/data_structures/capstone/search"
 	"github.com/muratcanozdemir/data_structures/capstone/serve"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 func main() {
+	defer telemetry.Report()
 	listen := flag.String("listen", "127.0.0.1:8100", "address to serve the search page on")
 	seeds := flag.String("seeds", "", "comma-separated URLs to crawl; the crawl stays on their hosts")
 	demoPort := flag.Int("demo-port", 8101, "first of three local ports for the demo sites")

@@ -3,6 +3,7 @@ package zkvm
 import (
 	"errors"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
 )
 
@@ -16,7 +17,9 @@ type Claim struct {
 }
 
 // Prove runs the program and proves the run.
-func Prove(p Program, inputs, secrets []uint32) (Claim, *stark.Proof, error) {
+func Prove(p Program, inputs, secrets []uint32) (_ Claim, _ *stark.Proof, err error) {
+	_, end := proofs.Trace(context.Background())
+	defer end(&err)
 	steps, err := p.execute(inputs, secrets)
 	if err != nil {
 		return Claim{}, nil, err
@@ -33,7 +36,9 @@ func Soundness(p Program, steps int) (float64, error) {
 }
 
 // Verify checks a claim about a program without running it.
-func Verify(p Program, claim Claim, proof *stark.Proof) error {
+func Verify(p Program, claim Claim, proof *stark.Proof) (err error) {
+	_, end := verifications.Trace(context.Background())
+	defer end(&err)
 	if len(p.code) == 0 || len(claim.Inputs) > Registers || len(claim.Outputs) != p.outputs || claim.Steps < minLength || claim.Steps > MaxSteps ||
 		claim.Steps&(claim.Steps-1) != 0 {
 		return errors.New("zkvm: bad claim")

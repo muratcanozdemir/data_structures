@@ -168,7 +168,9 @@ func (r *Replica) serveTransfer(w http.ResponseWriter, request *http.Request) {
 }
 
 // run queues the transfer and waits until it has been carried out or refused.
-func (r *Replica) run(ctx context.Context, t Transfer, data []byte) (outcome, error) {
+func (r *Replica) run(ctx context.Context, t Transfer, data []byte) (_ outcome, err error) {
+	ctx, end := transfers.Within(ctx)
+	defer end(&err)
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	done := make(chan outcome, 1)

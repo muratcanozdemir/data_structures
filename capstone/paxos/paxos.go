@@ -198,6 +198,7 @@ func (n *Node) replace(s Snapshot) error {
 
 // Campaign starts phase 1 with a ballot higher than any seen.
 func (n *Node) Campaign() {
+	campaigns.Inc()
 	n.role, n.leader = candidate, ""
 	n.ballot = Ballot{max(n.promised.Round, n.ballot.Round) + 1, n.id}
 	n.promise(n.ballot)

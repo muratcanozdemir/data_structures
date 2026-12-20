@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 // Config is what replicas, clients, the prover and readers all know in advance.
@@ -70,7 +71,9 @@ func (c Config) ordered(e Entry) bool {
 
 const maxReply = 8 << 20
 
-func newClient() *http.Client { return &http.Client{Timeout: 10 * time.Second} }
+func newClient() *http.Client {
+	return &http.Client{Timeout: 10 * time.Second, Transport: telemetry.Transport(nil)}
+}
 
 var errNotYet = errors.New("ledger: not there yet")
 

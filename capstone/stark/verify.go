@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 
+	"context"
 	"github.com/muratcanozdemir/data_structures/capstone/mlog"
 )
 
@@ -14,7 +15,9 @@ var ErrProof = errors.New("stark: proof does not verify")
 
 // Verify checks that the prover had a trace of this length satisfying the AIR.
 // Its work grows with the square of the logarithm of the length.
-func Verify(air AIR, length int, proof *Proof) error {
+func Verify(air AIR, length int, proof *Proof) (err error) {
+	_, end := verifications.Trace(context.Background())
+	defer end(&err)
 	s, err := sizesFor(air, length)
 	if err != nil {
 		return err

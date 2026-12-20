@@ -10,6 +10,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox` | `bftkv`, `ledger` |
 | `bloom` | A set that may report an item it never saw, but never forgets one it did. | - | `lsm`, `search` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
+| `breaker` | A circuit breaker: it stops calls to something that keeps failing. | - | `gateway` |
 | `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring` | `cmd/broker`, `stream` |
 | `cmd` | - | - | - |
 | `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
@@ -43,7 +44,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `vclock` | `cmd/dynamonode`, `compare` |
 | `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `vclock` | `cmd/editor` |
 | `erasure` | A Reed-Solomon erasure code: it turns data into k+m shards, any k of which give the data back. | - | `objstore` |
-| `gateway` | A reverse proxy with rate limits that hold across several instances. | `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch` | `cmd/gateway` |
+| `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch` | `cmd/gateway` |
 | `gcheap` | A toy memory manager: a slab allocator over a flat array of words, and a mark-sweep collector that finds live objects precisely. | - | - |
 | `geohash` | Encodes coordinates as short strings with shared prefixes. | - | `proximity` |
 | `gobs` | Encodes values to bytes and back with encoding/gob. | - | 12 packages, among them `broker`, `distsql`, `dynamo` |

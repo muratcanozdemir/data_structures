@@ -179,6 +179,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/epaxos",
+  "doc": "Runs Egalitarian Paxos, a consensus protocol with no leader, through three jobs and prints what each cost: how often commands are committed in one round trip as more of them touch the same key, what larger clusters ask of a fast quorum, and what happens to the commands of replicas that stop.",
+  "uses": [
+   "epaxos",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/fmindex",
   "doc": "Indexes a file and looks up patterns in the index: how many times each occurs and where, with the text around the first few matches read back out of the index, not out of the file.",
   "uses": [
@@ -459,6 +467,13 @@ var capstonePackages = [
    "record",
    "telemetry",
    "vclock"
+  ]
+ },
+ {
+  "name": "epaxos",
+  "doc": "Egalitarian Paxos (Moraru, Andersen and Kaminsky, 2013): state machine replication with no leader.",
+  "uses": [
+   "telemetry"
   ]
  },
  {
@@ -1323,6 +1338,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "epaxos.md",
+  "title": "Consensus with no leader",
+  "section": "Replicated systems",
+  "roots": [
+   "epaxos"
+  ]
+ },
+ {
   "file": "broker.md",
   "title": "Message broker",
   "section": "Replicated systems",
@@ -1494,6 +1517,7 @@ var capstonePatterns = [
    "raft.md",
    "capstone.md",
    "calvin.md",
+   "epaxos.md",
    "lock_service.md",
    "paxos.md",
    "broker.md",

@@ -359,9 +359,12 @@ func TestNodesDown(t *testing.T) {
 	if status, _ := c.do(http.MethodGet, "refused", nil); status != http.StatusNotFound {
 		t.Errorf("the refused write is there: %d", status)
 	}
-	// The node that was away gets the shards it missed.
-	c.scrubAll()
-	c.scrubAll()
+	// The node that was away gets the shards it missed. The refused write may
+	// have left shards too: if an abort of one of its tries failed, or a shard
+	// arrived late, it takes several scrubs to clear them.
+	for deadline := time.Now().Add(20 * time.Second); c.total() != 18 && time.Now().Before(deadline); {
+		c.scrubAll()
+	}
 	c.settle(18)
 }
 

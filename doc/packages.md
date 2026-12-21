@@ -27,6 +27,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/distsql` | Runs one node of the distributed SQL database. | `distsql`, `group`, `serve`, `telemetry` | - |
 | `cmd/dynamonode` | Runs one node of the leaderless store. | `dynamo`, `serve`, `telemetry` | - |
 | `cmd/editor` | Runs the collaborative editor's servers: all those in the config file, or with -id just one of them. | `editor`, `serve`, `telemetry` | - |
+| `cmd/epaxos` | Runs Egalitarian Paxos, a consensus protocol with no leader, through three jobs and prints what each cost: how often commands are committed in one round trip as more of them touch the same key, what larger clusters ask of a fast quorum, and what happens to the commands of replicas that stop. | `epaxos`, `telemetry` | - |
 | `cmd/fmindex` | Indexes a file and looks up patterns in the index: how many times each occurs and where, with the text around the first few matches read back out of the index, not out of the file. | `disk`, `fmindex`, `record`, `telemetry` | - |
 | `cmd/gateway` | Runs one instance of the API gateway. | `gateway`, `serve`, `telemetry` | - |
 | `cmd/hnsw` | Measures the vector index against comparing with every vector: how many of the true nearest ten it finds, and how much faster. | `hnsw`, `telemetry` | - |
@@ -59,6 +60,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |
 | `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `telemetry`, `vclock` | `cmd/dynamonode`, `compare` |
 | `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `telemetry`, `vclock` | `cmd/editor` |
+| `epaxos` | Egalitarian Paxos (Moraru, Andersen and Kaminsky, 2013): state machine replication with no leader. | `telemetry` | `cmd/epaxos` |
 | `erasure` | A Reed-Solomon erasure code: it turns data into k+m shards, any k of which give the data back. | - | `objstore` |
 | `fmindex` | Finds every place a pattern occurs in a text without scanning the text, and keeps the text itself in no more room than the index takes (Ferragina and Manzini, 2000). | `gobs`, `telemetry` | `cmd/fmindex` |
 | `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch`, `telemetry` | `cmd/gateway` |
@@ -111,7 +113,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 83 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 85 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

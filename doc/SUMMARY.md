@@ -44,6 +44,7 @@
 - [Work-stealing scheduler](work_stealing.md)
 - [Transactional memory](software_transactional_memory.md)
 - [Virtual memory](virtual_memory.md)
+- [Journaling filesystem](journaling_filesystem.md)
 
 # Languages and solvers
 

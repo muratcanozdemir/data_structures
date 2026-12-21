@@ -28,6 +28,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/fmindex` | Indexes a file and looks up patterns in the index: how many times each occurs and where, with the text around the first few matches read back out of the index, not out of the file. | `disk`, `fmindex`, `record`, `telemetry` | - |
 | `cmd/gateway` | Runs one instance of the API gateway. | `gateway`, `serve`, `telemetry` | - |
 | `cmd/hnsw` | Measures the vector index against comparing with every vector: how many of the true nearest ten it finds, and how much faster. | `hnsw`, `telemetry` | - |
+| `cmd/journalfs` | Cuts the power to a filesystem at every step of a workload and prints what was left: for each way of journaling, how many cuts left a disk that disagreed with itself, how many left files that were wrong, and what the writes and flushes that bought this came to. | `journalfs`, `telemetry` | - |
 | `cmd/kvnode` | Runs one node of the key-value store. | `kv`, `serve`, `telemetry` | - |
 | `cmd/learned` | Builds the same sorted keys into a binary search, PGM-indexes of three precisions and a recursive model index, and prints what each cost: the bytes of its lines or models, and the keys it compared in a lookup, on average and at worst. | `learned`, `telemetry` | - |
 | `cmd/ledger` | Runs the whole verified ledger in one process: four HotStuff replicas, a transparency log with three witnesses, a prover, and a reader who checks everything. | `ledger`, `serve`, `telemetry`, `translog` | - |
@@ -67,6 +68,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `heap` | A binary min-heap. | - | 8 packages, among them `hnsw`, `proximity`, `quadtree` |
 | `hnsw` | Finds the vectors nearest to a query without comparing it with all of them, using a hierarchical navigable small world graph (Malkov and Yashunin, 2016). | `heap`, `telemetry` | `cmd/hnsw`, `search` |
 | `hotstuff` | Implements chained HotStuff, a consensus algorithm that stays correct while fewer than a third of the replicas lie. | `disk`, `gobs`, `record`, `telemetry` | `bftkv`, `bftnode`, `cmd/bftkv` |
+| `journalfs` | A small filesystem with a journal, on a block device that can lose power: files and directories made of inodes, bitmaps and data blocks, and a log in which every change is written, and made safe, before it goes where it belongs. | `telemetry` | `cmd/journalfs` |
 | `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | `telemetry` | 7 packages, among them `editor`, `ledger`, `objstore` |
 | `kv` | A sharded, replicated key-value store served over HTTP. | `disk`, `gobs`, `group`, `lsm`, `raft`, `ring` | `cmd/kvnode`, `compare` |
 | `lab` | Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time. | `telemetry` | - |
@@ -107,7 +109,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 79 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 81 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

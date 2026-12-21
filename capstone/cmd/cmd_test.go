@@ -520,6 +520,17 @@ var commands = map[string]func(t *testing.T, dir string){
 			t.Error("input that is not DIMACS was accepted")
 		}
 	},
+	"fmindex": func(t *testing.T, dir string) {
+		text := filepath.Join(dir, "text.txt")
+		if err := os.WriteFile(text, []byte("the cat sat on the mat"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		wantIn(t, succeed(t, dir, "", "fmindex", "-save", "t.idx", text, "at"), `"at": 3`)
+		wantIn(t, succeed(t, dir, "", "fmindex", "-load", "t.idx", "the"), `"the": 2`)
+		if _, err := run(t, dir, "", "fmindex"); err == nil {
+			t.Error("no arguments were accepted")
+		}
+	},
 	"benchcmp": func(t *testing.T, dir string) {
 		write := func(name, text string) string {
 			path := filepath.Join(dir, name)

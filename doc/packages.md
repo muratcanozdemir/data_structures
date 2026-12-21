@@ -21,6 +21,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/distsql` | Runs one node of the distributed SQL database. | `distsql`, `group`, `serve`, `telemetry` | - |
 | `cmd/dynamonode` | Runs one node of the leaderless store. | `dynamo`, `serve`, `telemetry` | - |
 | `cmd/editor` | Runs the collaborative editor's servers: all those in the config file, or with -id just one of them. | `editor`, `serve`, `telemetry` | - |
+| `cmd/fmindex` | Indexes a file and looks up patterns in the index: how many times each occurs and where, with the text around the first few matches read back out of the index, not out of the file. | `disk`, `fmindex`, `record`, `telemetry` | - |
 | `cmd/gateway` | Runs one instance of the API gateway. | `gateway`, `serve`, `telemetry` | - |
 | `cmd/hnsw` | Measures the vector index against comparing with every vector: how many of the true nearest ten it finds, and how much faster. | `hnsw`, `telemetry` | - |
 | `cmd/kvnode` | Runs one node of the key-value store. | `kv`, `serve`, `telemetry` | - |
@@ -41,15 +42,16 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `columnar` | An analytics engine that stores each column apart. | `sqldb`, `telemetry` | `compare` |
 | `compare` | Holds two experiments: the same network partition run against the Raft store (kv) and the leaderless store (dynamo), recording what clients experience, and the same queries timed on the row store (sqldb) and the column store (columnar). | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
-| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 17 packages, among them `bftkv`, `bftnode`, `bptree` |
+| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 18 packages, among them `bftkv`, `bftnode`, `bptree` |
 | `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |
 | `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `telemetry`, `vclock` | `cmd/dynamonode`, `compare` |
 | `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `telemetry`, `vclock` | `cmd/editor` |
 | `erasure` | A Reed-Solomon erasure code: it turns data into k+m shards, any k of which give the data back. | - | `objstore` |
+| `fmindex` | Finds every place a pattern occurs in a text without scanning the text, and keeps the text itself in no more room than the index takes (Ferragina and Manzini, 2000). | `gobs`, `telemetry` | `cmd/fmindex` |
 | `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch`, `telemetry` | `cmd/gateway` |
 | `gcheap` | A toy memory manager: a slab allocator over a flat array of words, and a mark-sweep collector that finds live objects precisely. | `telemetry` | - |
 | `geohash` | Encodes coordinates as short strings with shared prefixes. | - | `proximity` |
-| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 13 packages, among them `broker`, `distsql`, `dynamo` |
+| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 14 packages, among them `broker`, `distsql`, `dynamo` |
 | `gossip` | Detects failed nodes by spreading heartbeat counters between random pairs of peers. | - | 6 packages, among them `dynamo`, `editor`, `gateway` |
 | `group` | Runs Raft groups over HTTP. | `disk`, `outbox`, `raft`, `telemetry` | 6 packages, among them `broker`, `cmd/distsql`, `distsql` |
 | `heap` | A binary min-heap. | - | 8 packages, among them `hnsw`, `proximity`, `quadtree` |
@@ -76,7 +78,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `quadtree` | Indexes points in a plane. | `heap` | `proximity` |
 | `raft` | Implements the Raft consensus algorithm as a state machine with no goroutines, clocks or network of its own. | `disk`, `gobs`, `record` | `distsql`, `group`, `kv`, `objstore` |
 | `reconcile` | Finds what differs between two sets of (key, digest) pairs by range-based set reconciliation (Meyer, 2022). | - | `dynamo` |
-| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 12 packages, among them `bptree`, `editor`, `hotstuff` |
+| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 13 packages, among them `bptree`, `cmd/fmindex`, `editor` |
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 7 packages, among them `broker`, `distsql`, `dynamo` |
 | `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare` |
@@ -90,7 +92,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 61 packages, among them `backoff`, `bftkv`, `bftnode` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 63 packages, among them `backoff`, `bftkv`, `bftnode` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

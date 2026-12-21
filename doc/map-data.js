@@ -80,6 +80,15 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "calvin",
+  "doc": "A database in the manner of Calvin (Thomson, Diamond, Weng, Ren, Shao and Abadi, 2012): it agrees on the order of its transactions before it runs any of them, and then runs them in that order everywhere.",
+  "uses": [
+   "gobs",
+   "raft",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd",
   "doc": "-",
   "uses": []
@@ -122,6 +131,14 @@ var capstonePackages = [
   "uses": [
    "broker",
    "serve",
+   "telemetry"
+  ]
+ },
+ {
+  "name": "cmd/calvin",
+  "doc": "Runs the deterministic database through four jobs and prints what each cost, in steps of simulated time and in messages: how the length of an epoch trades the cost of agreeing on the order against waiting for it, how transactions that cross partitions cost values sent and locks held, how a hot account makes the later transactions wait, and how a replica that lost everything is rebuilt by running the log again.",
+  "uses": [
+   "calvin",
    "telemetry"
   ]
  },
@@ -1298,6 +1315,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "calvin.md",
+  "title": "Transactions agreed before they run",
+  "section": "Replicated systems",
+  "roots": [
+   "calvin"
+  ]
+ },
+ {
   "file": "broker.md",
   "title": "Message broker",
   "section": "Replicated systems",
@@ -1468,6 +1493,7 @@ var capstonePatterns = [
   "chapters": [
    "raft.md",
    "capstone.md",
+   "calvin.md",
    "lock_service.md",
    "paxos.md",
    "broker.md",
@@ -1628,6 +1654,7 @@ var capstonePatterns = [
    "distributed_sql.md",
    "byzantine.md",
    "ledger.md",
+   "calvin.md",
    "transparency_log.md",
    "stream_processor.md",
    "spanner.md"

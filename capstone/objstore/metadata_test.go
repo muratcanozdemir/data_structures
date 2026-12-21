@@ -190,11 +190,20 @@ func TestBadChanges(t *testing.T) {
 		"/metadata/rename/o1":   http.StatusNotFound,
 		"/metadata/remove/zero": http.StatusBadRequest,
 	} {
-		response, err := http.Post("http://"+c.addresses[leader]+path, "", nil)
-		if err != nil {
-			t.Fatal(err)
+		// A leader that has only just been elected answers that it is not
+		// ready, and to ask again.
+		var response *http.Response
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			var err error
+			response, err = http.Post("http://"+c.addresses[leader]+path, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			response.Body.Close()
+			if response.StatusCode != http.StatusConflict || time.Now().After(deadline) {
+				break
+			}
 		}
-		response.Body.Close()
 		if response.StatusCode != want && response.StatusCode != http.StatusServiceUnavailable {
 			t.Errorf("%s: %d, not %d", path, response.StatusCode, want)
 		}

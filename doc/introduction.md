@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Forty-four capstones, written in Go, put these to work. They run from storage
+Forty-five capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -44,6 +44,8 @@ checks them:
   scanning it, and gives the text back,
 - [an optimizing back end](optimizing_compiler.md): SSA form, passes over it,
   and register allocation by graph colouring,
+- [parsers from grammars](parser_generator.md): LALR(1) tables with
+  precedence, and Earley's algorithm for any grammar,
 - [type inference](type_inference.md): Hindley and Milner, for a small
   functional language that is checked without being told any types,
 - a [SAT solver](sat_solver.md) that proves its "no" answers, which solves

@@ -305,6 +305,7 @@ encoding and memory management, are described on their own pages.
 | [A distributed hash table](kademlia.md) | [partitioning](#split-data-across-nodes) |
 | [Incremental dataflow](dataflow.md) |  |
 | [Graph processing in supersteps](pregel.md) | [crash safety](#survive-a-crash-or-a-damaged-file) |
+| [Parsers from grammars](parser_generator.md) |  |
 | [Type inference](type_inference.md) |  |
 | [An optimizing back end](optimizing_compiler.md) |  |
 

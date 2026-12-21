@@ -307,6 +307,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/parsegen",
+  "doc": "Makes parsers from a grammar.",
+  "uses": [
+   "parsegen",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/persist",
   "doc": "Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make.",
   "uses": [
@@ -765,6 +773,13 @@ var capstonePackages = [
   "name": "outbox",
   "doc": "Sends the messages queued for one peer, one at a time and in order, as gob over HTTP.",
   "uses": []
+ },
+ {
+  "name": "parsegen",
+  "doc": "Makes parsers from context-free grammars, in two ways.",
+  "uses": [
+   "telemetry"
+  ]
  },
  {
   "name": "paxos",
@@ -1289,6 +1304,14 @@ var capstoneChapters = [
   "section": "Languages and solvers",
   "roots": [
    "sat"
+  ]
+ },
+ {
+  "file": "parser_generator.md",
+  "title": "Parsers from grammars",
+  "section": "Languages and solvers",
+  "roots": [
+   "parsegen"
   ]
  },
  {

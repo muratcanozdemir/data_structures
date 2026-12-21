@@ -289,6 +289,7 @@ encoding and memory management, are described on their own pages.
 | [Allocator and GC](memory_manager.md) |  |
 | [Lock-free structures](lock_free.md) |  |
 | [SAT solver](sat_solver.md) |  |
+| [FM-index](fm_index.md) |  |
 | [Transactions without a central clock](spanner.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the

@@ -15,6 +15,7 @@
 - [Trie](trie.md)
 - [Quadtree](quadtree.md)
 - [Geohash](geohash.md)
+- [FM-index](fm_index.md)
 
 # Probabilistic
 

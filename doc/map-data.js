@@ -127,6 +127,16 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/fmindex",
+  "doc": "Indexes a file and looks up patterns in the index: how many times each occurs and where, with the text around the first few matches read back out of the index, not out of the file.",
+  "uses": [
+   "disk",
+   "fmindex",
+   "record",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/gateway",
   "doc": "Runs one instance of the API gateway.",
   "uses": [
@@ -347,6 +357,14 @@ var capstonePackages = [
   "name": "erasure",
   "doc": "A Reed-Solomon erasure code: it turns data into k+m shards, any k of which give the data back.",
   "uses": []
+ },
+ {
+  "name": "fmindex",
+  "doc": "Finds every place a pattern occurs in a text without scanning the text, and keeps the text itself in no more room than the index takes (Ferragina and Manzini, 2000).",
+  "uses": [
+   "gobs",
+   "telemetry"
+  ]
  },
  {
   "name": "gateway",
@@ -838,6 +856,14 @@ var capstoneChapters = [
   "section": "Search and spatial",
   "roots": [
    "geohash"
+  ]
+ },
+ {
+  "file": "fm_index.md",
+  "title": "FM-index",
+  "section": "Search and spatial",
+  "roots": [
+   "fmindex"
   ]
  },
  {

@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Thirty-seven capstones, written in Go, put these to work. They run from storage
+Thirty-eight capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -51,6 +51,8 @@ checks them:
 - [distributed SQL](distributed_sql.md): sharded, with two-phase commit,
 - [transactions without a central clock](spanner.md): TrueTime, commit wait and
   wound-wait across Raft groups,
+- [transactions agreed before they run](calvin.md): a replicated log that fixes the
+  order, locks that follow it, and no two-phase commit,
 - a [message broker](broker.md) with replicated partitions and consumer groups,
 - a [stream processor](stream_processor.md) that writes each result exactly once,
 - a [collaborative editor](editor.md) that keeps working offline,

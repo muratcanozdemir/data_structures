@@ -16,7 +16,7 @@ encoding and memory management, are described on their own pages.
 ### Keep copies that agree
 
 - **Mechanism:** [Raft](raft.md): one replicated log, applied in order
-- **In:** [the key-value store](capstone.md), and the broker, object store and distributed SQL. [The lock service](lock_service.md) does the same with [Multi-Paxos](paxos.md)
+- **In:** [the key-value store](capstone.md), and the broker, object store, distributed SQL and [the deterministic database](calvin.md). [The lock service](lock_service.md) does the same with [Multi-Paxos](paxos.md)
 - **Guarantees:** a history of operations on the key-value store is linearizable.
 - **Assumes:** servers stop and never lie, synced data survives, and a majority can talk for progress.
 - **Does not cover:** a replica that lies, or damage repaired in place: the node refuses to start.
@@ -130,7 +130,7 @@ encoding and memory management, are described on their own pages.
 ### A retry must not apply twice
 
 - **Mechanism:** a sequence number from the client, remembered by the replicated state machine; or the content itself as the request's identity
-- **In:** [the key-value store](capstone.md), [the broker](broker.md), [distributed SQL](distributed_sql.md), [the Byzantine-tolerant store](byzantine.md) and [the verified ledger](ledger.md) by number, [the transparency log](transparency_log.md) by content
+- **In:** [the key-value store](capstone.md), [the broker](broker.md), [distributed SQL](distributed_sql.md), [the Byzantine-tolerant store](byzantine.md) and [the verified ledger](ledger.md) by number, [the deterministic database](calvin.md) by transaction ID, [the transparency log](transparency_log.md) by content
 - **Guarantees:** a late retry of a numbered write, or of an entry the log holds, changes nothing.
 - **Assumes:** the client numbers its writes. A producer also has one request in flight per partition. Two log entries with the same bytes are meant as one.
 - **Does not cover:** in the broker, a very late retry after its message has been trimmed is appended again.
@@ -300,6 +300,7 @@ encoding and memory management, are described on their own pages.
 | [Persistent structures](persistent.md) |  |
 | [Bε-tree](b_epsilon_tree.md) | [crash safety](#survive-a-crash-or-a-damaged-file) |
 | [Transactions without a central clock](spanner.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |
+| [Transactions agreed before they run](calvin.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice) |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the
 table does not repeat it. One gap cuts across it: access control is out of

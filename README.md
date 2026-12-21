@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with thirty-seven systems built from them.
+with thirty-eight systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -30,6 +30,7 @@ with thirty-seven systems built from them.
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
 | Distributed SQL | the SQL database on Raft shards, with two-phase commit |
 | Spanner-style transactions | TrueTime and commit wait, wound-wait locks and lock-free snapshot reads across Raft groups, no central oracle |
+| Deterministic transactions | Calvin: the order of transactions agreed in a Raft log before they run, locks granted in that order, values passed between partitions in place of two-phase commit, planned transactions, and recovery by replaying the log |
 | Search engine | polite crawler, inverted index, PageRank, search by meaning and hybrid ranking by rank fusion |
 | Collaborative editor | a sequence CRDT in browsers, offline editing, gossiping servers |
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |

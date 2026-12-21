@@ -513,6 +513,13 @@ var commands = map[string]func(t *testing.T, dir string){
 			}
 		}
 	},
+	"sat": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "p cnf 2 2\n1 2 0\n-1 0\n", "sat", "-check"), "s SATISFIABLE", "v -1 2 0")
+		wantIn(t, succeed(t, dir, "p cnf 1 2\n1 0\n-1 0\n", "sat", "-check"), "s UNSATISFIABLE")
+		if _, err := run(t, dir, "nonsense", "sat"); err == nil {
+			t.Error("input that is not DIMACS was accepted")
+		}
+	},
 	"benchcmp": func(t *testing.T, dir string) {
 		write := func(name, text string) string {
 			path := filepath.Join(dir, name)

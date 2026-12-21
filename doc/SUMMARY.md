@@ -36,6 +36,10 @@
 - [Memory allocator and garbage collector](memory_manager.md)
 - [Lock-free structures](lock_free.md)
 
+# Languages and solvers
+
+- [SAT solver](sat_solver.md)
+
 # Partitioning and rate limiting
 
 - [Consistent hashing](consistent_hashing.md)

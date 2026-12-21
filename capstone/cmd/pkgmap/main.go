@@ -135,7 +135,7 @@ var roots = map[string][]string{
 	"gateway.md": {"gateway"}, "proximity.md": {"proximity"}, "sql_database.md": {"sqldb"},
 	"columnar.md": {"columnar"}, "broker.md": {"broker"}, "workflow.md": {"workflow"},
 	"lock_service.md": {"lockd"}, "distributed_sql.md": {"distsql"},
-	"search.md": {"search"}, "editor.md": {"editor"}, "correctness_lab.md": {"lab"}, "model_checker.md": {"modelcheck"}, "lock_free.md": {"lockfree"},
+	"search.md": {"search"}, "editor.md": {"editor"}, "correctness_lab.md": {"lab"}, "model_checker.md": {"modelcheck"}, "lock_free.md": {"lockfree"}, "sat_solver.md": {"sat"},
 	"transparency_log.md": {"translog"}, "byzantine.md": {"bftkv"},
 	"zero_knowledge.md": {"sigma"}, "stark.md": {"stark"}, "ledger.md": {"ledger"},
 	"object_store.md": {"objstore"}, "zkvm.md": {"zkvm"}, "compiler.md": {"zkc"},

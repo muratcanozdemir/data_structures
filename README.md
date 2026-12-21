@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with twenty-five systems built from them.
+with twenty-six systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -43,6 +43,7 @@ with twenty-five systems built from them.
 | Reliable UDP | retransmission, flow control, Reno and BBR, compared with TCP |
 | Allocator and GC | slab and page allocator, precise mark-sweep, checked against a model and by fuzzing |
 | Lock-free structures | Treiber stack, Michael-Scott queue, lock-free skip list, hazard pointers, checked for linearizability |
+| SAT solver | conflict-driven clause learning, with proofs of unsatisfiability that a separate checker replays |
 | Model checker | every order of events for the real Raft and Paxos nodes, with the shortest counterexample |
 
 `cd capstone && go run ./cmd/compare` partitions both stores and prints what

@@ -290,6 +290,7 @@ encoding and memory management, are described on their own pages.
 | [Lock-free structures](lock_free.md) |  |
 | [Work-stealing scheduler](work_stealing.md) |  |
 | [Transactional memory](software_transactional_memory.md) |  |
+| [Virtual memory](virtual_memory.md) |  |
 | [SAT solver](sat_solver.md) |  |
 | [FM-index](fm_index.md) |  |
 | [Adaptive radix tree](adaptive_radix_tree.md) |  |

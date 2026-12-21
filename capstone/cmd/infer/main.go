@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,22 +18,26 @@ func main() {
 	defer telemetry.Report()
 	steps := flag.Int("steps", 1_000_000, "steps the program may take")
 	flag.Parse()
-	var err error
-	switch flag.NArg() {
-	case 0:
-		demo(os.Stdout)
-	case 1:
-		var src []byte
-		if src, err = os.ReadFile(flag.Arg(0)); err == nil {
-			err = run(string(src), *steps, os.Stdout)
-		}
-	default:
-		err = fmt.Errorf("want one file")
-	}
-	if err != nil {
+	if err := command(flag.Args(), *steps, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "infer:", err)
 		os.Exit(1)
 	}
+}
+
+// command runs the demonstration, or the program in the one file named.
+func command(files []string, steps int, w io.Writer) error {
+	switch len(files) {
+	case 0:
+		demo(w)
+		return nil
+	case 1:
+		src, err := os.ReadFile(files[0])
+		if err != nil {
+			return err
+		}
+		return run(string(src), steps, w)
+	}
+	return errors.New("want one file")
 }
 
 func run(src string, steps int, w io.Writer) error {

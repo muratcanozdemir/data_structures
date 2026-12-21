@@ -86,7 +86,7 @@ cheap, because types are kept as graphs and compared and copied as graphs.
 A program that passes never applies a number, adds a list or takes apart a
 boolean when it runs: "well-typed programs cannot go wrong", in Milner's words.
 It can still divide by zero or loop. The evaluator checks every value it uses,
-so the promise can be tested: of 100,000 programs written at random, those that
+so the promise can be tested: of 20,000 programs written at random, those that
 pass are run, none may meet a value of the wrong kind, and each result must fit
 the type that was found. The test also requires that some refused programs do go
 wrong, so that the check is known to be able to fail. A fuzz test does the same

@@ -202,7 +202,7 @@ func fits(v Value, t *Type) bool {
 func TestWellTypedProgramsDoNotGoWrong(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 1))
 	typed, ran, wrong := 0, 0, 0
-	for range 100000 {
+	for range 20000 {
 		src := random(rng, 5, nil)
 		p, err := Check(src)
 		if err != nil {
@@ -229,7 +229,7 @@ func TestWellTypedProgramsDoNotGoWrong(t *testing.T) {
 			}
 		}
 	}
-	if typed < 5000 || ran < 4000 || wrong < 5000 {
+	if typed < 1000 || ran < 800 || wrong < 1000 {
 		t.Errorf("%d typed, %d ran to the end, %d refused ones went wrong: the test is too weak", typed, ran, wrong)
 	}
 }

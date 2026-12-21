@@ -531,6 +531,12 @@ var commands = map[string]func(t *testing.T, dir string){
 			t.Error("no arguments were accepted")
 		}
 	},
+	"art": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "", "art", "-n", "500"), "art B/key")
+		if _, err := run(t, dir, "", "art", "-n", "2"); err == nil {
+			t.Error("too few keys were accepted")
+		}
+	},
 	"betree": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "betree", "-n", "300"), "bytes/insert")
 		if _, err := run(t, dir, "", "betree", "-n", "3"); err == nil {

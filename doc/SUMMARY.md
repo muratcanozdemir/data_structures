@@ -13,6 +13,7 @@
 # Search and spatial
 
 - [Trie](trie.md)
+- [Adaptive radix tree](adaptive_radix_tree.md)
 - [Quadtree](quadtree.md)
 - [Geohash](geohash.md)
 - [FM-index](fm_index.md)

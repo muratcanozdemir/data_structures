@@ -22,9 +22,13 @@ func load(t *testing.T) *Model {
 	return m
 }
 
+// The tests that run the model are parallel: each takes tens of seconds of one
+// core under the race detector.
+//
 // The reference was made with the official ONNX export of the model and the
 // Hugging Face tokenizer.
 func TestAgainstReference(t *testing.T) {
+	t.Parallel()
 	m := load(t)
 	data, err := os.ReadFile("testdata/reference.json")
 	if err != nil {
@@ -54,6 +58,7 @@ func TestAgainstReference(t *testing.T) {
 }
 
 func TestMeaning(t *testing.T) {
+	t.Parallel()
 	m := load(t)
 	car := m.Query("My car will not start.")
 	alike := dot(car, m.Query("The automobile's engine refuses to turn over."))
@@ -64,6 +69,7 @@ func TestMeaning(t *testing.T) {
 }
 
 func TestLongDocument(t *testing.T) {
+	t.Parallel()
 	m := load(t)
 	short := m.Document("Title", "a few words")
 	long := m.Document("Title", string(slices.Repeat([]byte("word "), 600)))

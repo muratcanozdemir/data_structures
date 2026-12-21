@@ -543,6 +543,12 @@ var commands = map[string]func(t *testing.T, dir string){
 			t.Error("too few entries were accepted")
 		}
 	},
+	"oblivious": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "", "oblivious", "-n", "4096"), "packed-memory array")
+		if _, err := run(t, dir, "", "oblivious", "-n", "3"); err == nil {
+			t.Error("too few keys were accepted")
+		}
+	},
 	"learned": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "learned", "-n", "500"), "pgm eps=32")
 		if _, err := run(t, dir, "", "learned", "-n", "3"); err == nil {

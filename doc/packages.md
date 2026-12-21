@@ -34,6 +34,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/lockd` | Runs one node of the lock service. | `lockd`, `serve`, `telemetry` | - |
 | `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp`, `telemetry` | - |
 | `cmd/objstore` | Runs the erasure-coded object store: every node in the config file, or with -id just one. | `objstore`, `serve`, `telemetry` | - |
+| `cmd/oblivious` | Counts what three layouts of memory cost in blocks fetched by a small cache: a search tree stored sorted, by levels and in van Emde Boas order; a matrix transpose done by rows and by halving; and a packed-memory array filled in four orders. | `oblivious`, `telemetry` | - |
 | `cmd/persist` | Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make. | `persist`, `telemetry` | - |
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
 | `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve`, `telemetry` | - |
@@ -71,13 +72,14 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `limiter` | Implements token bucket and leaky bucket rate limiting. | - | `broker`, `gateway`, `search` |
 | `lockd` | A lock service in the style of Chubby: a Multi-Paxos group that grants leases. | `disk`, `gobs`, `gossip`, `outbox`, `paxos`, `telemetry` | `cmd/lockd` |
 | `lockfree` | Holds data structures that many goroutines use at once with no lock: a stack, a queue and a sorted map. | `telemetry` | - |
-| `lru` | A fixed-size map that evicts the least recently used entry. | - | `betree`, `bptree`, `broker`, `gateway` |
+| `lru` | A fixed-size map that evicts the least recently used entry. | - | 5 packages, among them `betree`, `bptree`, `broker` |
 | `lsm` | A small log-structured merge tree: a persistent key-value store with atomic batches. | `bloom`, `disk`, `gobs`, `record`, `telemetry` | `cmd/search`, `dynamo`, `kv`, `search` |
 | `merkle` | Builds a hash tree over a fixed number of buckets, so that two replicas can find the buckets that differ by exchanging a few hashes. | - | `workflow` |
 | `minilm` | Runs all-MiniLM-L6-v2, a small sentence transformer: it turns a text into 384 numbers, and texts that mean alike get vectors that point alike. | - | `cmd/search` |
 | `mlog` | An append-only Merkle tree, with the hashing and proofs of Certificate Transparency (RFC 6962 and RFC 9162). | - | `stark`, `translog` |
 | `modelcheck` | An explicit-state model checker. | `telemetry` | - |
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
+| `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
 | `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
 | `persist` | Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch. | `telemetry` | `cmd/persist` |
@@ -100,7 +102,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 71 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 73 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

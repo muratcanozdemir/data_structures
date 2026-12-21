@@ -242,6 +242,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/oblivious",
+  "doc": "Counts what three layouts of memory cost in blocks fetched by a small cache: a search tree stored sorted, by levels and in van Emde Boas order; a matrix transpose done by rows and by halving; and a packed-memory array filled in four orders.",
+  "uses": [
+   "oblivious",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/persist",
   "doc": "Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make.",
   "uses": [
@@ -611,6 +619,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "oblivious",
+  "doc": "Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either.",
+  "uses": [
+   "lru",
+   "telemetry"
+  ]
+ },
+ {
   "name": "outbox",
   "doc": "Sends the messages queued for one peer, one at a time and in order, as gob over HTTP.",
   "uses": []
@@ -929,6 +945,14 @@ var capstoneChapters = [
   "section": "Search and spatial",
   "roots": [
    "learned"
+  ]
+ },
+ {
+  "file": "cache_oblivious.md",
+  "title": "Cache-oblivious layouts",
+  "section": "Search and spatial",
+  "roots": [
+   "oblivious"
   ]
  },
  {

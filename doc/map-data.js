@@ -416,6 +416,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/vm",
+  "doc": "Compiles a program of the infer language to bytecode and runs it.",
+  "uses": [
+   "infer",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/vmem",
   "doc": "Runs four jobs on the virtual memory simulator and prints what each cost: Belady's string under each policy, three workloads under each policy, a TLB faced with working sets of growing size, and a fork whose child writes to a part of what it shares.",
   "uses": [
@@ -619,7 +627,8 @@ var capstonePackages = [
   "name": "infer",
   "doc": "Finds the types of programs in a small functional language without being told any, by the method of Hindley (1969) and Milner (1978), and runs them.",
   "uses": [
-   "telemetry"
+   "telemetry",
+   "vm"
   ]
  },
  {
@@ -1030,6 +1039,13 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "vm",
+  "doc": "Runs bytecode: instructions for a machine with a stack, to which a functional language can be compiled.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "vmem",
   "doc": "Simulates virtual memory: address spaces whose pages are mapped by a three-level page table, a cache of xlat that sits in front of it, a small physical memory shared by all spaces, and swap behind it, with a choice of policy for which page to push out, pages shared copy-on-write after a fork, and counts of what each of these costs.",
   "uses": [
@@ -1320,6 +1336,14 @@ var capstoneChapters = [
   "section": "Languages and solvers",
   "roots": [
    "infer"
+  ]
+ },
+ {
+  "file": "bytecode_vm.md",
+  "title": "A bytecode virtual machine",
+  "section": "Languages and solvers",
+  "roots": [
+   "vm"
   ]
  },
  {

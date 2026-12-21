@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with forty-five systems built from them.
+with forty-six systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -37,6 +37,7 @@ with forty-five systems built from them.
 | Graph processing | Pregel: vertex programs in supersteps, combiners, aggregators, PageRank and shortest paths, and recovery from checkpoints |
 | Parser generator | LALR(1) tables with conflict reports and precedence, and an Earley parser for any context-free grammar that counts the parses |
 | Type inference | Hindley-Milner for a small functional language: unification, let-polymorphism, errors with positions, and an evaluator that shows what the types promise |
+| Bytecode VM | a stack machine with closures and tail calls, and the compiler from the typed functional language to it |
 | Optimizing back end | SSA form built from zkc, constant folding, value numbering, dead code removal, and register allocation by graph colouring with coalescing and spilling |
 | Search engine | polite crawler, inverted index, PageRank, search by meaning and hybrid ranking by rank fusion |
 | Collaborative editor | a sequence CRDT in browsers, offline editing, gossiping servers |

@@ -49,6 +49,7 @@
 # Languages and solvers
 
 - [SAT solver](sat_solver.md)
+- [Type inference](type_inference.md)
 
 # Partitioning and rate limiting
 

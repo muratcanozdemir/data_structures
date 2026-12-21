@@ -305,6 +305,7 @@ encoding and memory management, are described on their own pages.
 | [A distributed hash table](kademlia.md) | [partitioning](#split-data-across-nodes) |
 | [Incremental dataflow](dataflow.md) |  |
 | [Graph processing in supersteps](pregel.md) | [crash safety](#survive-a-crash-or-a-damaged-file) |
+| [Type inference](type_inference.md) |  |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the
 table does not repeat it. One gap cuts across it: access control is out of

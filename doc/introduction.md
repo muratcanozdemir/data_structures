@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Forty-two capstones, written in Go, put these to work. They run from storage
+Forty-three capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -42,6 +42,8 @@ checks them:
   moves only the few that an idle worker needs,
 - an [FM-index](fm_index.md) that finds a phrase in a text without
   scanning it, and gives the text back,
+- [type inference](type_inference.md): Hindley and Milner, for a small
+  functional language that is checked without being told any types,
 - a [SAT solver](sat_solver.md) that proves its "no" answers, which solves
   Sudoku and counts queens,
 - a [Raft key-value store](capstone.md) that stays consistent,

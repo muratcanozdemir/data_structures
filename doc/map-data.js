@@ -222,6 +222,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/kademlia",
+  "doc": "Runs the Kademlia distributed hash table through three jobs and prints what each cost: how little of a network a node knows and how many rounds a lookup takes as the network grows, whether values survive the replacement of every node with and without being republished, and what size of k, which is both the copies of a value and the size of a bucket, it takes to survive half the nodes leaving at once.",
+  "uses": [
+   "kademlia",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/kvnode",
   "doc": "Runs one node of the key-value store.",
   "uses": [
@@ -569,6 +577,14 @@ var capstonePackages = [
   "name": "jsonhttp",
   "doc": "Makes and answers HTTP requests whose bodies are JSON.",
   "uses": [
+   "telemetry"
+  ]
+ },
+ {
+  "name": "kademlia",
+  "doc": "A distributed hash table (Maymounkov and Mazières, 2002).",
+  "uses": [
+   "heap",
    "telemetry"
   ]
  },
@@ -1346,6 +1362,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "kademlia.md",
+  "title": "A distributed hash table",
+  "section": "Replicated systems",
+  "roots": [
+   "kademlia"
+  ]
+ },
+ {
   "file": "broker.md",
   "title": "Message broker",
   "section": "Replicated systems",
@@ -1612,6 +1636,7 @@ var capstonePatterns = [
   "anchor": "split-data-across-nodes",
   "chapters": [
    "consistent_hashing.md",
+   "kademlia.md",
    "capstone.md",
    "dynamo.md",
    "broker.md",

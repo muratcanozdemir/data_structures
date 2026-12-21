@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Thirty-nine capstones, written in Go, put these to work. They run from storage
+Forty capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -55,6 +55,8 @@ checks them:
   order, locks that follow it, and no two-phase commit,
 - [consensus with no leader](epaxos.md): Egalitarian Paxos, which orders only
   the commands that interfere,
+- a [distributed hash table](kademlia.md): Kademlia, which finds the nodes for
+  a key when nobody knows them all,
 - a [message broker](broker.md) with replicated partitions and consumer groups,
 - a [stream processor](stream_processor.md) that writes each result exactly once,
 - a [collaborative editor](editor.md) that keeps working offline,

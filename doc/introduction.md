@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Forty capstones, written in Go, put these to work. They run from storage
+Forty-one capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -59,6 +59,8 @@ checks them:
   a key when nobody knows them all,
 - a [message broker](broker.md) with replicated partitions and consumer groups,
 - a [stream processor](stream_processor.md) that writes each result exactly once,
+- [incremental dataflow](dataflow.md) that keeps queries, fixed points among
+  them, up to date as their input changes,
 - a [collaborative editor](editor.md) that keeps working offline,
 - a [reliable transport over UDP](reliable_udp.md) with Reno and BBR,
 - an [API gateway](gateway.md) with distributed rate limiting,

@@ -24,6 +24,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/broker` | Runs one node of the message broker. | `broker`, `serve`, `telemetry` | - |
 | `cmd/calvin` | Runs the deterministic database through four jobs and prints what each cost, in steps of simulated time and in messages: how the length of an epoch trades the cost of agreeing on the order against waiting for it, how transactions that cross partitions cost values sent and locks held, how a hot account makes the later transactions wait, and how a replica that lost everything is rebuilt by running the log again. | `calvin`, `telemetry` | - |
 | `cmd/compare` | Partitions both key-value stores and prints what happened, or with -rows times the row store against the column store. | `compare`, `telemetry` | - |
+| `cmd/dataflow` | Keeps two queries up to date as their input changes and compares the work with running them again: totals of sales by region, over a join, and the nodes that can be reached in a graph, a fixed point. | `dataflow`, `telemetry` | - |
 | `cmd/distsql` | Runs one node of the distributed SQL database. | `distsql`, `group`, `serve`, `telemetry` | - |
 | `cmd/dynamonode` | Runs one node of the leaderless store. | `dynamo`, `serve`, `telemetry` | - |
 | `cmd/editor` | Runs the collaborative editor's servers: all those in the config file, or with -id just one of them. | `editor`, `serve`, `telemetry` | - |
@@ -57,6 +58,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `columnar` | An analytics engine that stores each column apart. | `sqldb`, `telemetry` | `compare` |
 | `compare` | Holds two experiments: the same network partition run against the Raft store (kv) and the leaderless store (dynamo), recording what clients experience, and the same queries timed on the row store (sqldb) and the column store (columnar). | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
+| `dataflow` | Keeps the answers to queries up to date as their input changes, doing work for what changed and not for all there is. | `telemetry` | `cmd/dataflow` |
 | `disk` | The little of a filesystem that the durable parts of these systems use. | - | 20 packages, among them `betree`, `bftkv`, `bftnode` |
 | `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |
 | `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `telemetry`, `vclock` | `cmd/dynamonode`, `compare` |
@@ -115,7 +117,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 87 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 89 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

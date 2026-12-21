@@ -81,6 +81,7 @@
 - [A distributed hash table](kademlia.md)
 - [Message broker](broker.md)
 - [Stream processor](stream_processor.md)
+- [Incremental dataflow](dataflow.md)
 - [Collaborative editor](editor.md)
 
 # Network services

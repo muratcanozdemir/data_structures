@@ -303,6 +303,7 @@ encoding and memory management, are described on their own pages.
 | [Transactions agreed before they run](calvin.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice) |
 | [Consensus with no leader](epaxos.md) | [copies](#keep-copies-that-agree) |
 | [A distributed hash table](kademlia.md) | [partitioning](#split-data-across-nodes) |
+| [Incremental dataflow](dataflow.md) |  |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the
 table does not repeat it. One gap cuts across it: access control is out of

@@ -48,3 +48,6 @@ per node is simple but memory-hungry; compressed (radix) tries do better.
 prefix, in name order, which is what autocomplete needs. It has no exact-word
 lookup. The [proximity](proximity.md) and [search](search.md) capstones use
 it.
+
+The [adaptive radix tree](adaptive_radix_tree.md) capstone is a trie for any
+keys, with nodes that are the size their children need.

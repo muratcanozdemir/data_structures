@@ -6,6 +6,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 
 | Package | What it is | Builds on | Built on by |
 |---|---|---|---|
+| `art` | A sorted map from string keys, an adaptive radix tree (Leis, Kemper and Neumann, 2013). | `telemetry` | `cmd/art` |
 | `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | `bftkv`, `stream`, `workflow` |
 | `betree` | A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015). | `disk`, `gobs`, `lru`, `record`, `telemetry` | `cmd/betree` |
 | `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
@@ -15,6 +16,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `breaker` | A circuit breaker: it stops calls to something that keeps failing. | `telemetry` | `gateway`, `search` |
 | `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | `cmd/broker`, `stream` |
 | `cmd` | - | - | - |
+| `cmd/art` | Builds an adaptive radix tree from four kinds of key and prints its shape: how many nodes of each size it needed, how deep a key lies, and what the nodes would take in the paper's layout, next to what a plain 256-way trie would take for the same keys. | `art`, `telemetry` | - |
 | `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
 | `cmd/betree` | Inserts the same random keys into trees whose buffers hold different numbers of messages, and prints what each tree cost: bytes written for each insert, nodes read for a lookup from a cold cache, and how deep the tree is. | `betree`, `disk`, `telemetry` | - |
 | `cmd/bftkv` | Runs the HotStuff key-value store: every replica in the config file, standbys included, or with -id just one. | `bftkv`, `hotstuff`, `serve`, `telemetry` | - |
@@ -94,7 +96,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 65 packages, among them `backoff`, `betree`, `bftkv` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 67 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

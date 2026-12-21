@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Thirty capstones, written in Go, put these to work. They run from storage
+Thirty-one capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -17,6 +17,8 @@ checks them:
   concurrency control, and a [columnar engine](columnar.md) beside it,
 - an [adaptive radix tree](adaptive_radix_tree.md) that spells keys out a byte at a time in
   nodes of four sizes, in the room of a binary tree,
+- a [learned index](learned_index.md) that finds a key by predicting its place in
+  the sorted array, where a tree would search for it,
 - a [Bε-tree](b_epsilon_tree.md) that buffers writes in its nodes and sends them down
   together, so that an insert costs a fraction of a page write,
 - an [object store](object_store.md) that survives losing disks,

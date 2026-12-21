@@ -29,6 +29,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/gateway` | Runs one instance of the API gateway. | `gateway`, `serve`, `telemetry` | - |
 | `cmd/hnsw` | Measures the vector index against comparing with every vector: how many of the true nearest ten it finds, and how much faster. | `hnsw`, `telemetry` | - |
 | `cmd/kvnode` | Runs one node of the key-value store. | `kv`, `serve`, `telemetry` | - |
+| `cmd/learned` | Builds the same sorted keys into a binary search, PGM-indexes of three precisions and a recursive model index, and prints what each cost: the bytes of its lines or models, and the keys it compared in a lookup, on average and at worst. | `learned`, `telemetry` | - |
 | `cmd/ledger` | Runs the whole verified ledger in one process: four HotStuff replicas, a transparency log with three witnesses, a prover, and a reader who checks everything. | `ledger`, `serve`, `telemetry`, `translog` | - |
 | `cmd/lockd` | Runs one node of the lock service. | `lockd`, `serve`, `telemetry` | - |
 | `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp`, `telemetry` | - |
@@ -64,6 +65,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | `telemetry` | 7 packages, among them `editor`, `ledger`, `objstore` |
 | `kv` | A sharded, replicated key-value store served over HTTP. | `disk`, `gobs`, `group`, `lsm`, `raft`, `ring` | `cmd/kvnode`, `compare` |
 | `lab` | Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time. | `telemetry` | - |
+| `learned` | Has indexes that find a key in a sorted array by predicting where it is. | `telemetry` | `cmd/learned` |
 | `ledger` | A ledger that nobody has to take on trust. | `bftnode`, `jsonhttp`, `poseidon`, `record`, `stark`, `telemetry`, `translog` | `cmd/ledger` |
 | `limiter` | Implements token bucket and leaky bucket rate limiting. | - | `broker`, `gateway`, `search` |
 | `lockd` | A lock service in the style of Chubby: a Multi-Paxos group that grants leases. | `disk`, `gobs`, `gossip`, `outbox`, `paxos`, `telemetry` | `cmd/lockd` |
@@ -96,7 +98,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 67 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 69 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

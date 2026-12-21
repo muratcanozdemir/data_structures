@@ -198,6 +198,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/learned",
+  "doc": "Builds the same sorted keys into a binary search, PGM-indexes of three precisions and a recursive model index, and prints what each cost: the bytes of its lines or models, and the keys it compared in a lookup, on average and at worst.",
+  "uses": [
+   "learned",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/ledger",
   "doc": "Runs the whole verified ledger in one process: four HotStuff replicas, a transparency log with three witnesses, a prover, and a reader who checks everything.",
   "uses": [
@@ -492,6 +500,13 @@ var capstonePackages = [
  {
   "name": "lab",
   "doc": "Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
+  "name": "learned",
+  "doc": "Has indexes that find a key in a sorted array by predicting where it is.",
   "uses": [
    "telemetry"
   ]
@@ -883,6 +898,14 @@ var capstoneChapters = [
   "section": "Search and spatial",
   "roots": [
    "art"
+  ]
+ },
+ {
+  "file": "learned_index.md",
+  "title": "Learned index",
+  "section": "Search and spatial",
+  "roots": [
+   "learned"
   ]
  },
  {

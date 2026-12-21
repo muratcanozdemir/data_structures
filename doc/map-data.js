@@ -466,6 +466,13 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "lockfree",
+  "doc": "Holds data structures that many goroutines use at once with no lock: a stack, a queue and a sorted map.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "lru",
   "doc": "A fixed-size map that evicts the least recently used entry.",
   "uses": []
@@ -885,6 +892,14 @@ var capstoneChapters = [
   "section": "Machines and memory",
   "roots": [
    "gcheap"
+  ]
+ },
+ {
+  "file": "lock_free.md",
+  "title": "Lock-free structures",
+  "section": "Machines and memory",
+  "roots": [
+   "lockfree"
   ]
  },
  {

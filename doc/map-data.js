@@ -280,6 +280,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/sched",
+  "doc": "Runs two jobs on work-stealing pools of different sizes and prints how the work was shared: for a loop whose items cost more as the index grows, how uneven the load is against cutting the loop into equal parts in advance, and for a tree of uneven shape, how many tasks ran where they were forked and how many were stolen.",
+  "uses": [
+   "sched",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/search",
   "doc": "Crawls a set of sites, indexes them and serves a search page.",
   "uses": [
@@ -724,6 +732,13 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "sched",
+  "doc": "A work-stealing scheduler: a pool of workers, each with a deque of tasks that it runs from one end while idle workers steal from the other (Blumofe and Leiserson, 1999; the deque is Chase and Lev's, 2005).",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "search",
   "doc": "A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page.",
   "uses": [
@@ -1073,6 +1088,14 @@ var capstoneChapters = [
   "section": "Machines and memory",
   "roots": [
    "lockfree"
+  ]
+ },
+ {
+  "file": "work_stealing.md",
+  "title": "Work-stealing scheduler",
+  "section": "Machines and memory",
+  "roots": [
+   "sched"
   ]
  },
  {

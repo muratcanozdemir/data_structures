@@ -41,6 +41,7 @@
 
 - [Memory allocator and garbage collector](memory_manager.md)
 - [Lock-free structures](lock_free.md)
+- [Work-stealing scheduler](work_stealing.md)
 
 # Languages and solvers
 

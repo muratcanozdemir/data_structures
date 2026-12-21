@@ -28,6 +28,7 @@
 - [Write-ahead log](wal.md)
 - [LSM tree](lsm_tree.md)
 - [B+ tree](bplus_tree.md)
+- [Bε-tree](b_epsilon_tree.md)
 - [SQL database](sql_database.md)
   - [Columnar analytics engine](columnar.md)
 - [Erasure-coded object store](object_store.md)

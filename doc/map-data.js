@@ -8,6 +8,17 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "betree",
+  "doc": "A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015).",
+  "uses": [
+   "disk",
+   "gobs",
+   "lru",
+   "record",
+   "telemetry"
+  ]
+ },
+ {
   "name": "bftkv",
   "doc": "A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie.",
   "uses": [
@@ -70,6 +81,15 @@ var capstonePackages = [
   "name": "cmd/benchcmp",
   "doc": "Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed.",
   "uses": []
+ },
+ {
+  "name": "cmd/betree",
+  "doc": "Inserts the same random keys into trees whose buffers hold different numbers of messages, and prints what each tree cost: bytes written for each insert, nodes read for a lookup from a cold cache, and how deep the tree is.",
+  "uses": [
+   "betree",
+   "disk",
+   "telemetry"
+  ]
  },
  {
   "name": "cmd/bftkv",
@@ -915,6 +935,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "b_epsilon_tree.md",
+  "title": "Bε-tree",
+  "section": "Storage and databases",
+  "roots": [
+   "betree"
+  ]
+ },
+ {
   "file": "sql_database.md",
   "title": "SQL database",
   "section": "Storage and databases",
@@ -1322,7 +1350,8 @@ var capstonePatterns = [
    "transparency_log.md",
    "byzantine.md",
    "ledger.md",
-   "object_store.md"
+   "object_store.md",
+   "b_epsilon_tree.md"
   ],
   "packages": [
    "record",

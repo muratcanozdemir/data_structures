@@ -9,12 +9,14 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Twenty-eight capstones, written in Go, put these to work. They run from storage
+Twenty-nine capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
 - a [SQL database](sql_database.md) with a cost-based optimizer and multi-version
   concurrency control, and a [columnar engine](columnar.md) beside it,
+- a [Bε-tree](b_epsilon_tree.md) that buffers writes in its nodes and sends them down
+  together, so that an insert costs a fraction of a page write,
 - an [object store](object_store.md) that survives losing disks,
 - a [memory allocator and garbage collector](memory_manager.md) that is checked
   against a model of itself,

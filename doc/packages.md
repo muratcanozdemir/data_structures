@@ -7,6 +7,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | Package | What it is | Builds on | Built on by |
 |---|---|---|---|
 | `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | `bftkv`, `stream`, `workflow` |
+| `betree` | A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015). | `disk`, `gobs`, `lru`, `record`, `telemetry` | `cmd/betree` |
 | `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
 | `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
 | `bloom` | A set that may report an item it never saw, but never forgets one it did. | - | `lsm`, `search` |
@@ -15,6 +16,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | `cmd/broker`, `stream` |
 | `cmd` | - | - | - |
 | `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
+| `cmd/betree` | Inserts the same random keys into trees whose buffers hold different numbers of messages, and prints what each tree cost: bytes written for each insert, nodes read for a lookup from a cold cache, and how deep the tree is. | `betree`, `disk`, `telemetry` | - |
 | `cmd/bftkv` | Runs the HotStuff key-value store: every replica in the config file, standbys included, or with -id just one. | `bftkv`, `hotstuff`, `serve`, `telemetry` | - |
 | `cmd/broker` | Runs one node of the message broker. | `broker`, `serve`, `telemetry` | - |
 | `cmd/compare` | Partitions both key-value stores and prints what happened, or with -rows times the row store against the column store. | `compare`, `telemetry` | - |
@@ -42,7 +44,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `columnar` | An analytics engine that stores each column apart. | `sqldb`, `telemetry` | `compare` |
 | `compare` | Holds two experiments: the same network partition run against the Raft store (kv) and the leaderless store (dynamo), recording what clients experience, and the same queries timed on the row store (sqldb) and the column store (columnar). | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
-| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 18 packages, among them `bftkv`, `bftnode`, `bptree` |
+| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 20 packages, among them `betree`, `bftkv`, `bftnode` |
 | `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |
 | `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `telemetry`, `vclock` | `cmd/dynamonode`, `compare` |
 | `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `telemetry`, `vclock` | `cmd/editor` |
@@ -51,7 +53,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch`, `telemetry` | `cmd/gateway` |
 | `gcheap` | A toy memory manager: a slab allocator over a flat array of words, and a mark-sweep collector that finds live objects precisely. | `telemetry` | - |
 | `geohash` | Encodes coordinates as short strings with shared prefixes. | - | `proximity` |
-| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 14 packages, among them `broker`, `distsql`, `dynamo` |
+| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 15 packages, among them `betree`, `broker`, `distsql` |
 | `gossip` | Detects failed nodes by spreading heartbeat counters between random pairs of peers. | - | 6 packages, among them `dynamo`, `editor`, `gateway` |
 | `group` | Runs Raft groups over HTTP. | `disk`, `outbox`, `raft`, `telemetry` | 6 packages, among them `broker`, `cmd/distsql`, `distsql` |
 | `heap` | A binary min-heap. | - | 8 packages, among them `hnsw`, `proximity`, `quadtree` |
@@ -64,7 +66,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `limiter` | Implements token bucket and leaky bucket rate limiting. | - | `broker`, `gateway`, `search` |
 | `lockd` | A lock service in the style of Chubby: a Multi-Paxos group that grants leases. | `disk`, `gobs`, `gossip`, `outbox`, `paxos`, `telemetry` | `cmd/lockd` |
 | `lockfree` | Holds data structures that many goroutines use at once with no lock: a stack, a queue and a sorted map. | `telemetry` | - |
-| `lru` | A fixed-size map that evicts the least recently used entry. | - | `bptree`, `broker`, `gateway` |
+| `lru` | A fixed-size map that evicts the least recently used entry. | - | `betree`, `bptree`, `broker`, `gateway` |
 | `lsm` | A small log-structured merge tree: a persistent key-value store with atomic batches. | `bloom`, `disk`, `gobs`, `record`, `telemetry` | `cmd/search`, `dynamo`, `kv`, `search` |
 | `merkle` | Builds a hash tree over a fixed number of buckets, so that two replicas can find the buckets that differ by exchanging a few hashes. | - | `workflow` |
 | `minilm` | Runs all-MiniLM-L6-v2, a small sentence transformer: it turns a text into 384 numbers, and texts that mean alike get vectors that point alike. | - | `cmd/search` |
@@ -78,7 +80,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `quadtree` | Indexes points in a plane. | `heap` | `proximity` |
 | `raft` | Implements the Raft consensus algorithm as a state machine with no goroutines, clocks or network of its own. | `disk`, `gobs`, `record` | `distsql`, `group`, `kv`, `objstore` |
 | `reconcile` | Finds what differs between two sets of (key, digest) pairs by range-based set reconciliation (Meyer, 2022). | - | `dynamo` |
-| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 13 packages, among them `bptree`, `cmd/fmindex`, `editor` |
+| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 14 packages, among them `betree`, `bptree`, `cmd/fmindex` |
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 7 packages, among them `broker`, `distsql`, `dynamo` |
 | `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare` |
@@ -92,7 +94,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 63 packages, among them `backoff`, `bftkv`, `bftnode` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 65 packages, among them `backoff`, `betree`, `bftkv` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

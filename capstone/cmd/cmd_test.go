@@ -549,6 +549,12 @@ var commands = map[string]func(t *testing.T, dir string){
 			t.Error("too few keys were accepted")
 		}
 	},
+	"stm": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "", "stm", "-n", "100", "-workers", "2"), "0 saw another total")
+		if _, err := run(t, dir, "", "stm", "-accounts", "1"); err == nil {
+			t.Error("one account was accepted")
+		}
+	},
 	"sched": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "sched", "-n", "500", "-workers", "2"), "work stealing")
 		if _, err := run(t, dir, "", "sched", "-n", "3"); err == nil {

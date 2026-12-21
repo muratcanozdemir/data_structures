@@ -56,8 +56,9 @@ jobs:
           go run ./cmd/pkgmap -js | diff -u ../doc/map-data.js - || { echo "doc/map-data.js is stale: run make map"; exit 1; }
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
-  # The slowest packages get runners of their own. "others" is whatever they do
-  # not name, so that a new package is tested without being listed here.
+  # The slowest packages get runners of their own, so that no one runner holds
+  # up the run. "others" is whatever the rest do not name, so that a new package
+  # is tested without being listed here.
   test:
     needs: changes
     if: needs.changes.outputs.go == 'true'
@@ -65,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [ledger, proofs, others]
+        group: [ledger, proofs, slow, model, long-document, others]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,7 +76,8 @@ jobs:
           go-version-file: capstone/go.mod
           cache: false # no dependencies to cache
       # Pinned to one revision and checked, so the model cannot change unseen.
-      - if: matrix.group == 'others'
+      # "others" wants it too: the tests of the commands search by meaning.
+      - if: contains(fromJSON('["model", "long-document", "others"]'), matrix.group)
         name: Fetch the model
         working-directory: capstone
         run: minilm/fetch.sh
@@ -83,18 +85,28 @@ jobs:
         working-directory: capstone
         env:
           GROUP: ${{ matrix.group }}
-          MINILM_REQUIRED: ${{ matrix.group == 'others' && '1' || '' }}
+          MINILM_REQUIRED: ${{ contains(fromJSON('["model", "long-document", "others"]'), matrix.group) && '1' || '' }}
         run: |
           ledger='/ledger$'
           proofs='/(stark|sigma|zkvm)$'
+          model='/minilm$'
+          slow='/(gcheap|hnsw|raft|sqldb)$'
           all=$(go list ./... | grep -v '/lab$')
+          # The language model's tests take two runners: the one that reads a
+          # long document takes most of the time, and runs apart from the rest,
+          # which are whatever it does not name.
+          long='^TestLongDocument$'
+          select=()
           case $GROUP in
             ledger) packages=$(grep -E "$ledger" <<<"$all") ;;
             proofs) packages=$(grep -E "$proofs" <<<"$all") ;;
-            others) packages=$(grep -vE "$ledger|$proofs" <<<"$all") ;;
+            slow) packages=$(grep -E "$slow" <<<"$all") ;;
+            model) packages=$(grep -E "$model" <<<"$all"); select=(-skip "$long") ;;
+            long-document) packages=$(grep -E "$model" <<<"$all"); select=(-run "$long") ;;
+            others) packages=$(grep -vE "$ledger|$proofs|$model|$slow" <<<"$all") ;;
           esac
           set -o pipefail # a failing test must fail the step, not tee
-          go test -race -cover $packages | tee test.out
+          go test -race -cover "${select[@]}" $packages | tee test.out
           # A table in the run's summary, and a floor under each package.
           {
             echo "### Coverage ($GROUP)"

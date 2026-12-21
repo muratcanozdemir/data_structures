@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"sync"
 	"testing"
 )
 
@@ -70,6 +71,20 @@ func TestLongDocument(t *testing.T) {
 	if len(short) != 1 || len(long) != 3 {
 		t.Fatalf("%d and %d windows", len(short), len(long))
 	}
+}
+
+// Search answers requests side by side with one model, so the race detector
+// has to see it used that way.
+func TestSharedModel(t *testing.T) {
+	m := load(t)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			m.Query("a few words")
+			m.Document("Title", "a few words")
+		})
+	}
+	wg.Wait()
 }
 
 func TestWords(t *testing.T) {

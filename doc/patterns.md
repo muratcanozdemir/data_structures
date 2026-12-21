@@ -81,7 +81,7 @@ encoding and memory management, are described on their own pages.
 ### Split data across nodes
 
 - **Mechanism:** [consistent hashing](consistent_hashing.md) of keys onto shards or nodes
-- **In:** the key-value, leaderless and object stores, the broker and distributed SQL
+- **In:** the key-value, leaderless and object stores, the broker and distributed SQL. [Kademlia](kademlia.md) places keys by XOR distance instead, with no node knowing all the others
 - **Guarantees:** adding a shard to the ring moves keys only to it. Distributed SQL also moves shards while serving.
 - **Assumes:** the nodes are listed in the configuration, or, in the object store, known by gossip.
 - **Does not cover:** deciding when to move, and cheap range scans: a hashed range is spread over every shard.
@@ -302,6 +302,7 @@ encoding and memory management, are described on their own pages.
 | [Transactions without a central clock](spanner.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |
 | [Transactions agreed before they run](calvin.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice) |
 | [Consensus with no leader](epaxos.md) | [copies](#keep-copies-that-agree) |
+| [A distributed hash table](kademlia.md) | [partitioning](#split-data-across-nodes) |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the
 table does not repeat it. One gap cuts across it: access control is out of

@@ -135,7 +135,7 @@ var roots = map[string][]string{
 	"gateway.md": {"gateway"}, "proximity.md": {"proximity"}, "sql_database.md": {"sqldb"},
 	"columnar.md": {"columnar"}, "broker.md": {"broker"}, "workflow.md": {"workflow"},
 	"lock_service.md": {"lockd"}, "distributed_sql.md": {"distsql"},
-	"search.md": {"search"}, "editor.md": {"editor"}, "correctness_lab.md": {"lab"}, "model_checker.md": {"modelcheck"}, "lock_free.md": {"lockfree"}, "sat_solver.md": {"sat"}, "fm_index.md": {"fmindex"}, "spanner.md": {"spanner"}, "b_epsilon_tree.md": {"betree"}, "adaptive_radix_tree.md": {"art"}, "learned_index.md": {"learned"}, "cache_oblivious.md": {"oblivious"}, "persistent.md": {"persist"}, "work_stealing.md": {"sched"}, "software_transactional_memory.md": {"stm"}, "virtual_memory.md": {"vmem"}, "journaling_filesystem.md": {"journalfs"}, "calvin.md": {"calvin"}, "epaxos.md": {"epaxos"},
+	"search.md": {"search"}, "editor.md": {"editor"}, "correctness_lab.md": {"lab"}, "model_checker.md": {"modelcheck"}, "lock_free.md": {"lockfree"}, "sat_solver.md": {"sat"}, "fm_index.md": {"fmindex"}, "spanner.md": {"spanner"}, "b_epsilon_tree.md": {"betree"}, "adaptive_radix_tree.md": {"art"}, "learned_index.md": {"learned"}, "cache_oblivious.md": {"oblivious"}, "persistent.md": {"persist"}, "work_stealing.md": {"sched"}, "software_transactional_memory.md": {"stm"}, "virtual_memory.md": {"vmem"}, "journaling_filesystem.md": {"journalfs"}, "calvin.md": {"calvin"}, "epaxos.md": {"epaxos"}, "kademlia.md": {"kademlia"},
 	"transparency_log.md": {"translog"}, "byzantine.md": {"bftkv"},
 	"zero_knowledge.md": {"sigma"}, "stark.md": {"stark"}, "ledger.md": {"ledger"},
 	"object_store.md": {"objstore"}, "zkvm.md": {"zkvm"}, "compiler.md": {"zkc"},

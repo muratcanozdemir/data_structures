@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with twenty-eight systems built from them.
+with twenty-nine systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -43,6 +43,7 @@ with twenty-eight systems built from them.
 | Stream processor | event-time windows over a topic, checkpoints, exactly-once output |
 | Reliable UDP | retransmission, flow control, Reno and BBR, compared with TCP |
 | Allocator and GC | slab and page allocator, precise mark-sweep, checked against a model and by fuzzing |
+| Bε-tree | a tree whose nodes buffer changes and pass them down together, with upserts that read nothing, checkpoints by copy-on-write and a power cut tested after every disk change |
 | Lock-free structures | Treiber stack, Michael-Scott queue, lock-free skip list, hazard pointers, checked for linearizability |
 | FM-index | substring search in a space near the text's own: suffix array by induced sorting, wavelet matrix, rank and select |
 | SAT solver | conflict-driven clause learning, with proofs of unsatisfiability that a separate checker replays |

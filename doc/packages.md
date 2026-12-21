@@ -7,7 +7,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | Package | What it is | Builds on | Built on by |
 |---|---|---|---|
 | `art` | A sorted map from string keys, an adaptive radix tree (Leis, Kemper and Neumann, 2013). | `telemetry` | `cmd/art` |
-| `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | `bftkv`, `stream`, `workflow` |
+| `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | `bftkv`, `stm`, `stream`, `workflow` |
 | `betree` | A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015). | `disk`, `gobs`, `lru`, `record`, `telemetry` | `cmd/betree` |
 | `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
 | `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
@@ -42,6 +42,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/sched` | Runs two jobs on work-stealing pools of different sizes and prints how the work was shared: for a loop whose items cost more as the index grows, how uneven the load is against cutting the loop into equal parts in advance, and for a tree of uneven shape, how many tasks ran where they were forked and how many were stolen. | `sched`, `telemetry` | - |
 | `cmd/search` | Crawls a set of sites, indexes them and serves a search page. | `lsm`, `minilm`, `search`, `serve`, `telemetry` | - |
 | `cmd/sqldb` | An interactive shell for the database. | `sqldb`, `telemetry` | - |
+| `cmd/stm` | Runs two jobs on transactional memory and prints what happened. | `stm`, `telemetry` | - |
 | `cmd/stream` | Runs one windowed aggregation over a broker topic. | `serve`, `stream`, `telemetry` | - |
 | `cmd/translog` | Runs a transparency log and its witnesses: all those in the config file, or with -id just one. | `serve`, `telemetry`, `translog` | - |
 | `cmd/workflow` | Runs the tasks in a workflow file, skipping unchanged ones. | `telemetry`, `workflow` | - |
@@ -103,8 +104,9 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `spanner` | Runs transactions across Raft groups in the way of Google's Spanner: with no central clock. | `gobs`, `group`, `ring`, `telemetry` | - |
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
+| `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 75 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 77 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

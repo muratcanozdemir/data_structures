@@ -307,6 +307,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/stm",
+  "doc": "Runs two jobs on transactional memory and prints what happened.",
+  "uses": [
+   "stm",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/stream",
   "doc": "Runs one windowed aggregation over a broker topic.",
   "uses": [
@@ -814,6 +822,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "stm",
+  "doc": "Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all.",
+  "uses": [
+   "backoff",
+   "telemetry"
+  ]
+ },
+ {
   "name": "stream",
   "doc": "A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once.",
   "uses": [
@@ -1096,6 +1112,14 @@ var capstoneChapters = [
   "section": "Machines and memory",
   "roots": [
    "sched"
+  ]
+ },
+ {
+  "file": "software_transactional_memory.md",
+  "title": "Transactional memory",
+  "section": "Machines and memory",
+  "roots": [
+   "stm"
   ]
  },
  {

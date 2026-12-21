@@ -537,6 +537,12 @@ var commands = map[string]func(t *testing.T, dir string){
 			t.Error("too few keys were accepted")
 		}
 	},
+	"persist": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "", "persist", "-n", "1000"), "nodes made by Set")
+		if _, err := run(t, dir, "", "persist", "-n", "3"); err == nil {
+			t.Error("too few entries were accepted")
+		}
+	},
 	"learned": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "learned", "-n", "500"), "pgm eps=32")
 		if _, err := run(t, dir, "", "learned", "-n", "3"); err == nil {

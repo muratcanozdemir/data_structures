@@ -9,6 +9,7 @@
 - [Skip list](skip_list.md)
 - [Union-find](union_find.md)
 - [Graph algorithms](graph.md)
+- [Persistent structures](persistent.md)
 
 # Search and spatial
 

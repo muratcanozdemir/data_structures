@@ -242,6 +242,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/persist",
+  "doc": "Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make.",
+  "uses": [
+   "persist",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/pkgmap",
   "doc": "Writes the table of capstone packages: what each is for, what it builds on, and what builds on it.",
   "uses": []
@@ -618,6 +626,13 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "persist",
+  "doc": "Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "poseidon",
   "doc": "A hash made of field arithmetic, so that a STARK can prove it was computed.",
   "uses": [
@@ -883,6 +898,14 @@ var capstoneChapters = [
   "title": "Graph algorithms",
   "section": "Core structures",
   "roots": []
+ },
+ {
+  "file": "persistent.md",
+  "title": "Persistent structures",
+  "section": "Core structures",
+  "roots": [
+   "persist"
+  ]
  },
  {
   "file": "trie.md",

@@ -42,6 +42,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp`, `telemetry` | - |
 | `cmd/objstore` | Runs the erasure-coded object store: every node in the config file, or with -id just one. | `objstore`, `serve`, `telemetry` | - |
 | `cmd/oblivious` | Counts what three layouts of memory cost in blocks fetched by a small cache: a search tree stored sorted, by levels and in van Emde Boas order; a matrix transpose done by rows and by halving; and a packed-memory array filled in four orders. | `oblivious`, `telemetry` | - |
+| `cmd/parsegen` | Makes parsers from a grammar. | `parsegen`, `telemetry` | - |
 | `cmd/persist` | Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make. | `persist`, `telemetry` | - |
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
 | `cmd/pregel` | Runs three graph algorithms written for one vertex and prints what each cost: how many supersteps it took, what combining messages saves, how the traffic between workers grows with their number, and what a lost worker costs at different distances between checkpoints. | `pregel`, `telemetry` | - |
@@ -98,6 +99,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
 | `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
+| `parsegen` | Makes parsers from context-free grammars, in two ways. | `telemetry` | `cmd/parsegen` |
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
 | `persist` | Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch. | `telemetry` | `cmd/persist` |
 | `poseidon` | A hash made of field arithmetic, so that a STARK can prove it was computed. | `stark` | `ledger` |
@@ -123,7 +125,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 95 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 97 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

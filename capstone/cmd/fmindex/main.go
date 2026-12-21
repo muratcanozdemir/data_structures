@@ -43,7 +43,7 @@ func run(args []string, rate, context, show int, save, load string, out io.Write
 		}
 	} else {
 		if len(args) == 0 {
-			return fmt.Errorf("usage: fmindex [flags] file pattern... | fmindex -load index pattern...")
+			return fmt.Errorf("usage: fmindex [flags] file pattern, or fmindex -load index pattern")
 		}
 		text, err := os.ReadFile(args[0])
 		if err != nil {

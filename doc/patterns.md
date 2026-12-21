@@ -291,6 +291,7 @@ encoding and memory management, are described on their own pages.
 | [Work-stealing scheduler](work_stealing.md) |  |
 | [Transactional memory](software_transactional_memory.md) |  |
 | [Virtual memory](virtual_memory.md) |  |
+| [Journaling filesystem](journaling_filesystem.md) | [crash safety](#survive-a-crash-or-a-damaged-file) |
 | [SAT solver](sat_solver.md) |  |
 | [FM-index](fm_index.md) |  |
 | [Adaptive radix tree](adaptive_radix_tree.md) |  |

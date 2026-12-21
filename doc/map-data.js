@@ -189,6 +189,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/journalfs",
+  "doc": "Cuts the power to a filesystem at every step of a workload and prints what was left: for each way of journaling, how many cuts left a disk that disagreed with itself, how many left files that were wrong, and what the writes and flushes that bought this came to.",
+  "uses": [
+   "journalfs",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/kvnode",
   "doc": "Runs one node of the key-value store.",
   "uses": [
@@ -515,6 +523,13 @@ var capstonePackages = [
    "disk",
    "gobs",
    "record",
+   "telemetry"
+  ]
+ },
+ {
+  "name": "journalfs",
+  "doc": "A small filesystem with a journal, on a block device that can lose power: files and directories made of inodes, bitmaps and data blocks, and a log in which every change is written, and made safe, before it goes where it belongs.",
+  "uses": [
    "telemetry"
   ]
  },
@@ -1146,6 +1161,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "journaling_filesystem.md",
+  "title": "Journaling filesystem",
+  "section": "Machines and memory",
+  "roots": [
+   "journalfs"
+  ]
+ },
+ {
   "file": "sat_solver.md",
   "title": "SAT solver",
   "section": "Languages and solvers",
@@ -1514,6 +1537,7 @@ var capstonePatterns = [
    "byzantine.md",
    "ledger.md",
    "object_store.md",
+   "journaling_filesystem.md",
    "b_epsilon_tree.md"
   ],
   "packages": [

@@ -16,7 +16,7 @@ encoding and memory management, are described on their own pages.
 ### Keep copies that agree
 
 - **Mechanism:** [Raft](raft.md): one replicated log, applied in order
-- **In:** [the key-value store](capstone.md), and the broker, object store, distributed SQL and [the deterministic database](calvin.md). [The lock service](lock_service.md) does the same with [Multi-Paxos](paxos.md)
+- **In:** [the key-value store](capstone.md), and the broker, object store, distributed SQL and [the deterministic database](calvin.md). [Egalitarian Paxos](epaxos.md) agrees without a leader, and only on the order of commands that interfere. [The lock service](lock_service.md) does the same with [Multi-Paxos](paxos.md)
 - **Guarantees:** a history of operations on the key-value store is linearizable.
 - **Assumes:** servers stop and never lie, synced data survives, and a majority can talk for progress.
 - **Does not cover:** a replica that lies, or damage repaired in place: the node refuses to start.
@@ -301,6 +301,7 @@ encoding and memory management, are described on their own pages.
 | [Bε-tree](b_epsilon_tree.md) | [crash safety](#survive-a-crash-or-a-damaged-file) |
 | [Transactions without a central clock](spanner.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |
 | [Transactions agreed before they run](calvin.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice) |
+| [Consensus with no leader](epaxos.md) | [copies](#keep-copies-that-agree) |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the
 table does not repeat it. One gap cuts across it: access control is out of

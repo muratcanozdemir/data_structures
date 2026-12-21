@@ -77,6 +77,7 @@
 - [Distributed SQL](distributed_sql.md)
 - [Transactions without a central clock](spanner.md)
 - [Transactions agreed before they run](calvin.md)
+- [Consensus with no leader](epaxos.md)
 - [Message broker](broker.md)
 - [Stream processor](stream_processor.md)
 - [Collaborative editor](editor.md)

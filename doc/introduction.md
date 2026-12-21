@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Thirty-two capstones, written in Go, put these to work. They run from storage
+Thirty-three capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -21,6 +21,9 @@ checks them:
   but extends into a new version, which shares with the old one all it did not touch,
 - a [learned index](learned_index.md) that finds a key by predicting its place in
   the sorted array, where a tree would search for it,
+- [cache-oblivious layouts](cache_oblivious.md): a search tree, a transpose and an
+  ordered file with gaps that fetch few blocks from a slow memory, whatever the
+  size of the block,
 - a [Bε-tree](b_epsilon_tree.md) that buffers writes in its nodes and sends them down
   together, so that an insert costs a fraction of a page write,
 - an [object store](object_store.md) that survives losing disks,

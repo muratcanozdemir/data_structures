@@ -16,6 +16,7 @@
 - [Trie](trie.md)
 - [Adaptive radix tree](adaptive_radix_tree.md)
 - [Learned index](learned_index.md)
+- [Cache-oblivious layouts](cache_oblivious.md)
 - [Quadtree](quadtree.md)
 - [Geohash](geohash.md)
 - [FM-index](fm_index.md)

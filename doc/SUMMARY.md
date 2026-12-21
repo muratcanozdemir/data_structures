@@ -50,6 +50,7 @@
 
 - [SAT solver](sat_solver.md)
 - [Type inference](type_inference.md)
+- [An optimizing back end](optimizing_compiler.md)
 
 # Partitioning and rate limiting
 

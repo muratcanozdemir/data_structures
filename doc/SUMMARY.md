@@ -43,6 +43,7 @@
 - [Lock-free structures](lock_free.md)
 - [Work-stealing scheduler](work_stealing.md)
 - [Transactional memory](software_transactional_memory.md)
+- [Virtual memory](virtual_memory.md)
 
 # Languages and solvers
 

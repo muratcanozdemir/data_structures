@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with thirty-five systems built from them.
+with thirty-six systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -50,6 +50,7 @@ with thirty-five systems built from them.
 | Cache-oblivious layouts | a search tree in van Emde Boas order, a transpose that halves its larger side, and a packed-memory array, with a simulated cache that counts the blocks each one fetches, for any block size |
 | Work-stealing scheduler | a Chase-Lev deque, and a pool of workers that run what they fork and steal only when idle, with fork, join and a parallel loop |
 | Transactional memory | transactions on shared variables that take effect whole or not at all, with a version clock so that no transaction sees a broken state, and waiting and choosing that compose |
+| Virtual memory | a three-level page table, a TLB with address space numbers, demand paging to swap under FIFO, LRU and clock, and fork that copies a page only when it is written, with a replay of reference strings against Belady's best |
 | Lock-free structures | Treiber stack, Michael-Scott queue, lock-free skip list, hazard pointers, checked for linearizability |
 | FM-index | substring search in a space near the text's own: suffix array by induced sorting, wavelet matrix, rank and select |
 | SAT solver | conflict-driven clause learning, with proofs of unsatisfiability that a separate checker replays |

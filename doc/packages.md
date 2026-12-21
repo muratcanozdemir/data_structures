@@ -45,6 +45,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/stm` | Runs two jobs on transactional memory and prints what happened. | `stm`, `telemetry` | - |
 | `cmd/stream` | Runs one windowed aggregation over a broker topic. | `serve`, `stream`, `telemetry` | - |
 | `cmd/translog` | Runs a transparency log and its witnesses: all those in the config file, or with -id just one. | `serve`, `telemetry`, `translog` | - |
+| `cmd/vmem` | Runs four jobs on the virtual memory simulator and prints what each cost: Belady's string under each policy, three workloads under each policy, a TLB faced with working sets of growing size, and a fork whose child writes to a part of what it shares. | `telemetry`, `vmem` | - |
 | `cmd/workflow` | Runs the tasks in a workflow file, skipping unchanged ones. | `telemetry`, `workflow` | - |
 | `cmd/zk` | Shows the proofs at work: owning a key, moving hidden amounts, and proving a long computation without revealing where it started. | `sigma`, `stark`, `telemetry` | - |
 | `cmd/zkvm` | Runs a program, proves a run, or checks a proof. | `stark`, `telemetry`, `zkc`, `zkvm` | - |
@@ -106,12 +107,13 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 77 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 79 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |
 | `unionfind` | Tracks disjoint sets of the integers 0..n-1. | - | `proximity`, `workflow` |
 | `vclock` | Implements vector clocks. | - | `dynamo`, `editor` |
+| `vmem` | Simulates virtual memory: address spaces whose pages are mapped by a three-level page table, a cache of xlat that sits in front of it, a small physical memory shared by all spaces, and swap behind it, with a choice of policy for which page to push out, pages shared copy-on-write after a fork, and counts of what each of these costs. | `telemetry` | `cmd/vmem` |
 | `workflow` | Runs a graph of tasks, in parallel where it can, and skips those whose command and inputs are unchanged since an earlier success. | `backoff`, `disk`, `heap`, `merkle`, `record`, `telemetry`, `unionfind` | `cmd/workflow` |
 | `zkc` | A small typed language that compiles to the zkvm's assembly, so that a program written in it can be run and proved. | `telemetry`, `zkvm` | `cmd/zkvm` |
 | `zkvm` | A small computer whose runs can be proved: a STARK shows that a program, started with these inputs, halted with these outputs, to someone who does not run it and learns nothing of what it did in between. | `stark`, `telemetry` | `cmd/zkvm`, `zkc` |

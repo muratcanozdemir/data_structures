@@ -333,6 +333,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/vmem",
+  "doc": "Runs four jobs on the virtual memory simulator and prints what each cost: Belady's string under each policy, three workloads under each policy, a TLB faced with working sets of growing size, and a fork whose child writes to a part of what it shares.",
+  "uses": [
+   "telemetry",
+   "vmem"
+  ]
+ },
+ {
   "name": "cmd/workflow",
   "doc": "Runs the tasks in a workflow file, skipping unchanged ones.",
   "uses": [
@@ -878,6 +886,13 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "vmem",
+  "doc": "Simulates virtual memory: address spaces whose pages are mapped by a three-level page table, a cache of xlat that sits in front of it, a small physical memory shared by all spaces, and swap behind it, with a choice of policy for which page to push out, pages shared copy-on-write after a fork, and counts of what each of these costs.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "workflow",
   "doc": "Runs a graph of tasks, in parallel where it can, and skips those whose command and inputs are unchanged since an earlier success.",
   "uses": [
@@ -1120,6 +1135,14 @@ var capstoneChapters = [
   "section": "Machines and memory",
   "roots": [
    "stm"
+  ]
+ },
+ {
+  "file": "virtual_memory.md",
+  "title": "Virtual memory",
+  "section": "Machines and memory",
+  "roots": [
+   "vmem"
   ]
  },
  {

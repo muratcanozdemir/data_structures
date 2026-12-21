@@ -338,6 +338,9 @@ func (m *Mem) MkdirAll(path string) error {
 	if path == "/" {
 		return nil
 	}
+	if !filepath.IsAbs(path) { // it would never reach the root
+		return &fs.PathError{Op: "mkdir", Path: path, Err: fs.ErrInvalid}
+	}
 	parent := filepath.Dir(path)
 	if err := m.MkdirAll(parent); err != nil {
 		return err

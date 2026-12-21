@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with forty-one systems built from them.
+with forty-two systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -34,6 +34,7 @@ with forty-one systems built from them.
 | Leaderless consensus | Egalitarian Paxos: any replica orders a command, one round trip when nothing interferes, recovery of unfinished commands, and execution from the dependency graph |
 | Distributed hash table | Kademlia: XOR distance, k-buckets, iterative lookup, joining, caching, and values republished so that they outlive the nodes that held them |
 | Incremental dataflow | queries kept up to date from changes: map, join, aggregates and fixed points that stay right under deletions |
+| Graph processing | Pregel: vertex programs in supersteps, combiners, aggregators, PageRank and shortest paths, and recovery from checkpoints |
 | Search engine | polite crawler, inverted index, PageRank, search by meaning and hybrid ranking by rank fusion |
 | Collaborative editor | a sequence CRDT in browsers, offline editing, gossiping servers |
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |

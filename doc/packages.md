@@ -43,6 +43,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/oblivious` | Counts what three layouts of memory cost in blocks fetched by a small cache: a search tree stored sorted, by levels and in van Emde Boas order; a matrix transpose done by rows and by halving; and a packed-memory array filled in four orders. | `oblivious`, `telemetry` | - |
 | `cmd/persist` | Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make. | `persist`, `telemetry` | - |
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
+| `cmd/pregel` | Runs three graph algorithms written for one vertex and prints what each cost: how many supersteps it took, what combining messages saves, how the traffic between workers grows with their number, and what a lost worker costs at different distances between checkpoints. | `pregel`, `telemetry` | - |
 | `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve`, `telemetry` | - |
 | `cmd/sat` | Reads a formula in DIMACS CNF format, from the file named or from standard input, and prints what a solver competition expects: a line "s SATISFIABLE" and the model as "v" lines, or "s UNSATISFIABLE". | `sat`, `telemetry` | - |
 | `cmd/sched` | Runs two jobs on work-stealing pools of different sizes and prints how the work was shared: for a loop whose items cost more as the index grows, how uneven the load is against cutting the loop into equal parts in advance, and for a tree of uneven shape, how many tasks ran where they were forked and how many were stolen. | `sched`, `telemetry` | - |
@@ -59,7 +60,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `compare` | Holds two experiments: the same network partition run against the Raft store (kv) and the leaderless store (dynamo), recording what clients experience, and the same queries timed on the row store (sqldb) and the column store (columnar). | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
 | `dataflow` | Keeps the answers to queries up to date as their input changes, doing work for what changed and not for all there is. | `telemetry` | `cmd/dataflow` |
-| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 20 packages, among them `betree`, `bftkv`, `bftnode` |
+| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 21 packages, among them `betree`, `bftkv`, `bftnode` |
 | `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |
 | `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `telemetry`, `vclock` | `cmd/dynamonode`, `compare` |
 | `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `telemetry`, `vclock` | `cmd/editor` |
@@ -69,7 +70,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch`, `telemetry` | `cmd/gateway` |
 | `gcheap` | A toy memory manager: a slab allocator over a flat array of words, and a mark-sweep collector that finds live objects precisely. | `telemetry` | - |
 | `geohash` | Encodes coordinates as short strings with shared prefixes. | - | `proximity` |
-| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 16 packages, among them `betree`, `broker`, `calvin` |
+| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 17 packages, among them `betree`, `broker`, `calvin` |
 | `gossip` | Detects failed nodes by spreading heartbeat counters between random pairs of peers. | - | 6 packages, among them `dynamo`, `editor`, `gateway` |
 | `group` | Runs Raft groups over HTTP. | `disk`, `outbox`, `raft`, `telemetry` | 6 packages, among them `broker`, `cmd/distsql`, `distsql` |
 | `heap` | A binary min-heap. | - | 9 packages, among them `hnsw`, `kademlia`, `proximity` |
@@ -97,11 +98,12 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
 | `persist` | Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch. | `telemetry` | `cmd/persist` |
 | `poseidon` | A hash made of field arithmetic, so that a STARK can prove it was computed. | `stark` | `ledger` |
+| `pregel` | Runs graph algorithms in the manner of Pregel (Malewicz and others, 2010). | `disk`, `gobs`, `record`, `telemetry` | `cmd/pregel` |
 | `proximity` | Answers "what is near me", "what starts with this" and "how do I get there" over a city map. | `geohash`, `heap`, `jsonhttp`, `quadtree`, `telemetry`, `trie`, `unionfind` | `cmd/proximity` |
 | `quadtree` | Indexes points in a plane. | `heap` | `proximity` |
 | `raft` | Implements the Raft consensus algorithm as a state machine with no goroutines, clocks or network of its own. | `disk`, `gobs`, `record` | 5 packages, among them `calvin`, `distsql`, `group` |
 | `reconcile` | Finds what differs between two sets of (key, digest) pairs by range-based set reconciliation (Meyer, 2022). | - | `dynamo` |
-| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 14 packages, among them `betree`, `bptree`, `cmd/fmindex` |
+| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 15 packages, among them `betree`, `bptree`, `cmd/fmindex` |
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 7 packages, among them `broker`, `distsql`, `dynamo` |
 | `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare` |
@@ -117,7 +119,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 89 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 91 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

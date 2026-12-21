@@ -312,6 +312,14 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "cmd/pregel",
+  "doc": "Runs three graph algorithms written for one vertex and prints what each cost: how many supersteps it took, what combining messages saves, how the traffic between workers grows with their number, and what a lost worker costs at different distances between checkpoints.",
+  "uses": [
+   "pregel",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/proximity",
   "doc": "Serves the map page and its API.",
   "uses": [
@@ -755,6 +763,16 @@ var capstonePackages = [
   "doc": "A hash made of field arithmetic, so that a STARK can prove it was computed.",
   "uses": [
    "stark"
+  ]
+ },
+ {
+  "name": "pregel",
+  "doc": "Runs graph algorithms in the manner of Pregel (Malewicz and others, 2010).",
+  "uses": [
+   "disk",
+   "gobs",
+   "record",
+   "telemetry"
   ]
  },
  {
@@ -1409,6 +1427,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "pregel.md",
+  "title": "Graph processing in supersteps",
+  "section": "Replicated systems",
+  "roots": [
+   "pregel"
+  ]
+ },
+ {
   "file": "editor.md",
   "title": "Collaborative editor",
   "section": "Replicated systems",
@@ -1635,7 +1661,8 @@ var capstonePatterns = [
    "ledger.md",
    "object_store.md",
    "journaling_filesystem.md",
-   "b_epsilon_tree.md"
+   "b_epsilon_tree.md",
+   "pregel.md"
   ],
   "packages": [
    "record",

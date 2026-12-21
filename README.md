@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with thirty-one systems built from them.
+with thirty-two systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -46,6 +46,7 @@ with thirty-one systems built from them.
 | Bε-tree | a tree whose nodes buffer changes and pass them down together, with upserts that read nothing, checkpoints by copy-on-write and a power cut tested after every disk change |
 | Adaptive radix tree | a trie with nodes of four sizes, compressed paths and keys kept whole when alone, scanned in order and by prefix |
 | Learned index | a line fitted through the keys that says where a key lies, to within a bound, in a PGM-index, beside a two-stage model index that has no bound, and a set that takes insertions |
+| Persistent structures | a hash trie and a finger tree that are never changed in place: an update makes a new version that shares all it can with the old one, and a builder that changes its own nodes in place |
 | Lock-free structures | Treiber stack, Michael-Scott queue, lock-free skip list, hazard pointers, checked for linearizability |
 | FM-index | substring search in a space near the text's own: suffix array by induced sorting, wavelet matrix, rank and select |
 | SAT solver | conflict-driven clause learning, with proofs of unsatisfiability that a separate checker replays |

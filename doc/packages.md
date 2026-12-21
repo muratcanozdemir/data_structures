@@ -34,6 +34,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/lockd` | Runs one node of the lock service. | `lockd`, `serve`, `telemetry` | - |
 | `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp`, `telemetry` | - |
 | `cmd/objstore` | Runs the erasure-coded object store: every node in the config file, or with -id just one. | `objstore`, `serve`, `telemetry` | - |
+| `cmd/persist` | Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make. | `persist`, `telemetry` | - |
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
 | `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve`, `telemetry` | - |
 | `cmd/sat` | Reads a formula in DIMACS CNF format, from the file named or from standard input, and prints what a solver competition expects: a line "s SATISFIABLE" and the model as "v" lines, or "s UNSATISFIABLE". | `sat`, `telemetry` | - |
@@ -79,6 +80,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
+| `persist` | Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch. | `telemetry` | `cmd/persist` |
 | `poseidon` | A hash made of field arithmetic, so that a STARK can prove it was computed. | `stark` | `ledger` |
 | `proximity` | Answers "what is near me", "what starts with this" and "how do I get there" over a city map. | `geohash`, `heap`, `jsonhttp`, `quadtree`, `telemetry`, `trie`, `unionfind` | `cmd/proximity` |
 | `quadtree` | Indexes points in a plane. | `heap` | `proximity` |
@@ -98,7 +100,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 69 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 71 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

@@ -39,6 +39,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
 | `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve`, `telemetry` | - |
 | `cmd/sat` | Reads a formula in DIMACS CNF format, from the file named or from standard input, and prints what a solver competition expects: a line "s SATISFIABLE" and the model as "v" lines, or "s UNSATISFIABLE". | `sat`, `telemetry` | - |
+| `cmd/sched` | Runs two jobs on work-stealing pools of different sizes and prints how the work was shared: for a loop whose items cost more as the index grows, how uneven the load is against cutting the loop into equal parts in advance, and for a tree of uneven shape, how many tasks ran where they were forked and how many were stolen. | `sched`, `telemetry` | - |
 | `cmd/search` | Crawls a set of sites, indexes them and serves a search page. | `lsm`, `minilm`, `search`, `serve`, `telemetry` | - |
 | `cmd/sqldb` | An interactive shell for the database. | `sqldb`, `telemetry` | - |
 | `cmd/stream` | Runs one windowed aggregation over a broker topic. | `serve`, `stream`, `telemetry` | - |
@@ -93,6 +94,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `ring` | Maps keys to shards by consistent hashing. | - | 7 packages, among them `broker`, `distsql`, `dynamo` |
 | `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare` |
 | `sat` | Decides whether a boolean formula can be made true. | `heap`, `telemetry` | `cmd/sat` |
+| `sched` | A work-stealing scheduler: a pool of workers, each with a deque of tasks that it runs from one end while idle workers steal from the other (Blumofe and Leiserson, 1999; the deque is Chase and Lev's, 2005). | `telemetry` | `cmd/sched` |
 | `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `breaker`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `telemetry`, `trie` | `cmd/search` |
 | `serve` | Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns. | `record`, `telemetry` | 14 packages, among them `cmd/bftkv`, `cmd/broker`, `cmd/distsql` |
 | `sigma` | Proves statements about secret numbers without revealing them: Schnorr proofs of knowledge, Pedersen commitments, proofs that a committed number is in a range, and a transfer of hidden amounts built from them. | `telemetry`, `transcript` | `cmd/zk` |
@@ -102,7 +104,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 73 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 75 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

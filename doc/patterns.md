@@ -288,6 +288,7 @@ encoding and memory management, are described on their own pages.
 | [Reliable UDP](reliable_udp.md) | [lost packet](#recover-from-a-lost-packet), [flow control](#do-not-overrun-a-slow-receiver) |
 | [Allocator and GC](memory_manager.md) |  |
 | [Lock-free structures](lock_free.md) |  |
+| [SAT solver](sat_solver.md) |  |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the
 table does not repeat it. One gap cuts across it: access control is out of

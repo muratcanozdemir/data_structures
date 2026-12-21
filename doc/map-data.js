@@ -203,6 +203,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/sat",
+  "doc": "Reads a formula in DIMACS CNF format, from the file named or from standard input, and prints what a solver competition expects: a line \"s SATISFIABLE\" and the model as \"v\" lines, or \"s UNSATISFIABLE\".",
+  "uses": [
+   "sat",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/search",
   "doc": "Crawls a set of sites, indexes them and serves a search page.",
   "uses": [
@@ -609,6 +617,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "sat",
+  "doc": "Decides whether a boolean formula can be made true.",
+  "uses": [
+   "heap",
+   "telemetry"
+  ]
+ },
+ {
   "name": "search",
   "doc": "A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page.",
   "uses": [
@@ -900,6 +916,14 @@ var capstoneChapters = [
   "section": "Machines and memory",
   "roots": [
    "lockfree"
+  ]
+ },
+ {
+  "file": "sat_solver.md",
+  "title": "SAT solver",
+  "section": "Languages and solvers",
+  "roots": [
+   "sat"
   ]
  },
  {

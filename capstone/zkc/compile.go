@@ -28,6 +28,7 @@ type gen struct {
 	scopes []map[string]*variable
 	labels int
 	memory int // the first free address
+	limit  int // registers there are to use
 }
 
 // Compile turns source into zkvm assembly.
@@ -36,7 +37,7 @@ func Compile(source string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return generate(t)
+	return generate(t, registers)
 }
 
 // Build compiles source and assembles it.
@@ -54,7 +55,7 @@ func Build(source string) (_ zkvm.Program, err error) {
 	return p, nil
 }
 
-func generate(t tree) (asm string, err error) {
+func generate(t tree, limit int) (asm string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(compileError)
@@ -64,7 +65,7 @@ func generate(t tree) (asm string, err error) {
 			err = e
 		}
 	}()
-	g := &gen{scopes: []map[string]*variable{{}}}
+	g := &gen{scopes: []map[string]*variable{{}}, limit: limit}
 	if len(t.inputs) > registers {
 		return "", fmt.Errorf("zkc: at most %d inputs", registers)
 	}
@@ -117,7 +118,7 @@ func (g *gen) lookup(name string) *variable {
 }
 
 func (g *gen) alloc(line int) int {
-	if g.top >= registers {
+	if g.top >= g.limit {
 		g.fail(line, "out of registers: too many variables and too deep an expression")
 	}
 	g.top++

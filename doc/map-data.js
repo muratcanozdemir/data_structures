@@ -372,6 +372,16 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/ssa",
+  "doc": "Compiles zkc programs to the zkvm's assembly by way of static single assignment form.",
+  "uses": [
+   "ssa",
+   "telemetry",
+   "zkc",
+   "zkvm"
+  ]
+ },
+ {
   "name": "cmd/stm",
   "doc": "Runs two jobs on transactional memory and prints what happened.",
   "uses": [
@@ -932,6 +942,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "ssa",
+  "doc": "The middle and back of a compiler.",
+  "uses": [
+   "telemetry",
+   "zkvm"
+  ]
+ },
+ {
   "name": "stark",
   "doc": "Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values.",
   "uses": [
@@ -1020,6 +1038,7 @@ var capstonePackages = [
   "name": "zkc",
   "doc": "A small typed language that compiles to the zkvm's assembly, so that a program written in it can be run and proved.",
   "uses": [
+   "ssa",
    "telemetry",
    "zkvm"
   ]
@@ -1278,6 +1297,14 @@ var capstoneChapters = [
   "section": "Languages and solvers",
   "roots": [
    "infer"
+  ]
+ },
+ {
+  "file": "optimizing_compiler.md",
+  "title": "An optimizing back end",
+  "section": "Languages and solvers",
+  "roots": [
+   "ssa"
   ]
  },
  {

@@ -222,6 +222,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/infer",
+  "doc": "Reads a program in a small functional language, prints the type of everything it defines without having been told any, and runs it.",
+  "uses": [
+   "infer",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/journalfs",
   "doc": "Cuts the power to a filesystem at every step of a workload and prints what was left: for each way of journaling, how many cuts left a disk that disagreed with itself, how many left files that were wrong, and what the writes and flushes that bought this came to.",
   "uses": [
@@ -586,6 +594,13 @@ var capstonePackages = [
    "disk",
    "gobs",
    "record",
+   "telemetry"
+  ]
+ },
+ {
+  "name": "infer",
+  "doc": "Finds the types of programs in a small functional language without being told any, by the method of Hindley (1969) and Milner (1978), and runs them.",
+  "uses": [
    "telemetry"
   ]
  },
@@ -1255,6 +1270,14 @@ var capstoneChapters = [
   "section": "Languages and solvers",
   "roots": [
    "sat"
+  ]
+ },
+ {
+  "file": "type_inference.md",
+  "title": "Type inference",
+  "section": "Languages and solvers",
+  "roots": [
+   "infer"
   ]
  },
  {

@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with forty-two systems built from them.
+with forty-three systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -35,6 +35,7 @@ with forty-two systems built from them.
 | Distributed hash table | Kademlia: XOR distance, k-buckets, iterative lookup, joining, caching, and values republished so that they outlive the nodes that held them |
 | Incremental dataflow | queries kept up to date from changes: map, join, aggregates and fixed points that stay right under deletions |
 | Graph processing | Pregel: vertex programs in supersteps, combiners, aggregators, PageRank and shortest paths, and recovery from checkpoints |
+| Type inference | Hindley-Milner for a small functional language: unification, let-polymorphism, errors with positions, and an evaluator that shows what the types promise |
 | Search engine | polite crawler, inverted index, PageRank, search by meaning and hybrid ranking by rank fusion |
 | Collaborative editor | a sequence CRDT in browsers, offline editing, gossiping servers |
 | Correctness lab | replayable crashes and partitions, with a linearizability checker |

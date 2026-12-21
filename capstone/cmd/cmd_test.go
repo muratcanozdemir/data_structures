@@ -591,6 +591,12 @@ var commands = map[string]func(t *testing.T, dir string){
 			t.Error("too few vertices were accepted")
 		}
 	},
+	"infer": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "", "infer"), "int * bool list")
+		if _, err := run(t, dir, "", "infer", "nothing.ml"); err == nil {
+			t.Error("a missing file was accepted")
+		}
+	},
 	"stm": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "stm", "-n", "100", "-workers", "2"), "0 saw another total")
 		if _, err := run(t, dir, "", "stm", "-accounts", "1"); err == nil {

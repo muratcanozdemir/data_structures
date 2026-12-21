@@ -668,6 +668,16 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "spanner",
+  "doc": "Runs transactions across Raft groups in the way of Google's Spanner: with no central clock.",
+  "uses": [
+   "gobs",
+   "group",
+   "ring",
+   "telemetry"
+  ]
+ },
+ {
   "name": "sqldb",
   "doc": "A small SQL database with multi-version concurrency control.",
   "uses": [
@@ -1040,6 +1050,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "spanner.md",
+  "title": "Transactions without a central clock",
+  "section": "Replicated systems",
+  "roots": [
+   "spanner"
+  ]
+ },
+ {
   "file": "broker.md",
   "title": "Message broker",
   "section": "Replicated systems",
@@ -1214,7 +1232,8 @@ var capstonePatterns = [
    "paxos.md",
    "broker.md",
    "distributed_sql.md",
-   "object_store.md"
+   "object_store.md",
+   "spanner.md"
   ],
   "packages": []
  },
@@ -1233,7 +1252,8 @@ var capstonePatterns = [
   "group": "Coordination and consistency",
   "anchor": "commit-across-shards",
   "chapters": [
-   "distributed_sql.md"
+   "distributed_sql.md",
+   "spanner.md"
   ],
   "packages": []
  },
@@ -1289,7 +1309,8 @@ var capstonePatterns = [
   "anchor": "isolate-concurrent-transactions",
   "chapters": [
    "sql_database.md",
-   "distributed_sql.md"
+   "distributed_sql.md",
+   "spanner.md"
   ],
   "packages": []
  },
@@ -1303,7 +1324,8 @@ var capstonePatterns = [
    "dynamo.md",
    "broker.md",
    "distributed_sql.md",
-   "object_store.md"
+   "object_store.md",
+   "spanner.md"
   ],
   "packages": []
  },
@@ -1365,7 +1387,8 @@ var capstonePatterns = [
    "byzantine.md",
    "ledger.md",
    "transparency_log.md",
-   "stream_processor.md"
+   "stream_processor.md",
+   "spanner.md"
   ],
   "packages": []
  },

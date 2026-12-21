@@ -34,7 +34,7 @@ encoding and memory management, are described on their own pages.
 ### Commit across shards
 
 - **Mechanism:** two-phase commit, with the decision in one shard's Raft log
-- **In:** [distributed SQL](distributed_sql.md)
+- **In:** [distributed SQL](distributed_sql.md) and [transactions without a central clock](spanner.md)
 - **Guarantees:** a transaction commits on every shard or none, also if its coordinator is lost.
 - **Assumes:** each Raft group is a reliable log, and clocks run at about the right rate.
 - **Does not cover:** availability while keys move: writes to them abort.
@@ -72,7 +72,7 @@ encoding and memory management, are described on their own pages.
 ### Isolate concurrent transactions
 
 - **Mechanism:** multi-version concurrency control, with conflicts found at commit
-- **In:** [the SQL database](sql_database.md) and [distributed SQL](distributed_sql.md)
+- **In:** [the SQL database](sql_database.md), [distributed SQL](distributed_sql.md) and [transactions without a central clock](spanner.md)
 - **Guarantees:** a snapshot does not move and two writers of a row cannot both commit. The serializable level also refuses write skew.
 - **Assumes:** the application retries a transaction that is refused.
 - **Does not cover:** write skew under snapshot isolation, which is the weaker of the two levels.
@@ -289,6 +289,7 @@ encoding and memory management, are described on their own pages.
 | [Allocator and GC](memory_manager.md) |  |
 | [Lock-free structures](lock_free.md) |  |
 | [SAT solver](sat_solver.md) |  |
+| [Transactions without a central clock](spanner.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |
 
 Every server [shows what it does](#see-what-a-running-system-does), so the
 table does not repeat it. One gap cuts across it: access control is out of

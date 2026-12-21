@@ -151,6 +151,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/dataflow",
+  "doc": "Keeps two queries up to date as their input changes and compares the work with running them again: totals of sales by region, over a join, and the nodes that can be reached in a graph, a fixed point.",
+  "uses": [
+   "dataflow",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/distsql",
   "doc": "Runs one node of the distributed SQL database.",
   "uses": [
@@ -431,6 +439,13 @@ var capstonePackages = [
   "name": "crdt",
   "doc": "Implements state-based conflict-free counters.",
   "uses": []
+ },
+ {
+  "name": "dataflow",
+  "doc": "Keeps the answers to queries up to date as their input changes, doing work for what changed and not for all there is.",
+  "uses": [
+   "telemetry"
+  ]
  },
  {
   "name": "disk",
@@ -1383,6 +1398,14 @@ var capstoneChapters = [
   "section": "Replicated systems",
   "roots": [
    "stream"
+  ]
+ },
+ {
+  "file": "dataflow.md",
+  "title": "Incremental dataflow",
+  "section": "Replicated systems",
+  "roots": [
+   "dataflow"
   ]
  },
  {

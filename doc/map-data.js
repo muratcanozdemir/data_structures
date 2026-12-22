@@ -347,6 +347,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/pir",
+  "doc": "Fetches a record from a database without the server learning which: first from two servers that do not talk, then from one, under homomorphic encryption.",
+  "uses": [
+   "pir",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/pkgmap",
   "doc": "Writes the table of capstone packages: what each is for, what it builds on, and what builds on it.",
   "uses": []
@@ -845,6 +853,14 @@ var capstonePackages = [
   "name": "persist",
   "doc": "Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch.",
   "uses": [
+   "telemetry"
+  ]
+ },
+ {
+  "name": "pir",
+  "doc": "Fetches a record from a database without telling the server which one: private information retrieval.",
+  "uses": [
+   "bfv",
    "telemetry"
   ]
  },
@@ -1707,6 +1723,14 @@ var capstoneChapters = [
   "section": "Trust and proofs",
   "roots": [
    "bfv"
+  ]
+ },
+ {
+  "file": "private_retrieval.md",
+  "title": "Private information retrieval",
+  "section": "Trust and proofs",
+  "roots": [
+   "pir"
   ]
  },
  {

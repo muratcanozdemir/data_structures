@@ -109,6 +109,7 @@
   - [A compiler for it](compiler.md)
 - [Computing on shared secrets](secret_sharing.md)
 - [Computing on encrypted numbers](homomorphic_encryption.md)
+- [Private information retrieval](private_retrieval.md)
 
 # Verification
 

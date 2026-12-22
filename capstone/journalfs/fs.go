@@ -72,6 +72,10 @@ type FS struct {
 	data map[int][]byte // file data, when it does not
 	held map[int]bool   // blocks freed in it, not to be given out again until it commits
 
+	// The blocks that the journal holds a copy of, since it was last emptied: a
+	// replay would write them again.
+	logged map[int]bool
+
 	seq   uint64 // the number of the next transaction
 	used  int    // blocks of the journal in use since it was last emptied
 	Stats Stats
@@ -110,7 +114,7 @@ func Mount(dev *Device, opts Options) (*FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &FS{dev: dev, sb: sb, opts: opts}
+	f := &FS{dev: dev, sb: sb, opts: opts, logged: map[int]bool{}}
 	f.clear()
 	if err := f.recover(); err != nil {
 		return nil, err
@@ -187,7 +191,10 @@ func (f *FS) atomic(op func() error) error {
 			return nil
 		}
 		f.restore(s)
-		if err != errFull || !retry || len(f.meta)+len(f.data) == 0 {
+		// A commit makes room in the transaction, and gives back the blocks
+		// that it freed.
+		helps := err == errFull || err == ErrNoSpace && len(f.held) > 0
+		if !helps || !retry || len(f.meta)+len(f.data) == 0 {
 			return err
 		}
 		if err := f.commit(); err != nil {
@@ -371,7 +378,11 @@ func (f *FS) commit() error {
 		commits.Inc("none")
 		return nil
 	}
-	if f.used+len(targets)+2 > f.sb.journal {
+	// A block that was journaled, freed and given to a file is about to be
+	// written without the journal, and a replay would put the old bytes back
+	// over it. So the journal is emptied first. ext3 instead records that the
+	// old copy is revoked.
+	if f.used+len(targets)+2 > f.sb.journal || slices.ContainsFunc(dataBlocks, func(n int) bool { return f.logged[n] }) {
 		f.checkpoint()
 	}
 	base := 2 + f.used
@@ -400,6 +411,7 @@ func (f *FS) commit() error {
 	// these: until the journal is next emptied, a mount can do them again.
 	for _, n := range targets {
 		f.dev.Write(n, f.meta[n])
+		f.logged[n] = true
 	}
 	if f.opts.Mode == Writeback {
 		// The bytes of the files go last, and a sync does not return before they
@@ -424,6 +436,7 @@ func (f *FS) checkpoint() {
 	f.dev.Write(journalHead, journalSuper(f.seq))
 	f.dev.Flush()
 	f.used = 0
+	clear(f.logged)
 	f.Stats.Checkpoints++
 }
 

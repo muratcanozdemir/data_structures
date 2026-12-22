@@ -5,9 +5,9 @@ The 65 patterns of Hohpe and Woolf's
 in the book's order, and which of them the capstones implement. It is a
 checklist beside [Patterns](patterns.md), which starts from the problems.
 
-- **Yes** (24): the code does what the pattern describes.
+- **Yes** (26): the code does what the pattern describes.
 - **Partly** (16): a form of it, with the difference given.
-- **No** (25): not implemented. A note says what is there instead, if anything.
+- **No** (23): not implemented. A note says what is there instead, if anything.
 
 Much of what is marked here is done with direct HTTP requests or inside one
 process, not over message channels; the last column says which where it matters.
@@ -41,8 +41,8 @@ the book states it, and the capstones were not designed from this list.
 | Point-to-Point Channel | Yes | A consumer group of the [broker](broker.md) gives each partition to one member. Only commits are fenced, so a message can be handled twice |
 | Publish-Subscribe Channel | Yes | Every consumer group of the [broker](broker.md) reads the whole topic |
 | Datatype Channel | No | A topic takes any string |
-| Invalid Message Channel | No | The [stream processor](stream_processor.md) counts a message that is not an event and skips it |
-| Dead Letter Channel | No | `outbox` drops what it cannot send, for protocols that send again |
+| Invalid Message Channel | Yes | The [stream processor](stream_processor.md#messages-that-are-not-events) sends what is not an event to a topic of its own |
+| Dead Letter Channel | Yes | The [broker](broker.md#channels-for-messages-that-fail) moves expired messages to a topic named for them |
 | Guaranteed Delivery | Yes | The [broker](broker.md) answers after a [Raft](raft.md) group has stored the message. It keeps a fixed number of messages in each partition, read or not. The [leaderless store](dynamo.md) also holds a write for a replica that is down until that replica has it |
 | Channel Adapter | No |  |
 | Messaging Bridge | No |  |
@@ -127,7 +127,6 @@ stages build on.
 
 | Stage | New feature | Missing patterns it maps to | Where it fits |
 |---|---|---|---|
-| 2 | Channels for messages that fail | Invalid Message Channel, Dead Letter Channel | Extends the [broker](broker.md), the [stream processor](stream_processor.md) and `outbox` |
 | 3 | A client library for the broker | Messaging Gateway, Messaging Mapper, Selective Consumer, Message Dispatcher, Service Activator, Transactional Client | New, beside the [broker](broker.md); the [stream processor](stream_processor.md) moves to it. Transactions also change the broker |
 | 4 | Watching and steering a live topic | Wire Tap, Detour, Message Store, Smart Proxy, Test Message, Channel Purger | Extends the [broker](broker.md), using the stage 3 library |
 | 5 | Transforms and routes between topics | Datatype Channel, Content Enricher, Content Filter, Normalizer, Canonical Data Model, Routing Slip | New package on the stage 1 headers and stage 3 library |

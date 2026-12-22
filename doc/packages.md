@@ -112,7 +112,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
 | `oram` | Hides which data a program reads and writes from whoever stores it: oblivious RAM. | `telemetry` | `cmd/oram` |
-| `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
+| `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | `telemetry` | `bftnode`, `group`, `lockd` |
 | `parsegen` | Makes parsers from context-free grammars, in two ways. | `telemetry` | `cmd/parsegen` |
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
 | `persist` | Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch. | `telemetry` | `cmd/persist` |
@@ -142,7 +142,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 115 packages, among them `art`, `autograd`, `backoff` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 116 packages, among them `art`, `autograd`, `backoff` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

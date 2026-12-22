@@ -136,7 +136,7 @@ func Open(id, path string, config Config, options Options) (*Server, error) {
 		s.queues[peer] = queue
 		url := "http://" + config.Nodes[peer] + "/paxos"
 		s.workers.Go(func() {
-			outbox.Deliver(s.done, s.client, queue, func(e envelope) (string, any) { return url, e })
+			outbox.Deliver(s.done, s.client, queue, func(e envelope) (string, any) { return url, e }, nil)
 		})
 	}
 	s.workers.Go(func() {

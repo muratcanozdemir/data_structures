@@ -41,14 +41,21 @@ const (
 
 // checkExtras says what is wrong with a message's headers or time to live.
 func checkExtras(headers map[string]string, ttl int64) error {
-	size := 0
+	count, size := 0, 0
 	for name, value := range headers {
-		if name == "" {
+		switch {
+		case name == "":
 			return errors.New("a header needs a name")
+		case name == ReasonHeader || name == OriginHeader:
+			if len(value) > maxMoveHeader {
+				return fmt.Errorf("header %s is at most %d bytes", name, maxMoveHeader)
+			}
+		default:
+			count++
+			size += len(name) + len(value)
 		}
-		size += len(name) + len(value)
 	}
-	if len(headers) > maxHeaders || size > maxHeaderBytes {
+	if count > maxHeaders || size > maxHeaderBytes {
 		return fmt.Errorf("at most %d headers of %d bytes together", maxHeaders, maxHeaderBytes)
 	}
 	if ttl < 0 || ttl > maxTTL {
@@ -66,6 +73,8 @@ type produce struct {
 	// At is the leader's time when it took the message, in Unix milliseconds. It
 	// is part of the command so that every replica works out the same expiry.
 	At int64
+	// Sweep, if set, makes this not a message but a step in moving expired ones.
+	Sweep *sweep
 }
 
 // sum identifies what a producer sent, so that a retry can be told from a
@@ -99,6 +108,11 @@ type partitionState struct {
 	Base      uint64 // offset of Messages[0]
 	Messages  []Message
 	Producers map[string]lastWrite
+	// Buried are the retained offsets already put aside as dead letters, Dying
+	// those not yet known to be stored, and Dead how many there have been.
+	Buried map[uint64]bool
+	Dying  []deadLetter
+	Dead   uint64
 }
 
 // partition is a Machine held in memory and rebuilt from its Raft log.
@@ -123,6 +137,10 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 	if err := gobs.Decode(command, &c); err != nil {
 		return nil, err
 	}
+	if c.Sweep != nil {
+		p.sweep(*c.Sweep, c.At)
+		return nil, nil
+	}
 	sum := c.sum()
 	if c.Producer != "" {
 		// A retry of the last write gets the original answer back. The same
@@ -140,6 +158,9 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 	}
 	p.state.Messages = append(p.state.Messages, message)
 	if drop := len(p.state.Messages) - p.retention; drop > 0 {
+		for _, m := range p.state.Messages[:drop] {
+			delete(p.state.Buried, m.Offset)
+		}
 		// The next reallocation by append frees what is cut off here.
 		p.state.Messages = p.state.Messages[drop:]
 		p.state.Base += uint64(drop)

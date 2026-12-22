@@ -5,6 +5,7 @@
   "input": "events",
   "partitions": 6,
   "output": "windows",
+  "invalid": "invalid",
   "size_ms": 60000,
   "lateness_ms": 5000,
   "idle_ms": 30000

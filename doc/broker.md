@@ -83,6 +83,34 @@ replica works out the same expiry. Whether it has passed is judged by the clock
 of whichever node leads when it is fetched, so servers whose clocks disagree
 move the expiry by that much. At most 32 headers, of 4 KiB together, are taken.
 
+## Channels for messages that fail
+
+Two kinds of message need somewhere to go other than to be forgotten.
+
+A **dead letter** is one the system could not deliver. With `"dead_letter"` set
+to a topic in the configuration, a message whose time to live runs out is copied
+there, with headers `x-reason` and `x-origin` saying why and from where. Each
+partition's leader looks for them once a second, and moves them in two steps
+through its Raft log, so that a leader lost on the way leaves the next one
+knowing what remains:
+
+```go
+{{#include ../capstone/broker/deadletter.go:sweep}}
+```
+
+The copies are numbered when they are set aside, and the number goes with them
+as a producer's sequence number does, so sending one twice stores it once. A
+message that retention trims before it has expired is not a dead letter, and one
+trimmed before the leader has seen it expired is lost.
+
+An **invalid message** is one that arrived and made no sense to its reader. Only
+the reader can tell, so it is the reader that passes it on: the
+[stream processor](stream_processor.md#messages-that-are-not-events) does.
+
+Between servers of one cluster, `outbox` sends what a consensus protocol will
+say again if it has to, so it retries nothing. It counts what it could not send
+in `outbox_dead_letters_total`, and hands it to a caller that asks.
+
 ## Consumer groups
 
 Members of a group share the partitions of a topic. Calling `join` is also the
@@ -119,6 +147,8 @@ whose clocks disagree cannot drop a member early.
 
 ## Limitations
 
+- A dead letter that the dead letter topic refuses, such as one for a topic that
+  has since been removed, is logged and dropped.
 - Partitions are held in memory and copied whole into snapshots. Retention is a
   number of messages; a time to live hides a message but frees nothing.
 - Only a producer's latest sequence number is kept, so it must have one request

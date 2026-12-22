@@ -50,6 +50,13 @@ that is dropped.
 {{#include ../capstone/stream/window.go:add}}
 ```
 
+## Messages that are not events
+
+With `"invalid"` set to a topic, a message that is not an event, or is in a
+format the job does not know, is sent on to it with headers saying why and where
+it was. It is numbered by its place in the input, under the job's name, so
+reading the input again stores nothing twice.
+
 ## A quiet partition
 
 A partition that gets no events would hold back every window. Giving up on it

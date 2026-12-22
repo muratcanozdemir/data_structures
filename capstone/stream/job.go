@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -45,6 +46,9 @@ type Config struct {
 	// Idle is how long a partition may have nothing new before the job gives up
 	// waiting for it, by writing a marker into it. Zero waits for ever.
 	Idle int64 `json:"idle_ms"`
+	// Invalid is the topic that messages which are not events are sent on to.
+	// Empty means they are only counted.
+	Invalid string `json:"invalid"`
 }
 
 // Options tune the job. Zero values select the defaults.
@@ -69,7 +73,7 @@ type Job struct {
 	spec    string // identifies what is computed, from what
 
 	windows        *windows    // nil until the checkpoint has been read
-	pending        []output    // numbered, and not yet known to be stored
+	pending        []send      // not yet known to be stored, in order
 	unsaved        int         // messages read since the last checkpoint
 	broker, object int         // which node to ask next
 	heard          []time.Time // by partition: when it last had something new
@@ -93,6 +97,8 @@ func New(config Config, options Options) (*Job, error) {
 		return nil, errors.New("stream: need 0 < slide <= size <= 1000 slides")
 	case config.Lateness < 0 || config.Lateness >= maxTime:
 		return nil, errors.New("stream: lateness cannot be negative")
+	case config.Invalid != "" && (config.Invalid == config.Input || config.Invalid == config.Output):
+		return nil, errors.New("stream: the topic for invalid messages must be another")
 	case config.Idle < 0:
 		return nil, errors.New("stream: idle time cannot be negative")
 	}
@@ -175,8 +181,12 @@ func (j *Job) Step(ctx context.Context) (read int, err error) {
 				ErrLost, partition, messages[0].Offset, j.windows.Offsets[partition])
 		}
 		for _, m := range messages {
-			j.windows.add(partition, m, j.config.Name)
-			j.pending = append(j.pending, j.windows.ripe()...)
+			if reason := j.windows.add(partition, m, j.config.Name); reason != "" && j.config.Invalid != "" {
+				j.pending = append(j.pending, j.reject(partition, m, reason))
+			}
+			for _, o := range j.windows.ripe() {
+				j.pending = append(j.pending, func(ctx context.Context) error { return j.produce(ctx, o) })
+			}
 		}
 		if err := j.watch(ctx, partition, len(messages)); err != nil {
 			return read, err
@@ -237,7 +247,7 @@ func (j *Job) flush(ctx context.Context) (err error) {
 	ctx, end := flushes.Within(ctx)
 	defer end(&err)
 	for len(j.pending) > 0 {
-		if err := j.produce(ctx, j.pending[0]); err != nil {
+		if err := j.pending[0](ctx); err != nil {
 			return err
 		}
 		j.pending = j.pending[1:]
@@ -269,6 +279,31 @@ func (j *Job) produce(ctx context.Context, o output) error {
 }
 
 // ANCHOR_END: step
+
+// send stores one message the job has to write. It may be called again after an
+// error.
+type send func(context.Context) error
+
+// reject passes a message that is not an event to the topic for those. It is
+// numbered by its place in the input, so that reading it again stores nothing.
+func (j *Job) reject(partition int, m broker.Message, reason string) send {
+	headers := maps.Clone(m.Headers)
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	headers[broker.ReasonHeader] = reason
+	headers[broker.OriginHeader] = fmt.Sprintf("%s/%d/%d", j.config.Input, partition, m.Offset)
+	forwarded := broker.Forwarded{
+		Producer: fmt.Sprintf("invalid/%s/%s/%d", j.config.Name, j.spec, partition),
+		Seq:      m.Offset + 1, Key: m.Key, Value: m.Value, Headers: headers}
+	return func(ctx context.Context) error {
+		err := broker.Forward(ctx, j.client, j.config.Brokers[j.broker%len(j.config.Brokers)], j.config.Invalid, forwarded)
+		if err != nil {
+			j.broker++
+		}
+		return err
+	}
+}
 
 func (j *Job) fetch(ctx context.Context, partition int, offset uint64) ([]broker.Message, error) {
 	var messages []broker.Message

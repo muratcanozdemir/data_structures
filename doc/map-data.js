@@ -884,7 +884,9 @@ var capstonePackages = [
  {
   "name": "outbox",
   "doc": "Sends the messages queued for one peer, one at a time and in order, as gob over HTTP.",
-  "uses": []
+  "uses": [
+   "telemetry"
+  ]
  },
  {
   "name": "parsegen",

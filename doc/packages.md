@@ -11,7 +11,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `betree` | A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015). | `disk`, `gobs`, `lru`, `record`, `telemetry` | `cmd/betree` |
 | `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
 | `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
-| `bfv` | The homomorphic encryption of Brakerski and of Fan and Vercauteren (2012): numbers are encrypted so that whoever holds only the ciphertexts can add and multiply them, and get the encryption of the sum or the product. | `stark`, `telemetry` | `cmd/bfv` |
+| `bfv` | The homomorphic encryption of Brakerski and of Fan and Vercauteren (2012): numbers are encrypted so that whoever holds only the ciphertexts can add and multiply them, and get the encryption of the sum or the product. | `stark`, `telemetry` | `cmd/bfv`, `pir` |
 | `bloom` | A set that may report an item it never saw, but never forgets one it did. | - | `lsm`, `search` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
 | `breaker` | A circuit breaker: it stops calls to something that keeps failing. | `telemetry` | `gateway`, `search` |
@@ -47,6 +47,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/oblivious` | Counts what three layouts of memory cost in blocks fetched by a small cache: a search tree stored sorted, by levels and in van Emde Boas order; a matrix transpose done by rows and by halving; and a packed-memory array filled in four orders. | `oblivious`, `telemetry` | - |
 | `cmd/parsegen` | Makes parsers from a grammar. | `parsegen`, `telemetry` | - |
 | `cmd/persist` | Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make. | `persist`, `telemetry` | - |
+| `cmd/pir` | Fetches a record from a database without the server learning which: first from two servers that do not talk, then from one, under homomorphic encryption. | `pir`, `telemetry` | - |
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
 | `cmd/pregel` | Runs three graph algorithms written for one vertex and prints what each cost: how many supersteps it took, what combining messages saves, how the traffic between workers grows with their number, and what a lost worker costs at different distances between checkpoints. | `pregel`, `telemetry` | - |
 | `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve`, `telemetry` | - |
@@ -108,6 +109,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `parsegen` | Makes parsers from context-free grammars, in two ways. | `telemetry` | `cmd/parsegen` |
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
 | `persist` | Has structures that are never changed in place: an update returns a new version and leaves the old one as it was, and the two share everything that the update did not touch. | `telemetry` | `cmd/persist` |
+| `pir` | Fetches a record from a database without telling the server which one: private information retrieval. | `bfv`, `telemetry` | `cmd/pir` |
 | `poseidon` | A hash made of field arithmetic, so that a STARK can prove it was computed. | `stark` | `ledger` |
 | `pregel` | Runs graph algorithms in the manner of Pregel (Malewicz and others, 2010). | `disk`, `gobs`, `record`, `telemetry` | `cmd/pregel` |
 | `proximity` | Answers "what is near me", "what starts with this" and "how do I get there" over a city map. | `geohash`, `heap`, `jsonhttp`, `quadtree`, `telemetry`, `trie`, `unionfind` | `cmd/proximity` |
@@ -132,7 +134,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 105 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 107 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

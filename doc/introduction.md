@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Fifty capstones, written in Go, put these to work. They run from storage
+Fifty-one capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -44,6 +44,8 @@ checks them:
   scanning it, and gives the text back,
 - [a bytecode virtual machine](bytecode_vm.md) with closures and tail calls,
   for that language,
+- [oblivious RAM](oblivious_ram.md), which hides what is read and written
+  from whoever stores it,
 - [private information retrieval](private_retrieval.md), from two servers or,
   under encryption, from one,
 - [computing on encrypted numbers](homomorphic_encryption.md): sums and

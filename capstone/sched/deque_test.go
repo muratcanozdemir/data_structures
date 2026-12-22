@@ -12,9 +12,6 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/lab"
 )
 
-//go:fix inline
-func ptr(v int) *int { return new(v) }
-
 func stealAll(d *Deque[int]) (got []int) {
 	for {
 		p, res := d.Steal()

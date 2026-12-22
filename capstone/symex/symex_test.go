@@ -14,9 +14,6 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/zkvm"
 )
 
-//go:fix inline
-func ptr(n uint32) *uint32 { return new(n) }
-
 func parse(t *testing.T, src string) zkvm.Program {
 	t.Helper()
 	p, err := zkvm.Parse(src)

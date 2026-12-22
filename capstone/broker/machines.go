@@ -221,7 +221,7 @@ type lapse struct {
 }
 
 type groupCommand struct {
-	Op         string // join, leave or commit
+	Op         string // join, leave, commit, transact or relayed
 	Group      string // consumer group and topic
 	Member     string
 	Lapsed     []lapse // members of this group silent for a whole session
@@ -229,6 +229,9 @@ type groupCommand struct {
 	Partition  int
 	Partitions int // of the topic
 	Offset     uint64
+	// Of a transaction, and of marking off what has been passed on.
+	Transaction *Transaction
+	Relayed     uint64
 }
 
 // Assignment is what a member should consume. Generation changes whenever the
@@ -247,6 +250,12 @@ type consumerGroup struct {
 
 type metaState struct {
 	Groups map[string]*consumerGroup
+	// The outbox holds the messages of committed transactions until they are in
+	// their partitions, numbered by Queued. Senders are the last numbers of
+	// those that send transactions without reading.
+	Outbox  []queued
+	Queued  uint64
+	Senders map[string]uint64
 }
 
 // coordinator is the Machine that tracks consumer groups.
@@ -298,6 +307,15 @@ func (m *coordinator) Apply(index uint64, command []byte) (any, error) {
 	if err := gobs.Decode(command, &c); err != nil {
 		return nil, err
 	}
+	switch {
+	case c.Op == "relayed":
+		for len(m.state.Outbox) > 0 && m.state.Outbox[0].Number <= c.Relayed {
+			m.state.Outbox = m.state.Outbox[1:]
+		}
+		return nil, nil
+	case c.Op == "transact" && c.Group == "":
+		return m.transact(*c.Transaction, nil, 0), nil
+	}
 	g := m.state.Groups[c.Group]
 	if g == nil {
 		g = &consumerGroup{Joined: map[string]uint64{}, Offsets: map[int]uint64{}}
@@ -324,6 +342,9 @@ func (m *coordinator) Apply(index uint64, command []byte) (any, error) {
 	}
 	if changed {
 		g.Generation++
+	}
+	if c.Op == "transact" {
+		return m.transact(*c.Transaction, g, c.Partitions), nil
 	}
 	result := Assignment{Generation: g.Generation, Partitions: assigned(g, c.Member, c.Partitions), ok: true}
 	if c.Op == "commit" {

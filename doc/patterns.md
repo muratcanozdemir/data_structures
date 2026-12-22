@@ -270,6 +270,7 @@ encoding and memory management, are described on their own pages.
 | [SQL database](sql_database.md) | [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [caching](#avoid-doing-the-same-work-twice) |
 | [Columnar engine](columnar.md) |  |
 | [Message broker](broker.md) | [copies](#keep-copies-that-agree), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [partitioning](#split-data-across-nodes) |
+| [A client for the broker](messaging_client.md) | [exactly once](#write-each-result-exactly-once), [safe retry](#a-retry-must-not-apply-twice), [consumers](#share-work-among-consumers), [backoff](#retry-without-piling-on) |
 | [Workflow engine](workflow.md) | [dependent steps](#run-dependent-steps), [crash safety](#survive-a-crash-or-a-damaged-file), [caching](#avoid-doing-the-same-work-twice), [backoff](#retry-without-piling-on), [saga](#undo-what-a-failure-leaves-behind) |
 | [Lock service](lock_service.md) | [copies](#keep-copies-that-agree), [fencing](#stop-a-holder-that-stalled), [crash safety](#survive-a-crash-or-a-damaged-file), [failure detection](#notice-a-failed-node) |
 | [Distributed SQL](distributed_sql.md) | [copies](#keep-copies-that-agree), [2PC](#commit-across-shards), [crash safety](#survive-a-crash-or-a-damaged-file), [isolation](#isolate-concurrent-transactions), [partitioning](#split-data-across-nodes), [safe retry](#a-retry-must-not-apply-twice) |

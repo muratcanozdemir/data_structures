@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with fifty-four systems built from them.
+with fifty-five systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -26,6 +26,7 @@ with fifty-four systems built from them.
 | SQL database | cost-based join order, hash and merge joins, MVCC with snapshot and serializable isolation |
 | Columnar engine | dictionary and run-length encoding, zone maps, batch scans, the SQL database's dialect |
 | Message broker | Kafka-style replicated partitions and consumer groups |
+| Broker client | typed messages, request and reply, workers by key, and transactions over offsets and what is sent |
 | Build and workflow engine | parallel task graph that skips unchanged work and undoes failed pipelines |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
 | Distributed SQL | the SQL database on Raft shards, with two-phase commit |

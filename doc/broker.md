@@ -111,6 +111,27 @@ Between servers of one cluster, `outbox` sends what a consensus protocol will
 say again if it has to, so it retries nothing. It counts what it could not send
 in `outbox_dead_letters_total`, and hands it to a caller that asks.
 
+## Transactions
+
+A consumer that answers a message has two things to do: send the answer, and
+commit that it has read the message. `POST /transactions` takes both, and the
+coordinator of the groups records them in **one entry** of its log, the messages
+in an outbox:
+
+```go
+{{#include ../capstone/broker/transaction.go:transact}}
+```
+
+Its leader then passes the outbox on to the partitions, in order and numbered,
+so that passing a message on twice, as a new leader may, stores it once. A
+commit sent again is told apart by its offsets, which have all been reached, or
+for a sender that reads nothing, by its own sequence number.
+
+A transaction is all or nothing, and no message of it is seen before it has
+committed. It is **not isolated**: the messages reach their partitions one after
+another, so a reader may see one before the rest. The
+[client library](messaging_client.md) builds on this.
+
 ## Consumer groups
 
 Members of a group share the partitions of a topic. Calling `join` is also the
@@ -147,6 +168,8 @@ whose clocks disagree cannot drop a member early.
 
 ## Limitations
 
+- The messages of a transaction become visible one at a time, and at most 10,000
+  wait to be passed on; further transactions are turned away.
 - A dead letter that the dead letter topic refuses, such as one for a topic that
   has since been removed, is logged and dropped.
 - Partitions are held in memory and copied whole into snapshots. Retention is a

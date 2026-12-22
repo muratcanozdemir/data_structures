@@ -5,9 +5,9 @@ The 65 patterns of Hohpe and Woolf's
 in the book's order, and which of them the capstones implement. It is a
 checklist beside [Patterns](patterns.md), which starts from the problems.
 
-- **Yes** (26): the code does what the pattern describes.
-- **Partly** (16): a form of it, with the difference given.
-- **No** (23): not implemented. A note says what is there instead, if anything.
+- **Yes** (33): the code does what the pattern describes.
+- **Partly** (15): a form of it, with the difference given.
+- **No** (17): not implemented. A note says what is there instead, if anything.
 
 Much of what is marked here is done with direct HTTP requests or inside one
 process, not over message channels; the last column says which where it matters.
@@ -32,7 +32,7 @@ the book states it, and the capstones were not designed from this list.
 | Pipes and Filters | Partly | The [stream processor](stream_processor.md) is one filter between two topics. The [ledger](ledger.md) is a chain of stages (replicas, prover, log, reader), joined by HTTP requests and not by channels. [Dataflow](dataflow.md) chains many operators, but inside one process |
 | Message Router | Partly | The [broker](broker.md) picks a partition from the key. It does not choose between topics |
 | Message Translator | Partly | `Map` in [dataflow](dataflow.md), inside one process |
-| Message Endpoint | Partly | There is no client library: the [stream processor](stream_processor.md) has its own private code to fetch and produce |
+| Message Endpoint | Yes | The [client library](messaging_client.md), which the [stream processor](stream_processor.md) uses too |
 
 ## Messaging channels
 
@@ -94,17 +94,17 @@ the book states it, and the capstones were not designed from this list.
 
 | Pattern | Here | Where, and how far |
 |---|---|---|
-| Messaging Gateway | No |  |
-| Messaging Mapper | No |  |
-| Transactional Client | No | Reading input and writing output are not one transaction |
+| Messaging Gateway | Yes | `Gateway` in the [client library](messaging_client.md) offers `Send` and `Ask` in a program's own types |
+| Messaging Mapper | Yes | `Mapper` in the [client library](messaging_client.md) |
+| Transactional Client | Yes | A [transaction](broker.md#transactions) commits offsets and the messages sent, both or neither, without isolation |
 | Polling Consumer | Yes | The [stream processor](stream_processor.md) asks for the next messages when it is ready, as do the [ledger](ledger.md) prover and reader |
 | Event-Driven Consumer | Yes | A consensus node handles each message as it arrives |
 | Competing Consumers | Yes | Members of a consumer group of the [broker](broker.md) share the work by partition, not message by message |
-| Message Dispatcher | No |  |
-| Selective Consumer | No |  |
+| Message Dispatcher | Yes | A consumer of the [client library](messaging_client.md) hands messages to workers, one key to one worker |
+| Selective Consumer | Yes | A consumer of the [client library](messaging_client.md) takes what it selects and passes over the rest |
 | Durable Subscriber | Yes | The [broker](broker.md) stores each group's offsets. Messages trimmed while it was away are lost |
 | Idempotent Receiver | Yes | The [broker](broker.md) remembers each producer's last number, so a retry is not stored twice. The [key-value store](capstone.md) and the [Byzantine store](byzantine.md) remember each client's |
-| Service Activator | No |  |
+| Service Activator | Yes | `Activate` in the [client library](messaging_client.md) makes a handler of a plain function |
 
 ## System management
 
@@ -127,7 +127,6 @@ stages build on.
 
 | Stage | New feature | Missing patterns it maps to | Where it fits |
 |---|---|---|---|
-| 3 | A client library for the broker | Messaging Gateway, Messaging Mapper, Selective Consumer, Message Dispatcher, Service Activator, Transactional Client | New, beside the [broker](broker.md); the [stream processor](stream_processor.md) moves to it. Transactions also change the broker |
 | 4 | Watching and steering a live topic | Wire Tap, Detour, Message Store, Smart Proxy, Test Message, Channel Purger | Extends the [broker](broker.md), using the stage 3 library |
 | 5 | Transforms and routes between topics | Datatype Channel, Content Enricher, Content Filter, Normalizer, Canonical Data Model, Routing Slip | New package on the stage 1 headers and stage 3 library |
 | 6 | Connecting what is outside the broker | File Transfer, Shared Database, Channel Adapter, Messaging Bridge, Message Bus | New package over files, the [SQL database](sql_database.md) and a second broker cluster |

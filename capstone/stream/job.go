@@ -20,13 +20,12 @@ import (
 	"maps"
 	"math/rand/v2"
 	"net/http"
-	"net/url"
 	"slices"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/backoff"
 	"github.com/muratcanozdemir/data_structures/capstone/broker"
-	"github.com/muratcanozdemir/data_structures/capstone/jsonhttp"
+	"github.com/muratcanozdemir/data_structures/capstone/mq"
 	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
@@ -69,14 +68,15 @@ type Options struct {
 type Job struct {
 	config  Config
 	options Options
-	client  *http.Client
+	client  *http.Client // for the checkpoint
+	broker  *mq.Client
 	spec    string // identifies what is computed, from what
 
-	windows        *windows    // nil until the checkpoint has been read
-	pending        []send      // not yet known to be stored, in order
-	unsaved        int         // messages read since the last checkpoint
-	broker, object int         // which node to ask next
-	heard          []time.Time // by partition: when it last had something new
+	windows *windows    // nil until the checkpoint has been read
+	pending []send      // not yet known to be stored, in order
+	unsaved int         // messages read since the last checkpoint
+	object  int         // which store to ask next
+	heard   []time.Time // by partition: when it last had something new
 }
 
 // ErrLost means that input the job still needs is no longer retained, so it
@@ -117,9 +117,13 @@ func New(config Config, options Options) (*Job, error) {
 	if options.MaxBackoff <= 0 {
 		options.MaxBackoff = 5 * time.Second
 	}
+	messaging, err := mq.New(config.Brokers, mq.Options{Timeout: options.Timeout, Transport: options.Transport})
+	if err != nil {
+		return nil, err
+	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%q %d %q %d %d %d", config.Input, config.Partitions,
 		config.Output, config.Size, config.Slide, config.Lateness))
-	return &Job{config: config, options: options, heard: make([]time.Time, config.Partitions), spec: fmt.Sprintf("%x", sum[:8]),
+	return &Job{config: config, options: options, broker: messaging, heard: make([]time.Time, config.Partitions), spec: fmt.Sprintf("%x", sum[:8]),
 		client: &http.Client{Transport: telemetry.Transport(options.Transport), Timeout: options.Timeout}}, nil
 }
 
@@ -228,11 +232,8 @@ func (j *Job) watch(ctx context.Context, partition, read int) error {
 		return err
 	}
 	// No producer number: a marker written twice does what one does.
-	in := struct {
-		Partition int    `json:"partition"`
-		Value     string `json:"value"`
-	}{partition, string(value)}
-	if err := j.ask(ctx, http.MethodPost, "/topics/"+url.PathEscape(j.config.Input)+"/messages", in, nil); err != nil {
+	marking := mq.Publication{Partition: &partition, Value: string(value)}
+	if _, err := j.broker.Produce(ctx, j.config.Input, marking); err != nil {
 		return err
 	}
 	j.heard[partition] = now
@@ -260,19 +261,12 @@ func (j *Job) produce(ctx context.Context, o output) error {
 	if err != nil {
 		return err
 	}
-	in := struct {
-		Producer string            `json:"producer"`
-		Seq      uint64            `json:"seq"`
-		Key      string            `json:"key"`
-		Value    string            `json:"value"`
-		Headers  map[string]string `json:"headers"`
-	}{"stream/" + j.config.Name + "/" + j.spec, o.Number, o.Key, string(value),
-		map[string]string{broker.FormatHeader: resultFormat}}
-	err = j.ask(ctx, http.MethodPost, "/topics/"+url.PathEscape(j.config.Output)+"/messages", in, nil)
+	_, err = j.broker.Produce(ctx, j.config.Output, mq.Publication{
+		Producer: "stream/" + j.config.Name + "/" + j.spec, Seq: o.Number, Key: o.Key, Value: string(value),
+		Headers: map[string]string{broker.FormatHeader: resultFormat}})
 	// The broker refuses a number below the producer's last: this result was
 	// written before, by this job or by another copy of it.
-	var refused *jsonhttp.Error
-	if errors.As(err, &refused) && refused.Code == http.StatusConflict {
+	if mq.Conflict(err) {
 		return nil
 	}
 	return err
@@ -296,28 +290,11 @@ func (j *Job) reject(partition int, m broker.Message, reason string) send {
 	forwarded := broker.Forwarded{
 		Producer: fmt.Sprintf("invalid/%s/%s/%d", j.config.Name, j.spec, partition),
 		Seq:      m.Offset + 1, Key: m.Key, Value: m.Value, Headers: headers}
-	return func(ctx context.Context) error {
-		err := broker.Forward(ctx, j.client, j.config.Brokers[j.broker%len(j.config.Brokers)], j.config.Invalid, forwarded)
-		if err != nil {
-			j.broker++
-		}
-		return err
-	}
+	return func(ctx context.Context) error { return j.broker.Forward(ctx, j.config.Invalid, forwarded) }
 }
 
+// fetch reads expired messages too: the results must depend only on what is in
+// the input, not on when it is read.
 func (j *Job) fetch(ctx context.Context, partition int, offset uint64) ([]broker.Message, error) {
-	var messages []broker.Message
-	err := j.ask(ctx, http.MethodGet, fmt.Sprintf("/topics/%s/partitions/%d?offset=%d&max=%d&expired=include",
-		url.PathEscape(j.config.Input), partition, offset, j.options.Batch), nil, &messages)
-	return messages, err
-}
-
-// ask sends a request to a broker node, and moves on to the next if it fails.
-func (j *Job) ask(ctx context.Context, method, path string, in, out any) error {
-	err := jsonhttp.Call(ctx, j.client, method, "http://"+j.config.Brokers[j.broker%len(j.config.Brokers)]+path, in, out, 0)
-	var refused *jsonhttp.Error
-	if err != nil && !(errors.As(err, &refused) && refused.Code == http.StatusConflict) {
-		j.broker++
-	}
-	return err
+	return j.broker.Fetch(ctx, j.config.Input, partition, offset, j.options.Batch, true)
 }

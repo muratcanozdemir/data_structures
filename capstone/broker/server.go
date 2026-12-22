@@ -57,6 +57,9 @@ type Options struct {
 	Now func() time.Time
 	// Sweep is how often expired messages are looked for, a second by default.
 	Sweep time.Duration
+	// Relay is how often the coordinator's leader looks for messages of
+	// transactions that it has still to pass on, besides when one commits.
+	Relay time.Duration
 }
 
 // Server is one broker node.
@@ -71,6 +74,7 @@ type Server struct {
 	client  *http.Client
 	stop    context.CancelFunc
 	workers sync.WaitGroup
+	kick    chan struct{} // there is something in the outbox
 
 	mu      sync.Mutex
 	buckets *lru.Cache[string, limiter.Limiter]
@@ -92,6 +96,9 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	if options.Sweep <= 0 {
 		options.Sweep = time.Second
 	}
+	if options.Relay <= 0 {
+		options.Relay = 200 * time.Millisecond
+	}
 	if config.DeadLetter != "" && config.Topics[config.DeadLetter] == 0 {
 		return nil, fmt.Errorf("dead letter topic %q is not among the topics", config.DeadLetter)
 	}
@@ -100,7 +107,7 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{id: id, config: config, host: host, rings: map[string]ring.Ring{}, now: options.Now,
-		buckets: lru.New[string, limiter.Limiter](10_000)}
+		buckets: lru.New[string, limiter.Limiter](10_000), kick: make(chan struct{}, 1)}
 	members := slices.Sorted(maps.Keys(config.Nodes))
 	add := func(name string, machine group.Machine) {
 		if err == nil {
@@ -133,8 +140,10 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	host.Start()
 	ctx, stop := context.WithCancel(context.Background())
 	s.stop = stop
+	s.client = &http.Client{Transport: telemetry.Transport(options.Raft.Transport), Timeout: requestTimeout}
+	s.workers.Add(1)
+	go s.relay(ctx, options.Relay)
 	if config.DeadLetter != "" {
-		s.client = &http.Client{Transport: telemetry.Transport(options.Raft.Transport), Timeout: requestTimeout}
 		s.workers.Add(1)
 		go s.sweeper(ctx, options.Sweep)
 	}
@@ -163,6 +172,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
 	mux.HandleFunc("POST /forward/{topic}", s.forward)
+	mux.HandleFunc("POST /transactions", s.transaction)
 	mux.HandleFunc("POST /topics/{topic}/messages", s.produce)
 	mux.HandleFunc("GET /topics/{topic}/partitions/{partition}", s.fetch)
 	mux.HandleFunc("POST /groups/{name}/topics/{topic}/{op}", s.consumer)

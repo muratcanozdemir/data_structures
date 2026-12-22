@@ -851,6 +851,16 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "mq",
+  "doc": "What a program uses to talk to the message broker, so that the rest of it need not know how: it works with its own types, and this package turns them into messages and back.",
+  "uses": [
+   "backoff",
+   "broker",
+   "jsonhttp",
+   "telemetry"
+  ]
+ },
+ {
   "name": "objstore",
   "doc": "An object store that survives lost disks without keeping whole copies.",
   "uses": [
@@ -1119,7 +1129,7 @@ var capstonePackages = [
    "backoff",
    "broker",
    "heap",
-   "jsonhttp",
+   "mq",
    "telemetry"
   ]
  },
@@ -1647,6 +1657,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "messaging_client.md",
+  "title": "A client for the broker",
+  "section": "Replicated systems",
+  "roots": [
+   "mq"
+  ]
+ },
+ {
   "file": "stream_processor.md",
   "title": "Stream processor",
   "section": "Replicated systems",
@@ -2053,6 +2071,7 @@ var capstonePatterns = [
    "ledger.md",
    "calvin.md",
    "transparency_log.md",
+   "messaging_client.md",
    "stream_processor.md",
    "spanner.md"
   ],
@@ -2063,7 +2082,8 @@ var capstonePatterns = [
   "group": "Messages and processing",
   "anchor": "share-work-among-consumers",
   "chapters": [
-   "broker.md"
+   "broker.md",
+   "messaging_client.md"
   ],
   "packages": []
  },
@@ -2072,7 +2092,8 @@ var capstonePatterns = [
   "group": "Messages and processing",
   "anchor": "write-each-result-exactly-once",
   "chapters": [
-   "stream_processor.md"
+   "stream_processor.md",
+   "messaging_client.md"
   ],
   "packages": []
  },
@@ -2131,7 +2152,8 @@ var capstonePatterns = [
   "chapters": [
    "stream_processor.md",
    "workflow.md",
-   "byzantine.md"
+   "byzantine.md",
+   "messaging_client.md"
   ],
   "packages": []
  },

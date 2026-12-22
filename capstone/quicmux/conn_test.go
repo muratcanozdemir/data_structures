@@ -33,6 +33,10 @@ func FuzzDecode(f *testing.F) {
 		}
 		// What was accepted can be given to a connection without harm.
 		m := newMachine(p.id, rudp.Reno(), false)
+		// With something to say, on the first stream of each end.
+		m.chunk(chunk{stream: 0})
+		s, _ := m.open()
+		s.write([]byte("data"))
 		m.receive(time.Second, p)
 		m.send(time.Second)
 	})
@@ -51,6 +55,22 @@ func TestMalformed(t *testing.T) {
 	}
 	if _, err := decode(nil); err == nil {
 		t.Error("nothing")
+	}
+}
+
+// A limit may be any number the field holds: none of them stops the sending.
+func TestHugeLimits(t *testing.T) {
+	const huge = ^uint64(0)
+	m := newMachine(1, rudp.Reno(), true)
+	s, err := m.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.receive(0, packet{id: 1, maxData: huge, maxStream: []streamLimit{{s.id, huge}}})
+	s.write([]byte("data"))
+	sent := m.send(0)
+	if len(sent) == 0 || len(sent[0].chunks) != 1 || string(sent[0].chunks[0].data) != "data" {
+		t.Fatal(sent, m.err)
 	}
 }
 

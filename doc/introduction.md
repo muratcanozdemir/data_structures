@@ -42,8 +42,6 @@ checks them:
   moves only the few that an idle worker needs,
 - an [FM-index](fm_index.md) that finds a phrase in a text without
   scanning it, and gives the text back,
-- [a bytecode virtual machine](bytecode_vm.md) with closures and tail calls,
-  for that language,
 - [many streams on one connection](multiplexed_transport.md), after QUIC, so
   that a lost packet holds up only its own,
 - [training a transformer](training_a_transformer.md) from random numbers, on
@@ -66,6 +64,8 @@ checks them:
   precedence, and Earley's algorithm for any grammar,
 - [type inference](type_inference.md): Hindley and Milner, for a small
   functional language that is checked without being told any types,
+- [a bytecode virtual machine](bytecode_vm.md) with closures and tail calls,
+  for that language,
 - a [SAT solver](sat_solver.md) that proves its "no" answers, which solves
   Sudoku and counts queens,
 - a [Raft key-value store](capstone.md) that stays consistent,
@@ -91,7 +91,7 @@ checks them:
 - a [reliable transport over UDP](reliable_udp.md) with Reno and BBR,
 - an [API gateway](gateway.md) with distributed rate limiting,
 - a [proximity and routing service](proximity.md) with a map in the browser,
-- a [search engine](search.md): crawler, index and PageRank,
+- a [search engine](search.md): crawler, index, PageRank and search by meaning,
 - a [build and workflow engine](workflow.md) that skips unchanged work,
 - a [store replicated with HotStuff](byzantine.md) that stays correct while one
   of its servers lies,

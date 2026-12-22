@@ -8,7 +8,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 |---|---|---|---|
 | `art` | A sorted map from string keys, an adaptive radix tree (Leis, Kemper and Neumann, 2013). | `telemetry` | `cmd/art` |
 | `autograd` | Computes the gradients of a calculation from the calculation itself, and uses them to train a small transformer: the other half of what package minilm does, which only runs one. | `telemetry` | `cmd/autograd` |
-| `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | `bftkv`, `stm`, `stream`, `workflow` |
+| `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | 5 packages, among them `bftkv`, `mq`, `stm` |
 | `betree` | A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015). | `disk`, `gobs`, `lru`, `record`, `telemetry` | `cmd/betree` |
 | `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
 | `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
@@ -17,7 +17,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `bls` | The signatures of Boneh, Lynn and Shacham (2001), which rest on a pairing: a function of two points of an elliptic curve that is linear in each. | `telemetry` | `cmd/bls` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
 | `breaker` | A circuit breaker: it stops calls to something that keeps failing. | `telemetry` | `gateway`, `search` |
-| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | `cmd/broker`, `stream` |
+| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | `cmd/broker`, `mq`, `stream` |
 | `calvin` | A database in the manner of Calvin (Thomson, Diamond, Weng, Ren, Shao and Abadi, 2012): it agrees on the order of its transactions before it runs any of them, and then runs them in that order everywhere. | `gobs`, `raft`, `telemetry` | `cmd/calvin` |
 | `cmd` | - | - | - |
 | `cmd/art` | Builds an adaptive radix tree from four kinds of key and prints its shape: how many nodes of each size it needed, how deep a key lies, and what the nodes would take in the paper's layout, next to what a plain 256-way trie would take for the same keys. | `art`, `telemetry` | - |
@@ -93,7 +93,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `hotstuff` | Implements chained HotStuff, a consensus algorithm that stays correct while fewer than a third of the replicas lie. | `disk`, `gobs`, `record`, `telemetry` | `bftkv`, `bftnode`, `cmd/bftkv` |
 | `infer` | Finds the types of programs in a small functional language without being told any, by the method of Hindley (1969) and Milner (1978), and runs them. | `telemetry`, `vm` | `cmd/infer`, `cmd/vm` |
 | `journalfs` | A small filesystem with a journal, on a block device that can lose power: files and directories made of inodes, bitmaps and data blocks, and a log in which every change is written, and made safe, before it goes where it belongs. | `telemetry` | `cmd/journalfs` |
-| `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | `telemetry` | 7 packages, among them `editor`, `ledger`, `objstore` |
+| `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | `telemetry` | 7 packages, among them `editor`, `ledger`, `mq` |
 | `kademlia` | A distributed hash table (Maymounkov and Mazières, 2002). | `heap`, `telemetry` | `cmd/kademlia` |
 | `kv` | A sharded, replicated key-value store served over HTTP. | `disk`, `gobs`, `group`, `lsm`, `raft`, `ring` | `cmd/kvnode`, `compare` |
 | `lab` | Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time. | `telemetry` | - |
@@ -109,6 +109,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `mlog` | An append-only Merkle tree, with the hashing and proofs of Certificate Transparency (RFC 6962 and RFC 9162). | - | `stark`, `translog` |
 | `modelcheck` | An explicit-state model checker. | `telemetry` | - |
 | `mpc` | Shares secrets among parties and computes with them while they stay shared. | `stark`, `telemetry` | `cmd/mpc` |
+| `mq` | What a program uses to talk to the message broker, so that the rest of it need not know how: it works with its own types, and this package turns them into messages and back. | `backoff`, `broker`, `jsonhttp`, `telemetry` | `stream` |
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
 | `oram` | Hides which data a program reads and writes from whoever stores it: oblivious RAM. | `telemetry` | `cmd/oram` |
@@ -140,9 +141,9 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `ssa` | The middle and back of a compiler. | `telemetry`, `zkvm` | `cmd/ssa`, `zkc` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 7 packages, among them `bfv`, `cmd/zk`, `cmd/zkvm` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
-| `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
+| `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `mq`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 116 packages, among them `art`, `autograd`, `backoff` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 117 packages, among them `art`, `autograd`, `backoff` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

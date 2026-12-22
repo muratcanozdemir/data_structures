@@ -87,6 +87,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.last[in.Producer] = in.Seq
 		}
 		f.add(parts[1], in.Partition, in.Key, in.Value)
+		json.NewEncoder(w).Encode(broker.Receipt{})
 	default:
 		var partition int
 		fmt.Sscan(parts[3], &partition)

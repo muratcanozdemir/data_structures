@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Fifty-four capstones, written in Go, put these to work. They are listed
+Fifty-five capstones, written in Go, put these to work. They are listed
 here by the part of the book that each is in:
 
 **Core structures**
@@ -84,6 +84,8 @@ here by the part of the book that each is in:
 - a [distributed hash table](kademlia.md): Kademlia, which finds the nodes for
   a key when nobody knows them all
 - a [message broker](broker.md) with replicated partitions and consumer groups
+- a [client for it](messaging_client.md): typed messages, workers, and
+  transactions over what is read and what is sent
 - a [stream processor](stream_processor.md) that writes each result exactly once
 - [incremental dataflow](dataflow.md) that keeps queries, fixed points among
   them, up to date as their input changes

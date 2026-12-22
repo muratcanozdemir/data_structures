@@ -85,6 +85,7 @@
 - [Consensus with no leader](epaxos.md)
 - [A distributed hash table](kademlia.md)
 - [Message broker](broker.md)
+- [A client for the broker](messaging_client.md)
 - [Stream processor](stream_processor.md)
 - [Incremental dataflow](dataflow.md)
 - [Graph processing in supersteps](pregel.md)

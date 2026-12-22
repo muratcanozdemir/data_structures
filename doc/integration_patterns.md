@@ -5,9 +5,9 @@ The 65 patterns of Hohpe and Woolf's
 in the book's order, and which of them the capstones implement. It is a
 checklist beside [Patterns](patterns.md), which starts from the problems.
 
-- **Yes** (39): the code does what the pattern describes.
+- **Yes** (45): the code does what the pattern describes.
 - **Partly** (15): a form of it, with the difference given.
-- **No** (11): not implemented. A note says what is there instead, if anything.
+- **No** (5): not implemented. A note says what is there instead, if anything.
 
 Much of what is marked here is done with direct HTTP requests or inside one
 process, not over message channels; the last column says which where it matters.
@@ -40,7 +40,7 @@ the book states it, and the capstones were not designed from this list.
 |---|---|---|
 | Point-to-Point Channel | Yes | A consumer group of the [broker](broker.md) gives each partition to one member. Only commits are fenced, so a message can be handled twice |
 | Publish-Subscribe Channel | Yes | Every consumer group of the [broker](broker.md) reads the whole topic |
-| Datatype Channel | No | A topic takes any string |
+| Datatype Channel | Yes | A [broker](broker.md) topic may be set to take [one format only](transforms.md#one-type-to-a-topic) |
 | Invalid Message Channel | Yes | The [stream processor](stream_processor.md#messages-that-are-not-events) sends what is not an event to a topic of its own |
 | Dead Letter Channel | Yes | The [broker](broker.md#channels-for-messages-that-fail) moves expired messages to a topic named for them |
 | Guaranteed Delivery | Yes | The [broker](broker.md) answers after a [Raft](raft.md) group has stored the message. It keeps a fixed number of messages in each partition, read or not. The [leaderless store](dynamo.md) also holds a write for a replica that is down until that replica has it |
@@ -75,7 +75,7 @@ the book states it, and the capstones were not designed from this list.
 | Resequencer | Partly | [Reliable UDP](reliable_udp.md) and [multiplexed streams](multiplexed_transport.md) put bytes back in order, below the level of messages |
 | Composed Message Processor | Partly | The two-phase commit of [distributed SQL](distributed_sql.md) splits by shard, sends each part and needs every answer to be a yes. It asks one shard at a time |
 | Scatter-Gather | Yes | The client of the [Byzantine store](byzantine.md) asks every replica at once and waits for enough identical answers. The [object store](object_store.md) and [leaderless store](dynamo.md) do the like. All are direct HTTP requests, not channels |
-| Routing Slip | No |  |
+| Routing Slip | Yes | The [transforms](transforms.md) send a message through the topics listed in its header |
 | Process Manager | Partly | A leader in [distributed SQL](distributed_sql.md) drives a shard move through its steps, but records only the move, not the step reached, so a new leader starts over. The [workflow engine](workflow.md) keeps a saga's state, but runs commands instead of exchanging messages |
 | Message Broker | Partly | Despite its name, the [broker](broker.md) is a partitioned log: it does not route between channels |
 
@@ -84,11 +84,11 @@ the book states it, and the capstones were not designed from this list.
 | Pattern | Here | Where, and how far |
 |---|---|---|
 | Envelope Wrapper | Yes | The [lock service](lock_service.md) wraps a Paxos message with its sender and carries heartbeats in the same envelope |
-| Content Enricher | No |  |
-| Content Filter | No |  |
+| Content Enricher | Yes | `Enrich` of the [transforms](transforms.md) |
+| Content Filter | Yes | `Keep` of the [transforms](transforms.md) keeps the fields named |
 | Claim Check | Partly | The [object store](object_store.md) sends the data to the nodes directly, and only a manifest of hashes and places goes through the Raft log |
-| Normalizer | No |  |
-| Canonical Data Model | No |  |
+| Normalizer | Yes | `Normalize` of the [transforms](transforms.md) reads each format it was told of into one |
+| Canonical Data Model | Yes | `Canonical` of the [transforms](transforms.md): each application gives a way in and a way out |
 
 ## Messaging endpoints
 
@@ -127,7 +127,6 @@ stages build on.
 
 | Stage | New feature | Missing patterns it maps to | Where it fits |
 |---|---|---|---|
-| 5 | Transforms and routes between topics | Datatype Channel, Content Enricher, Content Filter, Normalizer, Canonical Data Model, Routing Slip | New package on the stage 1 headers and stage 3 library |
 | 6 | Connecting what is outside the broker | File Transfer, Shared Database, Channel Adapter, Messaging Bridge, Message Bus | New package over files, the [SQL database](sql_database.md) and a second broker cluster |
 
 The 16 marked **Partly** are not part of this.

@@ -87,6 +87,7 @@
 - [Message broker](broker.md)
 - [A client for the broker](messaging_client.md)
 - [Watching and steering a topic](channel_operations.md)
+- [Transforming and routing messages](transforms.md)
 - [Stream processor](stream_processor.md)
 - [Incremental dataflow](dataflow.md)
 - [Graph processing in supersteps](pregel.md)

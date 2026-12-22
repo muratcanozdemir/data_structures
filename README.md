@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with fifty-six systems built from them.
+with fifty-seven systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -28,6 +28,7 @@ with fifty-six systems built from them.
 | Message broker | Kafka-style replicated partitions and consumer groups |
 | Broker client | typed messages, request and reply, workers by key, and transactions over offsets and what is sent |
 | Topic tools | wire tap, detour, message store, timing proxy, test messages and purge for a live topic |
+| Message transforms | typed topics, enricher, content filter, normalizer to a canonical model, routing slip |
 | Build and workflow engine | parallel task graph that skips unchanged work and undoes failed pipelines |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
 | Distributed SQL | the SQL database on Raft shards, with two-phase commit |

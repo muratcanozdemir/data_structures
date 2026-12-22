@@ -1164,6 +1164,15 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "transform",
+  "doc": "Changes messages on their way from one topic to another.",
+  "uses": [
+   "broker",
+   "mq",
+   "telemetry"
+  ]
+ },
+ {
   "name": "translog",
   "doc": "A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed.",
   "uses": [
@@ -1684,6 +1693,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "transforms.md",
+  "title": "Transforming and routing messages",
+  "section": "Replicated systems",
+  "roots": [
+   "transform"
+  ]
+ },
+ {
   "file": "stream_processor.md",
   "title": "Stream processor",
   "section": "Replicated systems",
@@ -2104,7 +2121,8 @@ var capstonePatterns = [
   "chapters": [
    "broker.md",
    "messaging_client.md",
-   "channel_operations.md"
+   "channel_operations.md",
+   "transforms.md"
   ],
   "packages": []
  },
@@ -2115,7 +2133,8 @@ var capstonePatterns = [
   "chapters": [
    "stream_processor.md",
    "messaging_client.md",
-   "channel_operations.md"
+   "channel_operations.md",
+   "transforms.md"
   ],
   "packages": []
  },

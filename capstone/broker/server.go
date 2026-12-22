@@ -47,6 +47,9 @@ type Config struct {
 	// DeadLetter is the topic that messages whose time to live has run out are
 	// moved to. Empty leaves them where they are.
 	DeadLetter string `json:"dead_letter"`
+	// Formats makes a topic carry one type of data: it takes only messages whose
+	// format header is the one given here.
+	Formats map[string]string `json:"formats"`
 }
 
 // Options tune timing and testing. Zero values select the defaults.
@@ -102,6 +105,12 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	if config.DeadLetter != "" && config.Topics[config.DeadLetter] == 0 {
 		return nil, fmt.Errorf("dead letter topic %q is not among the topics", config.DeadLetter)
 	}
+	for topic, format := range config.Formats {
+		// Dead letters are of every format, and would be refused.
+		if config.Topics[topic] == 0 || topic == config.DeadLetter || format == "" {
+			return nil, fmt.Errorf("topic %q cannot have the format %q", topic, format)
+		}
+	}
 	host, err := group.New(id, config.Nodes, options.Raft)
 	if err != nil {
 		return nil, err
@@ -149,6 +158,18 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	}
 	return s, nil
 }
+
+// ANCHOR: format
+
+// checkFormat says why a topic will not take a message with these headers.
+func (s *Server) checkFormat(topic string, headers map[string]string) error {
+	if want := s.config.Formats[topic]; want != "" && headers[FormatHeader] != want {
+		return fmt.Errorf("topic %q takes %q, not %q", topic, want, headers[FormatHeader])
+	}
+	return nil
+}
+
+// ANCHOR_END: format
 
 // Close stops the node.
 func (s *Server) Close() error {
@@ -274,7 +295,7 @@ func (s *Server) produce(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &in) {
 		return
 	}
-	if err := checkExtras(in.Headers, in.TTL); err != nil {
+	if err := errors.Join(checkExtras(in.Headers, in.TTL), s.checkFormat(topic, in.Headers)); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

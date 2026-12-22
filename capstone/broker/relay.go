@@ -77,7 +77,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request) {
 		err = gob.NewDecoder(bytes.NewReader(data)).Decode(&in)
 	}
 	if err == nil {
-		err = checkExtras(in.Headers, 0)
+		err = errors.Join(checkExtras(in.Headers, 0), s.checkFormat(topic, in.Headers))
 	}
 	if err != nil {
 		http.Error(w, "bad message: "+err.Error(), http.StatusBadRequest)

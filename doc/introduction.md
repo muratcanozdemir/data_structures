@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Fifty-six capstones, written in Go, put these to work. They are listed
+Fifty-seven capstones, written in Go, put these to work. They are listed
 here by the part of the book that each is in:
 
 **Core structures**
@@ -88,6 +88,8 @@ here by the part of the book that each is in:
   transactions over what is read and what is sent
 - [tools to watch and steer a topic](channel_operations.md) while it runs: taps,
   detours, a message store and test messages
+- [transforms and routes](transforms.md) between topics: enriching, filtering,
+  a canonical model and routing slips
 - a [stream processor](stream_processor.md) that writes each result exactly once
 - [incremental dataflow](dataflow.md) that keeps queries, fixed points among
   them, up to date as their input changes

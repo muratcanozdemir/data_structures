@@ -5,9 +5,8 @@ The 65 patterns of Hohpe and Woolf's
 in the book's order, and which of them the capstones implement. It is a
 checklist beside [Patterns](patterns.md), which starts from the problems.
 
-- **Yes** (45): the code does what the pattern describes.
-- **Partly** (15): a form of it, with the difference given.
-- **No** (5): not implemented. A note says what is there instead, if anything.
+- **Yes** (52): the code does what the pattern describes.
+- **Partly** (13): a form of it, with the difference given.
 
 Much of what is marked here is done with direct HTTP requests or inside one
 process, not over message channels; the last column says which where it matters.
@@ -18,8 +17,8 @@ the book states it, and the capstones were not designed from this list.
 
 | Pattern | Here | Where, and how far |
 |---|---|---|
-| File Transfer | No |  |
-| Shared Database | No |  |
+| File Transfer | Yes | `Export` and `Import` of the [connectors](integration.md#files) |
+| Shared Database | Yes | `Shared` of the [connectors](integration.md): applications work in one [SQL database](sql_database.md), in serializable transactions |
 | Remote Procedure Invocation | Yes | Clients and servers talk in JSON over HTTP (`jsonhttp`) |
 | Messaging | Yes | The [stream processor](stream_processor.md) takes its input from the [broker](broker.md) and writes its results back to it |
 
@@ -29,9 +28,9 @@ the book states it, and the capstones were not designed from this list.
 |---|---|---|
 | Message Channel | Yes | A topic of the [broker](broker.md) |
 | Message | Yes | `broker.Message`: offset, key, value and [headers](broker.md#headers-formats-and-expiry) |
-| Pipes and Filters | Partly | The [stream processor](stream_processor.md) is one filter between two topics. The [ledger](ledger.md) is a chain of stages (replicas, prover, log, reader), joined by HTTP requests and not by channels. [Dataflow](dataflow.md) chains many operators, but inside one process |
-| Message Router | Partly | The [broker](broker.md) picks a partition from the key. It does not choose between topics |
-| Message Translator | Partly | `Map` in [dataflow](dataflow.md), inside one process |
+| Pipes and Filters | Yes | Each handler of the [transforms](transforms.md) is a filter between two topics, and they chain. The [stream processor](stream_processor.md) is one too |
+| Message Router | Partly | The [broker](broker.md) picks a partition from the key. A [detour](channel_operations.md) chooses between topics by a switch and a [routing slip](transforms.md) by the route, neither by what the message says |
+| Message Translator | Yes | `Normalize` and `Deliver` of the [transforms](transforms.md) translate between formats; `Map` in [dataflow](dataflow.md) does it inside one process |
 | Message Endpoint | Yes | The [client library](messaging_client.md), which the [stream processor](stream_processor.md) uses too |
 
 ## Messaging channels
@@ -44,9 +43,9 @@ the book states it, and the capstones were not designed from this list.
 | Invalid Message Channel | Yes | The [stream processor](stream_processor.md#messages-that-are-not-events) sends what is not an event to a topic of its own |
 | Dead Letter Channel | Yes | The [broker](broker.md#channels-for-messages-that-fail) moves expired messages to a topic named for them |
 | Guaranteed Delivery | Yes | The [broker](broker.md) answers after a [Raft](raft.md) group has stored the message. It keeps a fixed number of messages in each partition, read or not. The [leaderless store](dynamo.md) also holds a write for a replica that is down until that replica has it |
-| Channel Adapter | No |  |
-| Messaging Bridge | No |  |
-| Message Bus | No |  |
+| Channel Adapter | Yes | `Outbox` for a database, `Webhook` and `Call` for HTTP, among the [connectors](integration.md) |
+| Messaging Bridge | Yes | `Bridge` of the [connectors](integration.md) copies a topic between two clusters |
+| Message Bus | Yes | `Bus` of the [connectors](integration.md): one topic in a canonical model, with a pair of adapters to each application |
 
 ## Message construction
 
@@ -110,7 +109,7 @@ the book states it, and the capstones were not designed from this list.
 
 | Pattern | Here | Where, and how far |
 |---|---|---|
-| Control Bus | Partly | Changes of membership go through the same consensus as the data, in [Raft](raft.md) and [HotStuff](byzantine.md). There is no channel for monitoring or other control |
+| Control Bus | Partly | Changes of membership go through the same consensus as the data, in [Raft](raft.md) and [HotStuff](byzantine.md), and a [detour](channel_operations.md) is turned by a control topic. There is no channel for monitoring |
 | Detour | Yes | `Detour` of the [topic tools](channel_operations.md), turned by messages on a control topic |
 | Wire Tap | Yes | `Tap` of the [topic tools](channel_operations.md) copies what passes, in one transaction with passing it on |
 | Message History | Partly | [Traces](telemetry.md) follow a request between processes; a stored message carries none |
@@ -118,15 +117,3 @@ the book states it, and the capstones were not designed from this list.
 | Smart Proxy | Yes | `Proxy` of the [topic tools](channel_operations.md) has answers sent to itself, times them and passes them on |
 | Test Message | Yes | `Prober` and `SeparateTests` of the [topic tools](channel_operations.md) |
 | Channel Purger | Yes | A purge of a [broker](broker.md) partition drops its old messages; `Purge` of the [topic tools](channel_operations.md) empties a topic |
-
-## The missing patterns
-
-A ninth roadmap, being built. Each feature below exists to fill patterns marked
-**No** above, and every one of them appears once. The order puts first what later
-stages build on.
-
-| Stage | New feature | Missing patterns it maps to | Where it fits |
-|---|---|---|---|
-| 6 | Connecting what is outside the broker | File Transfer, Shared Database, Channel Adapter, Messaging Bridge, Message Bus | New package over files, the [SQL database](sql_database.md) and a second broker cluster |
-
-The 16 marked **Partly** are not part of this.

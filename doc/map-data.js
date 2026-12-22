@@ -566,6 +566,19 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "connect",
+  "doc": "Links what is outside the message broker to it, and applications to one another.",
+  "uses": [
+   "broker",
+   "jsonhttp",
+   "mq",
+   "record",
+   "sqldb",
+   "telemetry",
+   "transform"
+  ]
+ },
+ {
   "name": "crdt",
   "doc": "Implements state-based conflict-free counters.",
   "uses": []
@@ -1701,6 +1714,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "integration.md",
+  "title": "Connecting what is outside the broker",
+  "section": "Replicated systems",
+  "roots": [
+   "connect"
+  ]
+ },
+ {
   "file": "stream_processor.md",
   "title": "Stream processor",
   "section": "Replicated systems",
@@ -2004,6 +2025,7 @@ var capstonePatterns = [
    "sql_database.md",
    "broker.md",
    "channel_operations.md",
+   "integration.md",
    "workflow.md",
    "lock_service.md",
    "distributed_sql.md",
@@ -2029,7 +2051,8 @@ var capstonePatterns = [
   "chapters": [
    "sql_database.md",
    "distributed_sql.md",
-   "spanner.md"
+   "spanner.md",
+   "integration.md"
   ],
   "packages": []
  },
@@ -2109,6 +2132,7 @@ var capstonePatterns = [
    "calvin.md",
    "transparency_log.md",
    "messaging_client.md",
+   "integration.md",
    "stream_processor.md",
    "spanner.md"
   ],
@@ -2134,7 +2158,8 @@ var capstonePatterns = [
    "stream_processor.md",
    "messaging_client.md",
    "channel_operations.md",
-   "transforms.md"
+   "transforms.md",
+   "integration.md"
   ],
   "packages": []
  },

@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with fifty-seven systems built from them.
+with fifty-eight systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -29,6 +29,7 @@ with fifty-seven systems built from them.
 | Broker client | typed messages, request and reply, workers by key, and transactions over offsets and what is sent |
 | Topic tools | wire tap, detour, message store, timing proxy, test messages and purge for a live topic |
 | Message transforms | typed topics, enricher, content filter, normalizer to a canonical model, routing slip |
+| Integration | files in and out, a shared database, database and HTTP adapters, a bridge between clusters and a message bus |
 | Build and workflow engine | parallel task graph that skips unchanged work and undoes failed pipelines |
 | Lock service | Chubby-style leases on Multi-Paxos, with fencing tokens |
 | Distributed SQL | the SQL database on Raft shards, with two-phase commit |

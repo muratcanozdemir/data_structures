@@ -66,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [ledger, proofs, slow, heavy, storage, model, long-document, others]
+        group: [ledger, proofs, slow, heavy, storage, commands, model, long-document, others]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,8 +76,9 @@ jobs:
           go-version-file: capstone/go.mod
           cache: false # no dependencies to cache
       # Pinned to one revision and checked, so the model cannot change unseen.
-      # "others" wants it too: the tests of the commands search by meaning.
-      - if: contains(fromJSON('["model", "long-document", "others"]'), matrix.group)
+      # "commands" and "others" want it too: the tests of the commands search by
+      # meaning.
+      - if: contains(fromJSON('["commands", "model", "long-document", "others"]'), matrix.group)
         name: Fetch the model
         working-directory: capstone
         run: minilm/fetch.sh
@@ -85,7 +86,7 @@ jobs:
         working-directory: capstone
         env:
           GROUP: ${{ matrix.group }}
-          MINILM_REQUIRED: ${{ contains(fromJSON('["model", "long-document", "others"]'), matrix.group) && '1' || '' }}
+          MINILM_REQUIRED: ${{ contains(fromJSON('["commands", "model", "long-document", "others"]'), matrix.group) && '1' || '' }}
         run: |
           ledger='/ledger$'
           proofs='/(stark|sigma|zkvm)$'
@@ -93,6 +94,9 @@ jobs:
           slow='/(gcheap|hnsw|raft|sqldb)$'
           heavy='/(betree|epaxos|hotstuff|infer|kademlia|paxos|sat|ssa)$'
           storage='/(journalfs|objstore|reconcile)$'
+          # The test that runs every command from end to end, not the commands'
+          # own tests.
+          commands='/capstone/cmd$'
           all=$(go list ./... | grep -v '/lab$')
           # The language model's tests take two runners: the one that reads a
           # long document takes most of the time, and runs apart from the rest,
@@ -105,9 +109,10 @@ jobs:
             slow) packages=$(grep -E "$slow" <<<"$all") ;;
             heavy) packages=$(grep -E "$heavy" <<<"$all") ;;
             storage) packages=$(grep -E "$storage" <<<"$all") ;;
+            commands) packages=$(grep -E "$commands" <<<"$all") ;;
             model) packages=$(grep -E "$model" <<<"$all"); select=(-skip "$long") ;;
             long-document) packages=$(grep -E "$model" <<<"$all"); select=(-run "$long") ;;
-            others) packages=$(grep -vE "$ledger|$proofs|$model|$slow|$heavy|$storage" <<<"$all") ;;
+            others) packages=$(grep -vE "$ledger|$proofs|$model|$slow|$heavy|$storage|$commands" <<<"$all") ;;
           esac
           set -o pipefail # a failing test must fail the step, not tee
           go test -race -cover "${select[@]}" $packages | tee test.out

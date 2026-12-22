@@ -39,6 +39,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/learned` | Builds the same sorted keys into a binary search, PGM-indexes of three precisions and a recursive model index, and prints what each cost: the bytes of its lines or models, and the keys it compared in a lookup, on average and at worst. | `learned`, `telemetry` | - |
 | `cmd/ledger` | Runs the whole verified ledger in one process: four HotStuff replicas, a transparency log with three witnesses, a prover, and a reader who checks everything. | `ledger`, `serve`, `telemetry`, `translog` | - |
 | `cmd/lockd` | Runs one node of the lock service. | `lockd`, `serve`, `telemetry` | - |
+| `cmd/mpc` | Computes with secrets shared among parties, each a goroutine: the total of their salaries, which of two has more, and whether two passwords are the same, without any party seeing another's number. | `mpc`, `telemetry` | - |
 | `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp`, `telemetry` | - |
 | `cmd/objstore` | Runs the erasure-coded object store: every node in the config file, or with -id just one. | `objstore`, `serve`, `telemetry` | - |
 | `cmd/oblivious` | Counts what three layouts of memory cost in blocks fetched by a small cache: a search tree stored sorted, by levels and in van Emde Boas order; a matrix transpose done by rows and by halving; and a packed-memory array filled in four orders. | `oblivious`, `telemetry` | - |
@@ -98,6 +99,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `minilm` | Runs all-MiniLM-L6-v2, a small sentence transformer: it turns a text into 384 numbers, and texts that mean alike get vectors that point alike. | - | `cmd/search` |
 | `mlog` | An append-only Merkle tree, with the hashing and proofs of Certificate Transparency (RFC 6962 and RFC 9162). | - | `stark`, `translog` |
 | `modelcheck` | An explicit-state model checker. | `telemetry` | - |
+| `mpc` | Shares secrets among parties and computes with them while they stay shared. | `stark`, `telemetry` | `cmd/mpc` |
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
 | `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
@@ -124,11 +126,11 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `spanner` | Runs transactions across Raft groups in the way of Google's Spanner: with no central clock. | `gobs`, `group`, `ring`, `telemetry` | - |
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `ssa` | The middle and back of a compiler. | `telemetry`, `zkvm` | `cmd/ssa`, `zkc` |
-| `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
+| `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 6 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 101 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 103 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

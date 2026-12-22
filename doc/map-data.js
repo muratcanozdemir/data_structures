@@ -282,6 +282,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/mpc",
+  "doc": "Computes with secrets shared among parties, each a goroutine: the total of their salaries, which of two has more, and whether two passwords are the same, without any party seeing another's number.",
+  "uses": [
+   "mpc",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/netcompare",
   "doc": "Measures how fast data gets across a network with TCP and with rudp.",
   "uses": [
@@ -760,6 +768,14 @@ var capstonePackages = [
   "name": "modelcheck",
   "doc": "An explicit-state model checker.",
   "uses": [
+   "telemetry"
+  ]
+ },
+ {
+  "name": "mpc",
+  "doc": "Shares secrets among parties and computes with them while they stay shared.",
+  "uses": [
+   "stark",
    "telemetry"
   ]
  },
@@ -1659,6 +1675,14 @@ var capstoneChapters = [
   "section": "Trust and proofs",
   "roots": [
    "zkc"
+  ]
+ },
+ {
+  "file": "secret_sharing.md",
+  "title": "Computing on shared secrets",
+  "section": "Trust and proofs",
+  "roots": [
+   "mpc"
   ]
  },
  {

@@ -9,7 +9,7 @@ pseudocode: most of it keeps everything in memory and trusts its caller. Under
 **In Go**, each page links to the version the capstones use, and says what it
 adds or leaves out.
 
-Forty-seven capstones, written in Go, put these to work. They run from storage
+Forty-eight capstones, written in Go, put these to work. They run from storage
 through replication and network services to proofs, and end with the lab that
 checks them:
 
@@ -44,6 +44,8 @@ checks them:
   scanning it, and gives the text back,
 - [a bytecode virtual machine](bytecode_vm.md) with closures and tail calls,
   for that language,
+- [computing on shared secrets](secret_sharing.md): sums, products and
+  comparisons of numbers nobody sees,
 - [symbolic execution](symbolic_execution.md) of zkvm programs, to find what
   their checks let through,
 - [an optimizing back end](optimizing_compiler.md): SSA form, passes over it,

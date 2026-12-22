@@ -308,6 +308,7 @@ encoding and memory management, are described on their own pages.
 | [Parsers from grammars](parser_generator.md) |  |
 | [Type inference](type_inference.md) |  |
 | [Computing on shared secrets](secret_sharing.md) |  |
+| [Threshold signatures](threshold_signatures.md) |  |
 | [Oblivious RAM](oblivious_ram.md) |  |
 | [Private information retrieval](private_retrieval.md) |  |
 | [Computing on encrypted numbers](homomorphic_encryption.md) |  |

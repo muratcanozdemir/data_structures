@@ -18,7 +18,7 @@ type Config struct {
 	Expire    int     // how long a value lasts without its publisher; 40000 if zero
 	Republish int     // how often a holder passes a value on; Expire/20 if zero, never if negative
 	Refresh   int     // how often a node refreshes idle buckets; Expire/4 if zero
-	Cache     int     // how long a reader's copy lasts; Republish if zero, or Expire/20
+	Cache     int     // how long a reader's copy lasts; Expire/20 if zero
 	Seed      uint64
 }
 

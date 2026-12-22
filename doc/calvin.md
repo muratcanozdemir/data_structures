@@ -122,7 +122,8 @@ round once, and not for a round of prepare and a round of commit.
 
 A procedure must be deterministic: no clock, no random numbers, and no walking a
 map. It may read only the keys it declared, and one that reads or writes another
-aborts with `ErrUndeclared`. The tests check that a procedure that panics aborts
+aborts with `ErrUndeclared`. What it reads is a copy of its own: changing those
+bytes changes nothing, and only `Put` writes. The tests check that a procedure that panics aborts
 too, and that its writes are not kept.
 
 ## When the keys depend on the data

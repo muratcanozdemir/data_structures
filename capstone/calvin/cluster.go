@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -248,6 +247,8 @@ func (c *Cluster) Submit(replica int, t Txn) (*Ticket, error) {
 		c.tickets[t.ID] = tk
 	}
 	if !tk.done {
+		// The caller may use its slices again.
+		t.Args, t.Reads, t.Writes = slices.Clone(t.Args), slices.Clone(t.Reads), slices.Clone(t.Writes)
 		r.buf = append(r.buf, t)
 	}
 	return tk, nil
@@ -461,7 +462,7 @@ func (c *Cluster) Get(replica int, key string) ([]byte, bool) {
 		return nil, false
 	}
 	v, ok := r.parts[c.place(key, len(r.parts))].data[key]
-	return v, ok
+	return slices.Clone(v), ok
 }
 
 // Log returns the transactions a replica has taken from the log, in order.
@@ -471,7 +472,9 @@ func (c *Cluster) Log(replica int) []Txn { return slices.Clone(c.reps[replica].l
 func (c *Cluster) Data(replica int) map[string][]byte {
 	out := map[string][]byte{}
 	for _, p := range c.reps[replica].parts {
-		maps.Copy(out, p.data)
+		for k, v := range p.data {
+			out[k] = slices.Clone(v)
+		}
 	}
 	return out
 }

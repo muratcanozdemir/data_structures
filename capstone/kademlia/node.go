@@ -85,9 +85,15 @@ func (n *node) keep(req request) {
 	if ok && req.cached && !e.cached && e.expires > n.c.now {
 		return
 	}
-	// The same value keeps the later of the two times; a new one replaces both.
-	if ok && !req.cached && bytes.Equal(e.value, req.value) {
-		req.expires = max(req.expires, e.expires)
+	if ok && !req.cached {
+		switch {
+		case bytes.Equal(e.value, req.value): // the later of the two times
+			req.expires = max(req.expires, e.expires)
+		case !e.cached && e.expires > n.c.now && req.expires < e.expires:
+			// An older value, passed on by a holder that the newer one did
+			// not reach.
+			return
+		}
 	}
 	n.values[req.key] = entry{value: bytes.Clone(req.value), expires: req.expires, heard: n.c.now, cached: req.cached}
 }

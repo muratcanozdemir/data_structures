@@ -166,7 +166,8 @@ type engine[V, M any] struct {
 }
 
 // Run runs a program on a graph until every vertex has halted and no message is
-// left, and returns the vertices as they end up. The graph given is not changed.
+// left, and returns the vertices as they end up. The vertices and edges given
+// are not changed; what a value points to is shared with them.
 func Run[V, M any](vertices []Vertex[V], program Program[V, M], cfg Config[M]) ([]Vertex[V], Stats, error) {
 	if cfg.Workers < 0 || cfg.MaxSupersteps < 0 || cfg.CheckpointEvery < 0 {
 		return nil, Stats{}, errors.New("pregel: bad config")
@@ -189,6 +190,9 @@ func Run[V, M any](vertices []Vertex[V], program Program[V, M], cfg Config[M]) (
 		}
 	}
 	e := &engine[V, M]{cfg: cfg, program: program, vertices: slices.Clone(vertices), totals: map[string]float64{}}
+	for i := range e.vertices {
+		e.vertices[i].Edges = slices.Clone(e.vertices[i].Edges)
+	}
 	for i := range cfg.Workers {
 		n := (len(vertices) - i + cfg.Workers - 1) / cfg.Workers
 		e.workers = append(e.workers, &worker[M]{halted: make([]bool, n), inbox: make([][]M, n), combine: cfg.Combine, reduce: cfg.Aggregators})

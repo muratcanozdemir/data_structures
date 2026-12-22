@@ -96,6 +96,10 @@ otherwise nothing could ever be removed.
 {{#include ../capstone/kademlia/node.go:republish}}
 ```
 
+A holder that a new value did not reach will pass the old one on. A node that
+has the newer one keeps it: of two values for a key, the one that expires later
+was published later.
+
 ## What it costs
 
 `go run ./cmd/kademlia`, with 8 contacts to a bucket:

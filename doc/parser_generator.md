@@ -58,7 +58,9 @@ and the lookaheads are passed from state to state until none grows:
 
 Where the table would need two entries, the grammar is not LALR(1). It may be
 ambiguous, as `if a if b x else y` is, or merely need more than one token of
-foresight. Precedence declarations settle the usual cases, of operators:
+foresight. Precedence declarations settle the usual cases, of operators. As in
+yacc, a rule has the precedence of its last terminal, or of the one `%prec`
+names:
 
 ```go
 {{#include ../capstone/parsegen/lalr.go:conflicts}}

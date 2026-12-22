@@ -206,3 +206,11 @@ func TestWalkCannotProveAnything(t *testing.T) {
 		t.Fatal(res)
 	}
 }
+
+func TestResultSaysWhatWasNotFound(t *testing.T) {
+	got := Result{States: 3, Transitions: 2, Depth: 1, Unreached: []string{"a", "b"}}.String()
+	want := "3 states, 2 transitions, depth 1, cut short\nunreached: a, b"
+	if got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}

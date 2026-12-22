@@ -142,8 +142,8 @@ func NewGrammar(src string) (*Grammar, error) {
 			}
 			s := g.symbol(w, true)
 			r.rhs = append(r.rhs, s)
-			if p, ok := declared[w]; ok && g.terminal[s] {
-				r.prec = p
+			if g.terminal[s] {
+				r.prec = declared[w] // none, if it has none
 			}
 		}
 		if a.prec != "" {

@@ -110,8 +110,9 @@ const (
 
 // ANCHOR: add
 
-// add takes the next message of a partition, for the job of the given name.
-func (w *windows) add(partition int, m broker.Message, job string) {
+// add takes the next message of a partition, for the job of the given name. A
+// message that is not an event it counts, and says what is wrong with it.
+func (w *windows) add(partition int, m broker.Message, job string) (invalid string) {
 	w.Offsets[partition] = m.Offset + 1
 	var e struct {
 		Time, Value *int64
@@ -120,7 +121,7 @@ func (w *windows) add(partition int, m broker.Message, job string) {
 	// Another format, or a later version, may give these names other meanings.
 	if f := m.Headers[broker.FormatHeader]; f != "" && f != eventFormat {
 		w.Bad++
-		return
+		return "unknown format"
 	}
 	err := json.Unmarshal([]byte(m.Value), &e)
 	if err == nil && e.Idle != nil && e.Time != nil && *e.Time >= 0 && *e.Time < maxTime {
@@ -128,18 +129,18 @@ func (w *windows) add(partition int, m broker.Message, job string) {
 		if *e.Idle == job {
 			w.Latest[partition] = max(w.Latest[partition], *e.Time)
 		}
-		return
+		return ""
 	}
 	if err != nil || e.Time == nil || e.Value == nil || *e.Time < 0 || *e.Time >= maxTime {
 		w.Bad++
-		return
+		return "not an event"
 	}
 	// Late is judged by this partition alone. Judging by the others too would
 	// make it depend on which of them happened to be read first.
 	latest := w.Latest[partition]
 	if latest >= 0 && *e.Time < latest-w.lateness {
 		w.Late++
-		return
+		return ""
 	}
 	w.Latest[partition] = max(latest, *e.Time)
 	// Every window that covers the time: those starting in (time-size, time].
@@ -155,6 +156,7 @@ func (w *windows) add(partition int, m broker.Message, job string) {
 		r.Sum += *e.Value // wraps around if the values are huge
 		r.Min, r.Max = min(r.Min, *e.Value), max(r.Max, *e.Value)
 	}
+	return ""
 }
 
 // watermark is the time before which no more events will be counted: every

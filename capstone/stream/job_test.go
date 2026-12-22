@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,6 +56,20 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Write(data)
+	case parts[0] == "forward":
+		var in broker.Forwarded
+		if err := gob.NewDecoder(r.Body).Decode(&in); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if in.Seq <= f.last[in.Producer] {
+			http.Error(w, "old", http.StatusConflict)
+			return
+		}
+		f.last[in.Producer] = in.Seq
+		f.add(parts[1], 0, in.Key, in.Value)
+		log := f.topics[parts[1]][0]
+		log[len(log)-1].Headers = in.Headers
 	case r.Method == http.MethodPost:
 		var in struct {
 			Partition int
@@ -282,5 +297,36 @@ func TestRunBacksOff(t *testing.T) {
 	// half the wait each time, makes at most ten.
 	if n := transport.calls.Load(); n < 2 || n > 12 {
 		t.Fatalf("%d calls", n)
+	}
+}
+
+// What is not an event goes to the topic for invalid messages, once however
+// often the input is read.
+func TestInvalidMessagesAreSentOnOnce(t *testing.T) {
+	f, addr := newFake()
+	f.mu.Lock()
+	f.add("in", 0, "a", "nonsense")
+	f.mu.Unlock()
+	f.event(0, "a", 1, 1)
+	f.event(1, "a", 1, 1)
+	invalid := func() *Job {
+		j, err := New(Config{Name: "j", Brokers: []string{addr}, Stores: []string{addr}, Input: "in", Partitions: 2,
+			Output: "out", Invalid: "bad", Size: 10}, Options{Every: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j
+	}
+	drain(t, invalid())
+	clear(f.objects) // a job that lost its checkpoint reads it all again
+	drain(t, invalid())
+	got := f.topics["bad"][0]
+	if len(got) != 1 || got[0].Value != "nonsense" || got[0].Headers[broker.ReasonHeader] != "not an event" ||
+		got[0].Headers[broker.OriginHeader] != "in/0/0" {
+		t.Fatal(got)
+	}
+	if _, err := New(Config{Name: "j", Brokers: []string{"b"}, Stores: []string{"s"}, Input: "in", Partitions: 1,
+		Output: "out", Invalid: "in", Size: 10}, Options{}); err == nil {
+		t.Fatal("the input as its own channel for invalid messages")
 	}
 }

@@ -117,7 +117,7 @@ func (n *Node) dial(id, address string) {
 	n.peers[id] = peer{address, queue}
 	url := "http://" + address + "/hotstuff"
 	n.workers.Go(func() {
-		outbox.Deliver(n.done, n.client, queue, func(m hotstuff.Message) (string, any) { return url, m })
+		outbox.Deliver(n.done, n.client, queue, func(m hotstuff.Message) (string, any) { return url, m }, nil)
 	})
 }
 

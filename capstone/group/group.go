@@ -404,7 +404,7 @@ func (h *Host) queue(id string) chan<- envelope {
 					return "", nil
 				}
 				return "http://" + address + "/raft/" + e.group, e.message
-			})
+			}, nil)
 		})
 	}
 	return queue

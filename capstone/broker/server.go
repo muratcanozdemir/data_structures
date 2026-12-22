@@ -26,6 +26,7 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/limiter"
 	"github.com/muratcanozdemir/data_structures/capstone/lru"
 	"github.com/muratcanozdemir/data_structures/capstone/ring"
+	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
 const (
@@ -43,6 +44,9 @@ type Config struct {
 	// Rate and Burst limit each producer, in messages a second. Zero: no limit.
 	Rate  float64 `json:"rate"`
 	Burst float64 `json:"burst"`
+	// DeadLetter is the topic that messages whose time to live has run out are
+	// moved to. Empty leaves them where they are.
+	DeadLetter string `json:"dead_letter"`
 }
 
 // Options tune timing and testing. Zero values select the defaults.
@@ -51,6 +55,8 @@ type Options struct {
 	Session time.Duration // silence after which a consumer is dropped
 	// Now tells the time of day, by which messages expire.
 	Now func() time.Time
+	// Sweep is how often expired messages are looked for, a second by default.
+	Sweep time.Duration
 }
 
 // Server is one broker node.
@@ -60,6 +66,11 @@ type Server struct {
 	host   *group.Host
 	rings  map[string]ring.Ring // by topic: message key -> partition
 	now    func() time.Time
+
+	topics  []string // in order
+	client  *http.Client
+	stop    context.CancelFunc
+	workers sync.WaitGroup
 
 	mu      sync.Mutex
 	buckets *lru.Cache[string, limiter.Limiter]
@@ -77,6 +88,12 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	}
 	if options.Now == nil {
 		options.Now = time.Now
+	}
+	if options.Sweep <= 0 {
+		options.Sweep = time.Second
+	}
+	if config.DeadLetter != "" && config.Topics[config.DeadLetter] == 0 {
+		return nil, fmt.Errorf("dead letter topic %q is not among the topics", config.DeadLetter)
 	}
 	host, err := group.New(id, config.Nodes, options.Raft)
 	if err != nil {
@@ -96,7 +113,9 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		clock = func() time.Duration { return time.Since(start) } // monotonic
 	}
 	add(meta, newCoordinator(options.Session, clock))
-	for topic, partitions := range config.Topics {
+	s.topics = slices.Sorted(maps.Keys(config.Topics))
+	for _, topic := range s.topics {
+		partitions := config.Topics[topic]
 		if partitions < 1 || strings.ContainsAny(topic, "/\\.") {
 			return nil, fmt.Errorf("bad topic %q", topic)
 		}
@@ -112,16 +131,38 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 		return nil, err
 	}
 	host.Start()
+	ctx, stop := context.WithCancel(context.Background())
+	s.stop = stop
+	if config.DeadLetter != "" {
+		s.client = &http.Client{Transport: telemetry.Transport(options.Raft.Transport), Timeout: requestTimeout}
+		s.workers.Add(1)
+		go s.sweeper(ctx, options.Sweep)
+	}
 	return s, nil
 }
 
 // Close stops the node.
-func (s *Server) Close() error { return s.host.Close() }
+func (s *Server) Close() error {
+	s.stop()
+	s.workers.Wait()
+	return s.host.Close()
+}
+
+// command puts a command into a group this node leads.
+func (s *Server) command(ctx context.Context, name string, c any) error {
+	data, err := gobs.Encode(c)
+	if err != nil {
+		return err
+	}
+	_, err = s.host.Execute(ctx, name, data)
+	return err
+}
 
 // Handler serves clients, and other nodes under /raft/.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /raft/{group}", s.host.ServeRaft)
+	mux.HandleFunc("POST /forward/{topic}", s.forward)
 	mux.HandleFunc("POST /topics/{topic}/messages", s.produce)
 	mux.HandleFunc("GET /topics/{topic}/partitions/{partition}", s.fetch)
 	mux.HandleFunc("POST /groups/{name}/topics/{topic}/{op}", s.consumer)

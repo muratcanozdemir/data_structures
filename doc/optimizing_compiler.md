@@ -61,7 +61,9 @@ A computation already made on **every** path to here need not be made again.
 
 Other passes turn a branch whose way is known into a jump, join blocks, and drop
 values nothing uses. A `store` is kept for its effect, and so is an unused
-`secret`, or the next one taken would be the wrong one.
+`secret`, or the next one taken would be the wrong one. An unused `load` is kept
+too, unless its address is surely inside memory: outside it, the load stops the
+run.
 
 ## Registers
 

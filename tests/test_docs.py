@@ -62,6 +62,28 @@ class CapstoneCoverageTest(unittest.TestCase):
             with self.subTest(package=name):
                 self.assertRegex(text, rf"`{name}`|capstone/{name}\b|\./{name}\b|/{name}/", f"{name} is in no page")
 
+    def test_introduction_lists_capstones_by_part(self):
+        """Each is under the part of the book it is in, and in the book's order."""
+        part, chapters = None, []
+        for line in (DOCS / "SUMMARY.md").read_text().splitlines():
+            if line.startswith("# "):
+                part = line[2:]
+            elif page := re.search(r"\]\((\w+\.md)\)", line):
+                chapters.append((part, page[1]))
+        intro = (DOCS / "introduction.md").read_text()
+        listed = intro[intro.index("capstones, written in Go") : intro.index("Each capstone ends")]
+        found, heading = [], None
+        for line in listed.splitlines():
+            if title := re.fullmatch(r"\*\*(.+)\*\*", line):
+                heading = title[1]
+            elif line.startswith("- "):
+                found.append((heading, re.search(r"\((\w+\.md)\)|$", line)[1]))
+        # A bullet whose link is on its second line is found by the rest of it.
+        self.assertNotIn(None, [page for _, page in found], "a bullet's first line has no link")
+        for entry in found:
+            self.assertIn(entry, chapters)
+        self.assertEqual(found, sorted(found, key=chapters.index))
+
     def test_capstone_count(self):
         root = DOCS.parent
         readme = (root / "README.md").read_text()

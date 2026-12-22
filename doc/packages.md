@@ -11,6 +11,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `betree` | A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015). | `disk`, `gobs`, `lru`, `record`, `telemetry` | `cmd/betree` |
 | `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
 | `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
+| `bfv` | The homomorphic encryption of Brakerski and of Fan and Vercauteren (2012): numbers are encrypted so that whoever holds only the ciphertexts can add and multiply them, and get the encryption of the sum or the product. | `stark`, `telemetry` | `cmd/bfv` |
 | `bloom` | A set that may report an item it never saw, but never forgets one it did. | - | `lsm`, `search` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
 | `breaker` | A circuit breaker: it stops calls to something that keeps failing. | `telemetry` | `gateway`, `search` |
@@ -21,6 +22,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/benchcmp` | Compares two runs of `go test -bench`, as a table of each benchmark's median time and how it changed. | - | - |
 | `cmd/betree` | Inserts the same random keys into trees whose buffers hold different numbers of messages, and prints what each tree cost: bytes written for each insert, nodes read for a lookup from a cold cache, and how deep the tree is. | `betree`, `disk`, `telemetry` | - |
 | `cmd/bftkv` | Runs the HotStuff key-value store: every replica in the config file, standbys included, or with -id just one. | `bftkv`, `hotstuff`, `serve`, `telemetry` | - |
+| `cmd/bfv` | Computes on encrypted numbers: it encrypts two lists, has a "server" that holds no key add and multiply them, and decrypts what comes back, showing how much room for noise is left. | `bfv`, `telemetry` | - |
 | `cmd/broker` | Runs one node of the message broker. | `broker`, `serve`, `telemetry` | - |
 | `cmd/calvin` | Runs the deterministic database through four jobs and prints what each cost, in steps of simulated time and in messages: how the length of an epoch trades the cost of agreeing on the order against waiting for it, how transactions that cross partitions cost values sent and locks held, how a hot account makes the later transactions wait, and how a replica that lost everything is rebuilt by running the log again. | `calvin`, `telemetry` | - |
 | `cmd/compare` | Partitions both key-value stores and prints what happened, or with -rows times the row store against the column store. | `compare`, `telemetry` | - |
@@ -126,11 +128,11 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `spanner` | Runs transactions across Raft groups in the way of Google's Spanner: with no central clock. | `gobs`, `group`, `ring`, `telemetry` | - |
 | `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
 | `ssa` | The middle and back of a compiler. | `telemetry`, `zkvm` | `cmd/ssa`, `zkc` |
-| `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 6 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
+| `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 7 packages, among them `bfv`, `cmd/zk`, `cmd/zkvm` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 103 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 105 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

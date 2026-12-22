@@ -308,6 +308,7 @@ encoding and memory management, are described on their own pages.
 | [Parsers from grammars](parser_generator.md) |  |
 | [Type inference](type_inference.md) |  |
 | [Computing on shared secrets](secret_sharing.md) |  |
+| [Computing on encrypted numbers](homomorphic_encryption.md) |  |
 | [Symbolic execution](symbolic_execution.md) |  |
 | [A bytecode virtual machine](bytecode_vm.md) |  |
 | [An optimizing back end](optimizing_compiler.md) |  |

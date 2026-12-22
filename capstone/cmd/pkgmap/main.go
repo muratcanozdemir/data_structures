@@ -141,7 +141,7 @@ var roots = map[string][]string{
 	"object_store.md": {"objstore"}, "zkvm.md": {"zkvm"}, "compiler.md": {"zkc"},
 	"stream_processor.md": {"stream"}, "reliable_udp.md": {"rudp"},
 	"memory_manager.md": {"gcheap"}, "telemetry.md": {"telemetry"},
-	"patterns.md": nil, "map.md": nil, "packages.md": nil, // about the others
+	"patterns.md": nil, "integration_patterns.md": nil, "map.md": nil, "packages.md": nil, // about the others
 }
 
 type chapter struct {

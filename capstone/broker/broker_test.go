@@ -7,7 +7,8 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"slices"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,13 +79,13 @@ func TestPartitionDeduplicatesRetriesAndTrims(t *testing.T) {
 	if !send(7, 2).stale {
 		t.Fatal("old sequence number accepted")
 	}
-	got := p.read(0, 10)
+	got := p.read(0, 10, nil)
 	if len(got) != 3 || got[0].Offset != 2 || got[2].Value != "5" {
 		t.Fatal(got)
 	}
 	snapshot, _ := p.Snapshot()
 	q := newPartition(3)
-	if err := q.Restore(7, snapshot); err != nil || !slices.Equal(q.read(3, 10), p.read(3, 10)) {
+	if err := q.Restore(7, snapshot); err != nil || !reflect.DeepEqual(q.read(3, 10, nil), p.read(3, 10, nil)) {
 		t.Fatal(err)
 	}
 }
@@ -205,6 +206,20 @@ func TestClusterKeepsOrderThroughLossAndRestart(t *testing.T) {
 		t.Fatalf("%+v", receipt)
 	}
 
+	// Headers come back with the message; an expired one comes back only if
+	// asked for.
+	third := (partition + 2) % 3
+	c.call("POST", "/topics/jobs/messages", map[string]any{"partition": third, "value": "brief", "ttl_ms": 1}, nil)
+	c.call("POST", "/topics/jobs/messages",
+		map[string]any{"partition": third, "value": "kept", "headers": map[string]string{FormatHeader: "text/1"}}, nil)
+	time.Sleep(10 * time.Millisecond)
+	var fresh, all []Message
+	c.call("GET", fmt.Sprintf("/topics/jobs/partitions/%d", third), nil, &fresh)
+	c.call("GET", fmt.Sprintf("/topics/jobs/partitions/%d?expired=include", third), nil, &all)
+	if len(fresh) != 1 || fresh[0].Headers[FormatHeader] != "text/1" || len(all) != 2 || all[0].Expires == 0 {
+		t.Fatal(fresh, all)
+	}
+
 	var a Assignment
 	c.call("POST", "/groups/workers/topics/jobs/join", map[string]any{"member": "w1"}, &a)
 	if len(a.Partitions) != 3 {
@@ -250,5 +265,67 @@ func TestForgetsProducersWithTrimmedMessages(t *testing.T) {
 	}
 	if _, ok := p.state.Producers["499"]; !ok {
 		t.Fatal("forgot a producer whose message is retained")
+	}
+}
+
+// A message with a time to live stops being delivered when it runs out, and a
+// run of such messages does not hide what follows them.
+func TestExpiredMessagesAreLeftOut(t *testing.T) {
+	p := newPartition(10)
+	send := func(index uint64, c produce) Receipt {
+		data, _ := gobs.Encode(c)
+		result, err := p.Apply(index, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.(Receipt)
+	}
+	short := produce{Producer: "x", Seq: 1, Value: "short", TTL: 100, At: 1000}
+	send(1, short)
+	short.At = 5000 // the leader stamps a retry anew
+	if got := send(2, short); !got.Duplicate {
+		t.Fatal(got)
+	}
+	for _, other := range []produce{
+		{Producer: "x", Seq: 1, Value: "short"},
+		{Producer: "x", Seq: 1, Value: "short", TTL: 100, Headers: map[string]string{FormatHeader: "text/1"}},
+	} {
+		if got := send(3, other); !got.stale {
+			t.Fatal("a different message passed for a retry:", got)
+		}
+	}
+	send(4, produce{Value: "long", Headers: map[string]string{FormatHeader: "text/1"}})
+
+	now := time.UnixMilli(1100)
+	got := p.read(0, 1, func(m Message) bool { return !m.Expired(now) })
+	if len(got) != 1 || got[0].Value != "long" || got[0].Offset != 1 || got[0].Headers[FormatHeader] != "text/1" {
+		t.Fatal(got)
+	}
+	if all := p.read(0, 10, nil); len(all) != 2 || all[0].Expires != 1100 || all[0].Expired(time.UnixMilli(1099)) {
+		t.Fatal(all)
+	}
+}
+
+func TestHeadersAndTimeToLiveAreBounded(t *testing.T) {
+	many := map[string]string{}
+	for i := range maxHeaders + 1 {
+		many[fmt.Sprint(i)] = ""
+	}
+	for _, bad := range []struct {
+		headers map[string]string
+		ttl     int64
+	}{
+		{many, 0},
+		{map[string]string{"": "x"}, 0},
+		{map[string]string{"x": strings.Repeat("y", maxHeaderBytes)}, 0},
+		{nil, -1},
+		{nil, maxTTL + 1},
+	} {
+		if checkExtras(bad.headers, bad.ttl) == nil {
+			t.Error("accepted", len(bad.headers), bad.ttl)
+		}
+	}
+	if err := checkExtras(map[string]string{"a": "b"}, maxTTL); err != nil {
+		t.Error(err)
 	}
 }

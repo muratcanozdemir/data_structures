@@ -251,11 +251,13 @@ func (j *Job) produce(ctx context.Context, o output) error {
 		return err
 	}
 	in := struct {
-		Producer string `json:"producer"`
-		Seq      uint64 `json:"seq"`
-		Key      string `json:"key"`
-		Value    string `json:"value"`
-	}{"stream/" + j.config.Name + "/" + j.spec, o.Number, o.Key, string(value)}
+		Producer string            `json:"producer"`
+		Seq      uint64            `json:"seq"`
+		Key      string            `json:"key"`
+		Value    string            `json:"value"`
+		Headers  map[string]string `json:"headers"`
+	}{"stream/" + j.config.Name + "/" + j.spec, o.Number, o.Key, string(value),
+		map[string]string{broker.FormatHeader: resultFormat}}
 	err = j.ask(ctx, http.MethodPost, "/topics/"+url.PathEscape(j.config.Output)+"/messages", in, nil)
 	// The broker refuses a number below the producer's last: this result was
 	// written before, by this job or by another copy of it.
@@ -270,7 +272,7 @@ func (j *Job) produce(ctx context.Context, o output) error {
 
 func (j *Job) fetch(ctx context.Context, partition int, offset uint64) ([]broker.Message, error) {
 	var messages []broker.Message
-	err := j.ask(ctx, http.MethodGet, fmt.Sprintf("/topics/%s/partitions/%d?offset=%d&max=%d",
+	err := j.ask(ctx, http.MethodGet, fmt.Sprintf("/topics/%s/partitions/%d?offset=%d&max=%d&expired=include",
 		url.PathEscape(j.config.Input), partition, offset, j.options.Batch), nil, &messages)
 	return messages, err
 }

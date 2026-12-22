@@ -25,7 +25,9 @@ go run ./cmd/stream            # reads stream.json
 ```
 
 An event is a message whose value gives a time in milliseconds and a number; its
-key says what it is about:
+key says what it is about. It may say that it is in the format `event/1`, in the
+`format` [header](broker.md#headers-formats-and-expiry), and results are marked
+`window/1`:
 
 ```sh
 curl -L -d '{"key":"sensor-1","value":"{\"time\":1000,\"value\":7}"}' localhost:8201/topics/events/messages

@@ -58,6 +58,31 @@ does that to write into a partition that has gone quiet.
 **Reads are current.** A leader confirms that it still leads before answering,
 a fix that came out of the [correctness lab](correctness_lab.md).
 
+## Headers, formats and expiry
+
+A message may carry **headers**, names with values that are about the message and
+not part of it, and a **time to live** in milliseconds:
+
+```sh
+curl -L -d '{"value":"{\"time\":1000,\"value\":7}","headers":{"format":"event/1"},"ttl_ms":60000}' localhost:8201/topics/events/messages
+```
+
+The `format` header is a format indicator: it says which format, and which
+version of it, the value is in, so that a reader can refuse what it does not
+understand instead of misreading it. The [stream processor](stream_processor.md)
+counts an event in a format it does not know as a bad one.
+
+A message whose time to live has run out is left out of fetches. It stays in the
+log until retention trims it, so a consumer can see gaps in the offsets, and
+`?expired=include` still returns it. A reader that must get the same answer
+whenever it reads needs that: the stream processor's results are exact only
+because its input does not change under it.
+
+The leader stamps the time it took the message into the log entry, so every
+replica works out the same expiry. Whether it has passed is judged by the clock
+of whichever node leads when it is fetched, so servers whose clocks disagree
+move the expiry by that much. At most 32 headers, of 4 KiB together, are taken.
+
 ## Consumer groups
 
 Members of a group share the partitions of a topic. Calling `join` is also the
@@ -78,6 +103,7 @@ whose clocks disagree cannot drop a member early.
 - A producer has one request in flight per partition, and counts its sequence numbers up.
 - Consumers can process a message twice without harm.
 - Retained messages fit in memory.
+- Where messages expire, the servers' clocks agree closely enough.
 
 **Beyond the basic algorithm**
 
@@ -94,7 +120,7 @@ whose clocks disagree cannot drop a member early.
 ## Limitations
 
 - Partitions are held in memory and copied whole into snapshots. Retention is a
-  number of messages.
+  number of messages; a time to live hides a message but frees nothing.
 - Only a producer's latest sequence number is kept, so it must have one request
   in flight per partition. It is forgotten once that message has been trimmed,
   after which a very late retry would be appended again.

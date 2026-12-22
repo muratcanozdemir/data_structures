@@ -49,6 +49,8 @@ type Config struct {
 type Options struct {
 	Raft    group.Options
 	Session time.Duration // silence after which a consumer is dropped
+	// Now tells the time of day, by which messages expire.
+	Now func() time.Time
 }
 
 // Server is one broker node.
@@ -57,6 +59,7 @@ type Server struct {
 	config Config
 	host   *group.Host
 	rings  map[string]ring.Ring // by topic: message key -> partition
+	now    func() time.Time
 
 	mu      sync.Mutex
 	buckets *lru.Cache[string, limiter.Limiter]
@@ -72,11 +75,14 @@ func Open(id, dir string, config Config, options Options) (*Server, error) {
 	if options.Session == 0 {
 		options.Session = 10 * time.Second
 	}
+	if options.Now == nil {
+		options.Now = time.Now
+	}
 	host, err := group.New(id, config.Nodes, options.Raft)
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{id: id, config: config, host: host, rings: map[string]ring.Ring{},
+	s := &Server{id: id, config: config, host: host, rings: map[string]ring.Ring{}, now: options.Now,
 		buckets: lru.New[string, limiter.Limiter](10_000)}
 	members := slices.Sorted(maps.Keys(config.Nodes))
 	add := func(name string, machine group.Machine) {
@@ -207,10 +213,17 @@ func (s *Server) produce(w http.ResponseWriter, r *http.Request) {
 		Seq      uint64 `json:"seq"`
 		Key      string `json:"key"`
 		Value    string `json:"value"`
+		// Headers and TTL, in milliseconds, are optional.
+		Headers map[string]string `json:"headers"`
+		TTL     int64             `json:"ttl_ms"`
 		// Partition, if given, overrides the choice the key would make.
 		Partition *int `json:"partition"`
 	}
 	if !readBody(w, r, &in) {
+		return
+	}
+	if err := checkExtras(in.Headers, in.TTL); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	// The same key always lands in the same partition, so it stays in order.
@@ -234,7 +247,11 @@ func (s *Server) produce(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 		return
 	}
-	result, ok := s.execute(w, r, name, produce{in.Producer, in.Seq, in.Key, in.Value})
+	command := produce{Producer: in.Producer, Seq: in.Seq, Key: in.Key, Value: in.Value, Headers: in.Headers, TTL: in.TTL}
+	if in.TTL > 0 {
+		command.At = s.now().UnixMilli()
+	}
+	result, ok := s.execute(w, r, name, command)
 	if !ok {
 		return
 	}
@@ -271,8 +288,16 @@ func (s *Server) fetch(w http.ResponseWriter, r *http.Request) {
 	if !s.leads(w, r, name) || !s.confirm(w, r, name) {
 		return
 	}
+	// Expired messages are left out, unless asked for: a reader that must get
+	// the same answer whenever it reads, as the stream processor must, cannot
+	// have them vanish under it.
+	var keep func(Message) bool
+	if r.URL.Query().Get("expired") != "include" {
+		now := s.now()
+		keep = func(m Message) bool { return !m.Expired(now) }
+	}
 	var messages []Message
-	s.host.Read(name, func(m group.Machine) { messages = m.(*partition).read(offset, limit) })
+	s.host.Read(name, func(m group.Machine) { messages = m.(*partition).read(offset, limit, keep) })
 	json.NewEncoder(w).Encode(messages)
 }
 

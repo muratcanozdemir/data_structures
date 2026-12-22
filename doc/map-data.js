@@ -1859,6 +1859,12 @@ var capstoneChapters = [
   "roots": []
  },
  {
+  "file": "integration_patterns.md",
+  "title": "Enterprise integration patterns",
+  "section": "Reference",
+  "roots": []
+ },
+ {
   "file": "map.md",
   "title": "The map",
   "section": "Reference",

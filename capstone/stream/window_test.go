@@ -129,3 +129,15 @@ func TestMarker(t *testing.T) {
 		t.Error("late:", w.Late)
 	}
 }
+
+func TestEventsOfAnotherFormatAreNotCounted(t *testing.T) {
+	w := newWindows(10, 10, 0, state{Offsets: []uint64{0}, Latest: []int64{-1}})
+	for offset, format := range []string{"", eventFormat, "event/2"} {
+		m := message(uint64(offset), "k", 1, 1)
+		m.Headers = map[string]string{broker.FormatHeader: format}
+		w.add(0, m, "test")
+	}
+	if w.Bad != 1 || w.results[windowID{10, "k"}].Count != 2 {
+		t.Fatal(w.Bad, w.results)
+	}
+}

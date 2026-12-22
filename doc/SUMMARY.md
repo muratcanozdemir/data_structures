@@ -127,5 +127,6 @@
 
 - [Metrics and tracing](telemetry.md)
 - [Patterns](patterns.md)
+- [Enterprise integration patterns](integration_patterns.md)
 - [The map](map.md)
 - [Package map](packages.md)

@@ -2,6 +2,7 @@ package broker
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,12 +16,69 @@ type Message struct {
 	Offset uint64 `json:"offset"`
 	Key    string `json:"key"`
 	Value  string `json:"value"`
+	// Headers say things about the message that are not part of its value.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Expires is when the message stops being worth delivering, in Unix
+	// milliseconds. Zero means never.
+	Expires int64 `json:"expires_ms,omitempty"`
+}
+
+// FormatHeader names the header that says which format, and which version of
+// it, the value is in, such as "event/1", so that a reader can refuse what it
+// does not understand instead of misreading it.
+const FormatHeader = "format"
+
+// Expired reports whether the message's time to live had run out at now.
+func (m Message) Expired(now time.Time) bool {
+	return m.Expires != 0 && now.UnixMilli() >= m.Expires
+}
+
+const (
+	maxHeaders     = 32
+	maxHeaderBytes = 4 << 10
+	maxTTL         = int64(10 * 365 * 24 * time.Hour / time.Millisecond)
+)
+
+// checkExtras says what is wrong with a message's headers or time to live.
+func checkExtras(headers map[string]string, ttl int64) error {
+	size := 0
+	for name, value := range headers {
+		if name == "" {
+			return errors.New("a header needs a name")
+		}
+		size += len(name) + len(value)
+	}
+	if len(headers) > maxHeaders || size > maxHeaderBytes {
+		return fmt.Errorf("at most %d headers of %d bytes together", maxHeaders, maxHeaderBytes)
+	}
+	if ttl < 0 || ttl > maxTTL {
+		return fmt.Errorf("ttl_ms must be from 0 to %d", maxTTL)
+	}
+	return nil
 }
 
 type produce struct {
 	Producer   string
 	Seq        uint64
 	Key, Value string
+	Headers    map[string]string
+	TTL        int64 // milliseconds; zero means the message never expires
+	// At is the leader's time when it took the message, in Unix milliseconds. It
+	// is part of the command so that every replica works out the same expiry.
+	At int64
+}
+
+// sum identifies what a producer sent, so that a retry can be told from a
+// different message under a reused number. At is left out: the leader stamps a
+// retry anew.
+func (c produce) sum() [sha256.Size]byte {
+	data := fmt.Appendf(nil, "%d:%s%s", len(c.Key), c.Key, c.Value)
+	if len(c.Headers) > 0 || c.TTL > 0 {
+		// The other form starts with a digit, so the two cannot be confused.
+		// Printing a map sorts it.
+		data = fmt.Appendf(nil, "x%d:%q:%d:%s%s", c.TTL, c.Headers, len(c.Key), c.Key, c.Value)
+	}
+	return sha256.Sum256(data)
 }
 
 // Receipt says where a message was stored.
@@ -33,7 +91,7 @@ type Receipt struct {
 
 type lastWrite struct {
 	Seq, Offset uint64
-	Sum         [sha256.Size]byte // of the key and value
+	Sum         [sha256.Size]byte // of what was sent
 }
 
 // partitionState is replicated by one Raft group.
@@ -65,7 +123,7 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 	if err := gobs.Decode(command, &c); err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s%s", len(c.Key), c.Key, c.Value))
+	sum := c.sum()
 	if c.Producer != "" {
 		// A retry of the last write gets the original answer back. The same
 		// number on a different message is a mistake, such as a producer that
@@ -76,7 +134,11 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 		}
 	}
 	offset := p.state.Base + uint64(len(p.state.Messages))
-	p.state.Messages = append(p.state.Messages, Message{offset, c.Key, c.Value})
+	message := Message{Offset: offset, Key: c.Key, Value: c.Value, Headers: c.Headers}
+	if c.TTL > 0 {
+		message.Expires = c.At + c.TTL
+	}
+	p.state.Messages = append(p.state.Messages, message)
 	if drop := len(p.state.Messages) - p.retention; drop > 0 {
 		// The next reallocation by append frees what is cut off here.
 		p.state.Messages = p.state.Messages[drop:]
@@ -95,13 +157,18 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 
 // ANCHOR_END: apply
 
-// read returns up to limit messages from offset, or from the oldest retained.
-func (p *partition) read(offset uint64, limit int) []Message {
+// read returns up to limit messages from offset, or from the oldest retained,
+// leaving out those keep refuses. It looks past them for more, so that a run of
+// refused messages cannot make the log seem to end there. A nil keep takes all.
+func (p *partition) read(offset uint64, limit int, keep func(Message) bool) []Message {
+	out := []Message{}
 	start := int(max(offset, p.state.Base) - p.state.Base)
-	if start >= len(p.state.Messages) {
-		return []Message{}
+	for i := start; i < len(p.state.Messages) && len(out) < limit; i++ {
+		if keep == nil || keep(p.state.Messages[i]) {
+			out = append(out, p.state.Messages[i])
+		}
 	}
-	return slices.Clone(p.state.Messages[start:min(start+limit, len(p.state.Messages))])
+	return out
 }
 
 func (p *partition) Applied() uint64           { return p.applied }

@@ -101,6 +101,13 @@ func (w *windows) checkpoint() state {
 	return s
 }
 
+// The formats of what a job reads and writes. An event may leave its format
+// unsaid.
+const (
+	eventFormat  = "event/1"
+	resultFormat = "window/1"
+)
+
 // ANCHOR: add
 
 // add takes the next message of a partition, for the job of the given name.
@@ -109,6 +116,11 @@ func (w *windows) add(partition int, m broker.Message, job string) {
 	var e struct {
 		Time, Value *int64
 		Idle        *string
+	}
+	// Another format, or a later version, may give these names other meanings.
+	if f := m.Headers[broker.FormatHeader]; f != "" && f != eventFormat {
+		w.Bad++
+		return
 	}
 	err := json.Unmarshal([]byte(m.Value), &e)
 	if err == nil && e.Idle != nil && e.Time != nil && *e.Time >= 0 && *e.Time < maxTime {

@@ -651,6 +651,12 @@ var commands = map[string]func(t *testing.T, dir string){
 			t.Error("more holders needed than there are")
 		}
 	},
+	"autograd": func(t *testing.T, dir string) {
+		wantIn(t, succeed(t, dir, "", "autograd", "-steps", "2"), "without attention")
+		if _, err := run(t, dir, "", "autograd", "-file", "nothing.txt"); err == nil {
+			t.Error("a missing file was accepted")
+		}
+	},
 	"stm": func(t *testing.T, dir string) {
 		wantIn(t, succeed(t, dir, "", "stm", "-n", "100", "-workers", "2"), "0 saw another total")
 		if _, err := run(t, dir, "", "stm", "-accounts", "1"); err == nil {

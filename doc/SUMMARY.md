@@ -113,6 +113,10 @@
 - [Oblivious RAM](oblivious_ram.md)
 - [Threshold signatures](threshold_signatures.md)
 
+# Machine learning
+
+- [Training a transformer](training_a_transformer.md)
+
 # Verification
 
 - [Correctness lab](correctness_lab.md)

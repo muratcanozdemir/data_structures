@@ -8,6 +8,13 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "autograd",
+  "doc": "Computes the gradients of a calculation from the calculation itself, and uses them to train a small transformer: the other half of what package minilm does, which only runs one.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "backoff",
   "doc": "Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together.",
   "uses": [
@@ -113,6 +120,14 @@ var capstonePackages = [
   "doc": "Builds an adaptive radix tree from four kinds of key and prints its shape: how many nodes of each size it needed, how deep a key lies, and what the nodes would take in the paper's layout, next to what a plain 256-way trie would take for the same keys.",
   "uses": [
    "art",
+   "telemetry"
+  ]
+ },
+ {
+  "name": "cmd/autograd",
+  "doc": "Trains a small transformer from nothing.",
+  "uses": [
+   "autograd",
    "telemetry"
   ]
  },
@@ -1777,6 +1792,14 @@ var capstoneChapters = [
   "section": "Trust and proofs",
   "roots": [
    "bls"
+  ]
+ },
+ {
+  "file": "training_a_transformer.md",
+  "title": "Training a transformer",
+  "section": "Machine learning",
+  "roots": [
+   "autograd"
   ]
  },
  {

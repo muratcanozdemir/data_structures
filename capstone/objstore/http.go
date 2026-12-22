@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/muratcanozdemir/data_structures/capstone/group"
 )
@@ -71,6 +72,11 @@ func (s *Server) onLeader(serve func(context.Context, http.ResponseWriter, *http
 	}
 }
 
+// maxHops is how often a client is sent on before being told to come back. The
+// way to a leader is two or three hops, and more means that nodes with old ideas
+// of who votes are sending it round among themselves.
+const maxHops = 4
+
 // atLeader serves a request if this node leads, and otherwise sends the client
 // on towards the one that does.
 func (s *Server) atLeader(serve http.HandlerFunc) http.HandlerFunc {
@@ -81,16 +87,19 @@ func (s *Server) atLeader(serve http.HandlerFunc) http.HandlerFunc {
 		if keepers := s.keepers(); to == "" && !slices.Contains(keepers, s.id) {
 			to = s.forward(keepers)
 		}
+		hops, _ := strconv.Atoi(r.URL.Query().Get("hops")) // none: 0
 		switch {
 		case to == s.id:
 			ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 			defer cancel()
 			serve(w, r.WithContext(ctx))
-		case to == "" || s.address(to) == "":
+		case to == "" || s.address(to) == "" || hops >= maxHops:
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "no leader yet", http.StatusServiceUnavailable)
 		default: // 307 keeps the method and body
-			http.Redirect(w, r, "http://"+s.address(to)+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+			next := *r.URL
+			next.RawQuery = "hops=" + strconv.Itoa(hops+1)
+			http.Redirect(w, r, "http://"+s.address(to)+next.RequestURI(), http.StatusTemporaryRedirect)
 		}
 	}
 }

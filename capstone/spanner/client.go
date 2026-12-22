@@ -257,8 +257,8 @@ func (t *Txn) Rollback() {
 // Commit makes the writes happen, all or none, and returns the timestamp they
 // happened at. If it fails with ErrAborted, nothing was written.
 //
-//  1. Each group that is written gets the writes, takes their locks and holds
-//     them.
+//  1. Each group that was read or written takes part. Those written get the
+//     writes, take their locks and hold them.
 //  2. Each of those but one, the coordinator, prepares: it promises to commit
 //     and says the timestamp it prepared at.
 //  3. The coordinator records the decision to commit, with a timestamp above
@@ -286,32 +286,39 @@ func (t *Txn) Commit() (int64, error) {
 // ANCHOR: commit
 func (t *Txn) commit() (int64, error) {
 	db, ctx := t.db, t.ctx
+	// Every group where it holds a lock takes part, written or not: a read
+	// there is good only if the lock is still held when the commit is decided.
 	byGroup := map[string][]Write{}
 	for _, w := range t.writes {
 		g := db.shard(w.Key)
 		byGroup[g] = append(byGroup[g], w)
 		t.touched[g] = true
 	}
-	if len(byGroup) == 0 { // it only read: let go of the locks
-		t.Rollback()
-		return 0, nil
-	}
-	parts := slices.Sorted(maps.Keys(byGroup))
-	coord := parts[0]
-
-	err := db.each(parts, func(g string) error {
+	parts := slices.Sorted(maps.Keys(t.touched))
+	acquire := func(g, coord string) error {
 		r, err := db.call(ctx, g, Command{Op: "acquire", Txn: t.id, Writes: byGroup[g], Coord: coord})
 		if err == nil && aborted(r) {
 			err = ErrAborted
 		}
 		return err
-	})
-	if err != nil {
+	}
+	if len(byGroup) == 0 { // it only read
+		// If every group still holds its locks, all were held at once, and
+		// what was read holds together.
+		if err := db.each(parts, func(g string) error { return acquire(g, "") }); err != nil {
+			return 0, err
+		}
+		t.Rollback()
+		return 0, nil
+	}
+	coord := slices.Sorted(maps.Keys(byGroup))[0]
+	if err := db.each(parts, func(g string) error { return acquire(g, coord) }); err != nil {
 		return 0, err
 	}
 	var mu sync.Mutex
 	var highest int64
-	err = db.each(parts[1:], func(g string) error {
+	others := slices.DeleteFunc(slices.Clone(parts), func(g string) bool { return g == coord })
+	err := db.each(others, func(g string) error {
 		r, err := db.exec(ctx, g, Command{Op: "prepare", Txn: t.id, Floor: db.tt.Now().Latest})
 		if err == nil && aborted(r) {
 			err = ErrAborted
@@ -349,7 +356,7 @@ func (t *Txn) commit() (int64, error) {
 		}
 	}
 	commitWait.Since(decided)
-	err = db.each(slices.Collect(maps.Keys(t.touched)), func(g string) error {
+	err = db.each(parts, func(g string) error {
 		_, err := db.exec(ctx, g, Command{Op: "apply", Txn: t.id, Ok: true, Ts: ts})
 		return err
 	})

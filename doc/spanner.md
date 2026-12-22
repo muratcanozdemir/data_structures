@@ -81,9 +81,12 @@ command carries the clock's `latest` as a *floor*, and the machine gives
 timestamps a group gives only grow, whatever the clock of the client that asked,
 and whichever replica is the leader.
 
-A transaction that writes several groups commits like this:
+A transaction that reads or writes several groups commits like this. Every
+group where it holds a lock takes part, written or not: it may have been wounded
+there since it read, and then what it writes elsewhere rests on a stale value.
 
-1. **Acquire.** Each group takes the exclusive locks that the writes need.
+1. **Acquire.** Each group takes the exclusive locks that the writes need, and
+   says whether the transaction is still alive there.
 2. **Prepare.** Each group but the coordinator promises to commit, at a
    timestamp *p* above everything it has given. It cannot now be wounded and
    holds its locks until told what happened.
@@ -91,7 +94,11 @@ A transaction that writes several groups commits like this:
    decision, in its Raft log, with timestamp *s* above the clock's latest
    reading, above every *p*, and above everything it has given.
 4. **Commit wait.** The client waits until *s* is certainly past.
-5. **Apply.** Every group writes the versions at *s* and lets go of the locks.
+5. **Apply.** Every group writes its versions at *s*, if it has any, and lets go
+   of the locks.
+
+A transaction that only read needs steps 1 and 5 alone: if every group still
+holds its locks, they were all held at once.
 
 ```go
 {{#include ../capstone/spanner/machine.go:decide}}
@@ -198,6 +205,8 @@ moment, and a transaction that moves money between them never appears half done.
 - **Wound-wait.** The older wounds the younger; the younger waits for the older;
   six clients taking two locks in opposite orders, with a lock timeout of a
   minute so that only wound-wait can end a deadlock, all finish.
+- **A wounded reader.** A transaction wounded in a group it only read commits
+  nothing, whether it writes elsewhere or only reads. It once did both.
 - **A node lost and returned**, after the others have taken snapshots, holds the
   same versions as they do.
 - **Linearizability per key**, with the [lab's](correctness_lab.md) checker, on

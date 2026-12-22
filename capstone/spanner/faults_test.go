@@ -139,6 +139,36 @@ func TestOlderWoundsYounger(t *testing.T) {
 	}
 }
 
+// A transaction wounded where it only read must not commit what it wrote
+// elsewhere on the strength of that read, nor report that its reads hold
+// together.
+func TestWoundedReaderDoesNotCommit(t *testing.T) {
+	c := newCluster(t)
+	db := c.db(time.Millisecond, 0, Options{})
+	keys := keysOn(t, db, 2)
+	read, written := keys[0], keys[1]
+	for _, writes := range []bool{true, false} {
+		older := db.Begin(ctx(t))
+		younger := db.Begin(ctx(t))
+		if _, _, err := younger.Get(read); err != nil {
+			t.Fatal(err)
+		}
+		older.Set(read, []byte("changed"))
+		if _, err := older.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := younger.Get(written); err != nil {
+			t.Fatal(err)
+		}
+		if writes {
+			younger.Set(written, []byte("from a stale read"))
+		}
+		if _, err := younger.Commit(); !errors.Is(err, ErrAborted) {
+			t.Errorf("writes %v: %v", writes, err)
+		}
+	}
+}
+
 // The younger waits for the older, and goes on when it is done.
 func TestYoungerWaitsForOlder(t *testing.T) {
 	c := newCluster(t)

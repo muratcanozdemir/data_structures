@@ -567,6 +567,7 @@ func TestTornTransactionIsIgnored(t *testing.T) {
 	}
 	clean(t, torn)
 }
+
 // A directory's block is journaled. Freed and given to a file, whose bytes are
 // not, it must not be written over by a replay of the old journal.
 func TestReplayLeavesReusedBlocksAlone(t *testing.T) {

@@ -54,6 +54,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/ssa` | Compiles zkc programs to the zkvm's assembly by way of static single assignment form. | `ssa`, `telemetry`, `zkc`, `zkvm` | - |
 | `cmd/stm` | Runs two jobs on transactional memory and prints what happened. | `stm`, `telemetry` | - |
 | `cmd/stream` | Runs one windowed aggregation over a broker topic. | `serve`, `stream`, `telemetry` | - |
+| `cmd/symex` | Runs zkvm programs on unknown values. | `symex`, `telemetry`, `zkvm` | - |
 | `cmd/translog` | Runs a transparency log and its witnesses: all those in the config file, or with -id just one. | `serve`, `telemetry`, `translog` | - |
 | `cmd/vm` | Compiles a program of the infer language to bytecode and runs it. | `infer`, `telemetry` | - |
 | `cmd/vmem` | Runs four jobs on the virtual memory simulator and prints what each cost: Belady's string under each policy, three workloads under each policy, a TLB faced with working sets of growing size, and a fork whose child writes to a part of what it shares. | `telemetry`, `vmem` | - |
@@ -113,7 +114,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 7 packages, among them `broker`, `distsql`, `dynamo` |
 | `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare` |
-| `sat` | Decides whether a boolean formula can be made true. | `heap`, `telemetry` | `cmd/sat` |
+| `sat` | Decides whether a boolean formula can be made true. | `heap`, `telemetry` | `cmd/sat`, `symex` |
 | `sched` | A work-stealing scheduler: a pool of workers, each with a deque of tasks that it runs from one end while idle workers steal from the other (Blumofe and Leiserson, 1999; the deque is Chase and Lev's, 2005). | `telemetry` | `cmd/sched` |
 | `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `breaker`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `telemetry`, `trie` | `cmd/search` |
 | `serve` | Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns. | `record`, `telemetry` | 14 packages, among them `cmd/bftkv`, `cmd/broker`, `cmd/distsql` |
@@ -126,7 +127,8 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 5 packages, among them `cmd/zk`, `cmd/zkvm`, `ledger` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 99 packages, among them `art`, `backoff`, `betree` |
+| `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 101 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |
@@ -136,4 +138,4 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `vmem` | Simulates virtual memory: address spaces whose pages are mapped by a three-level page table, a cache of xlat that sits in front of it, a small physical memory shared by all spaces, and swap behind it, with a choice of policy for which page to push out, pages shared copy-on-write after a fork, and counts of what each of these costs. | `telemetry` | `cmd/vmem` |
 | `workflow` | Runs a graph of tasks, in parallel where it can, and skips those whose command and inputs are unchanged since an earlier success. | `backoff`, `disk`, `heap`, `merkle`, `record`, `telemetry`, `unionfind` | `cmd/workflow` |
 | `zkc` | A small typed language that compiles to the zkvm's assembly, so that a program written in it can be run and proved. | `ssa`, `telemetry`, `zkvm` | `cmd/ssa`, `cmd/zkvm` |
-| `zkvm` | A small computer whose runs can be proved: a STARK shows that a program, started with these inputs, halted with these outputs, to someone who does not run it and learns nothing of what it did in between. | `stark`, `telemetry` | `cmd/ssa`, `cmd/zkvm`, `ssa`, `zkc` |
+| `zkvm` | A small computer whose runs can be proved: a STARK shows that a program, started with these inputs, halted with these outputs, to someone who does not run it and learns nothing of what it did in between. | `stark`, `telemetry` | 6 packages, among them `cmd/ssa`, `cmd/symex`, `cmd/zkvm` |

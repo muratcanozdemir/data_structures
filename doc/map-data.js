@@ -331,6 +331,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/oram",
+  "doc": "Shows what a store learns from the way it is used: first from a plain array, encrypted or not, then from an oblivious RAM.",
+  "uses": [
+   "oram",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/parsegen",
   "doc": "Makes parsers from a grammar.",
   "uses": [
@@ -824,6 +832,13 @@ var capstonePackages = [
   "doc": "Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either.",
   "uses": [
    "lru",
+   "telemetry"
+  ]
+ },
+ {
+  "name": "oram",
+  "doc": "Hides which data a program reads and writes from whoever stores it: oblivious RAM.",
+  "uses": [
    "telemetry"
   ]
  },
@@ -1731,6 +1746,14 @@ var capstoneChapters = [
   "section": "Trust and proofs",
   "roots": [
    "pir"
+  ]
+ },
+ {
+  "file": "oblivious_ram.md",
+  "title": "Oblivious RAM",
+  "section": "Trust and proofs",
+  "roots": [
+   "oram"
   ]
  },
  {

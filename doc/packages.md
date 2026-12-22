@@ -45,6 +45,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/netcompare` | Measures how fast data gets across a network with TCP and with rudp. | `rudp`, `telemetry` | - |
 | `cmd/objstore` | Runs the erasure-coded object store: every node in the config file, or with -id just one. | `objstore`, `serve`, `telemetry` | - |
 | `cmd/oblivious` | Counts what three layouts of memory cost in blocks fetched by a small cache: a search tree stored sorted, by levels and in van Emde Boas order; a matrix transpose done by rows and by halving; and a packed-memory array filled in four orders. | `oblivious`, `telemetry` | - |
+| `cmd/oram` | Shows what a store learns from the way it is used: first from a plain array, encrypted or not, then from an oblivious RAM. | `oram`, `telemetry` | - |
 | `cmd/parsegen` | Makes parsers from a grammar. | `parsegen`, `telemetry` | - |
 | `cmd/persist` | Measures what an update costs in a persistent map and a persistent sequence, by counting the nodes that it makes, against the copy of the whole structure that a program without sharing would make. | `persist`, `telemetry` | - |
 | `cmd/pir` | Fetches a record from a database without the server learning which: first from two servers that do not talk, then from one, under homomorphic encryption. | `pir`, `telemetry` | - |
@@ -105,6 +106,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `mpc` | Shares secrets among parties and computes with them while they stay shared. | `stark`, `telemetry` | `cmd/mpc` |
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
+| `oram` | Hides which data a program reads and writes from whoever stores it: oblivious RAM. | `telemetry` | `cmd/oram` |
 | `outbox` | Sends the messages queued for one peer, one at a time and in order, as gob over HTTP. | - | `bftnode`, `group`, `lockd` |
 | `parsegen` | Makes parsers from context-free grammars, in two ways. | `telemetry` | `cmd/parsegen` |
 | `paxos` | Implements Multi-Paxos: agreement on a sequence of values, one per numbered slot. | `disk`, `gobs`, `record`, `telemetry` | `lockd` |
@@ -134,7 +136,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 107 packages, among them `art`, `backoff`, `betree` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 109 packages, among them `art`, `backoff`, `betree` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

@@ -110,6 +110,7 @@
 - [Computing on shared secrets](secret_sharing.md)
 - [Computing on encrypted numbers](homomorphic_encryption.md)
 - [Private information retrieval](private_retrieval.md)
+- [Oblivious RAM](oblivious_ram.md)
 
 # Verification
 

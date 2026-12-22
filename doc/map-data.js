@@ -47,6 +47,14 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "bfv",
+  "doc": "The homomorphic encryption of Brakerski and of Fan and Vercauteren (2012): numbers are encrypted so that whoever holds only the ciphertexts can add and multiply them, and get the encryption of the sum or the product.",
+  "uses": [
+   "stark",
+   "telemetry"
+  ]
+ },
+ {
   "name": "bloom",
   "doc": "A set that may report an item it never saw, but never forgets one it did.",
   "uses": []
@@ -122,6 +130,14 @@ var capstonePackages = [
    "bftkv",
    "hotstuff",
    "serve",
+   "telemetry"
+  ]
+ },
+ {
+  "name": "cmd/bfv",
+  "doc": "Computes on encrypted numbers: it encrypts two lists, has a \"server\" that holds no key add and multiply them, and decrypts what comes back, showing how much room for noise is left.",
+  "uses": [
+   "bfv",
    "telemetry"
   ]
  },
@@ -1683,6 +1699,14 @@ var capstoneChapters = [
   "section": "Trust and proofs",
   "roots": [
    "mpc"
+  ]
+ },
+ {
+  "file": "homomorphic_encryption.md",
+  "title": "Computing on encrypted numbers",
+  "section": "Trust and proofs",
+  "roots": [
+   "bfv"
   ]
  },
  {

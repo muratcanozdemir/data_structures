@@ -5,9 +5,9 @@ The 65 patterns of Hohpe and Woolf's
 in the book's order, and which of them the capstones implement. It is a
 checklist beside [Patterns](patterns.md), which starts from the problems.
 
-- **Yes** (33): the code does what the pattern describes.
+- **Yes** (39): the code does what the pattern describes.
 - **Partly** (15): a form of it, with the difference given.
-- **No** (17): not implemented. A note says what is there instead, if anything.
+- **No** (11): not implemented. A note says what is there instead, if anything.
 
 Much of what is marked here is done with direct HTTP requests or inside one
 process, not over message channels; the last column says which where it matters.
@@ -111,13 +111,13 @@ the book states it, and the capstones were not designed from this list.
 | Pattern | Here | Where, and how far |
 |---|---|---|
 | Control Bus | Partly | Changes of membership go through the same consensus as the data, in [Raft](raft.md) and [HotStuff](byzantine.md). There is no channel for monitoring or other control |
-| Detour | No |  |
-| Wire Tap | No |  |
+| Detour | Yes | `Detour` of the [topic tools](channel_operations.md), turned by messages on a control topic |
+| Wire Tap | Yes | `Tap` of the [topic tools](channel_operations.md) copies what passes, in one transaction with passing it on |
 | Message History | Partly | [Traces](telemetry.md) follow a request between processes; a stored message carries none |
-| Message Store | No | The broker's log is the channel itself, not a copy kept for inspection |
-| Smart Proxy | No |  |
-| Test Message | No |  |
-| Channel Purger | No |  |
+| Message Store | Yes | `Store` of the [topic tools](channel_operations.md) keeps a searchable copy in a file |
+| Smart Proxy | Yes | `Proxy` of the [topic tools](channel_operations.md) has answers sent to itself, times them and passes them on |
+| Test Message | Yes | `Prober` and `SeparateTests` of the [topic tools](channel_operations.md) |
+| Channel Purger | Yes | A purge of a [broker](broker.md) partition drops its old messages; `Purge` of the [topic tools](channel_operations.md) empties a topic |
 
 ## The missing patterns
 
@@ -127,7 +127,6 @@ stages build on.
 
 | Stage | New feature | Missing patterns it maps to | Where it fits |
 |---|---|---|---|
-| 4 | Watching and steering a live topic | Wire Tap, Detour, Message Store, Smart Proxy, Test Message, Channel Purger | Extends the [broker](broker.md), using the stage 3 library |
 | 5 | Transforms and routes between topics | Datatype Channel, Content Enricher, Content Filter, Normalizer, Canonical Data Model, Routing Slip | New package on the stage 1 headers and stage 3 library |
 | 6 | Connecting what is outside the broker | File Transfer, Shared Database, Channel Adapter, Messaging Bridge, Message Bus | New package over files, the [SQL database](sql_database.md) and a second broker cluster |
 

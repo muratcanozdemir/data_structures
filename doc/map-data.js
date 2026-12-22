@@ -407,6 +407,15 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/symex",
+  "doc": "Runs zkvm programs on unknown values.",
+  "uses": [
+   "symex",
+   "telemetry",
+   "zkvm"
+  ]
+ },
+ {
   "name": "cmd/translog",
   "doc": "Runs a transparency log and its witnesses: all those in the config file, or with -id just one.",
   "uses": [
@@ -1002,6 +1011,15 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "symex",
+  "doc": "Runs zkvm programs on values that are not yet known.",
+  "uses": [
+   "sat",
+   "telemetry",
+   "zkvm"
+  ]
+ },
+ {
   "name": "telemetry",
   "doc": "Counts what the programs do and traces requests through them.",
   "uses": []
@@ -1352,6 +1370,14 @@ var capstoneChapters = [
   "section": "Languages and solvers",
   "roots": [
    "ssa"
+  ]
+ },
+ {
+  "file": "symbolic_execution.md",
+  "title": "Symbolic execution",
+  "section": "Languages and solvers",
+  "roots": [
+   "symex"
   ]
  },
  {

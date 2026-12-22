@@ -203,6 +203,10 @@ who keeps the metadata now. A **new** node knows only the config, so once all of
 the first five are gone, list some running nodes there as `"seeds"`. Do not edit
 `"nodes"`: it says who started the group.
 
+Nodes with old ideas of who votes could, while there is no leader, send a client
+back and forth between themselves. So each redirect is counted, and after four
+the answer is 503: no leader yet, ask again.
+
 ## What survives
 
 A write is acknowledged once **five** of the six shards are on disk.

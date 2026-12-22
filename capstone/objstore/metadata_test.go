@@ -209,3 +209,26 @@ func TestBadChanges(t *testing.T) {
 		}
 	}
 }
+
+// Nodes that neither vote nor hear from a leader send a client on to whoever
+// might know better. With the voters gone, that is each other, and it must end
+// in an answer the client can act on, not in going round.
+func TestNoLeaderNoLoop(t *testing.T) {
+	c := newCluster(t)
+	c.join("g1", "g2")
+	for _, id := range ids {
+		c.stop(id)
+	}
+	c.waitFor("the two to see that only they are left", func() bool {
+		return c.nodes["g1"].alive("g2") && c.nodes["g2"].alive("g1") &&
+			!slices.ContainsFunc(ids, func(id string) bool { return c.nodes["g1"].alive(id) || c.nodes["g2"].alive(id) })
+	})
+	response, err := http.Get("http://" + c.addresses["g1"] + "/objects/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable || response.Header.Get("Retry-After") == "" {
+		t.Errorf("%s", response.Status)
+	}
+}

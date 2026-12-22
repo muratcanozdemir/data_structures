@@ -1,7 +1,7 @@
 # data_structures
 
 Tested implementations of data structures and distributed-systems algorithms,
-with fifty-one systems built from them.
+with fifty-two systems built from them.
 
 **Read the book:** <https://muratcanozdemir.github.io/data_structures/>
 
@@ -37,6 +37,7 @@ with fifty-one systems built from them.
 | Graph processing | Pregel: vertex programs in supersteps, combiners, aggregators, PageRank and shortest paths, and recovery from checkpoints |
 | Parser generator | LALR(1) tables with conflict reports and precedence, and an Earley parser for any context-free grammar that counts the parses |
 | Type inference | Hindley-Milner for a small functional language: unification, let-polymorphism, errors with positions, and an evaluator that shows what the types promise |
+| Threshold signatures | BLS signatures over a pairing: aggregation, the rogue key attack and its defence, and key generation with no dealer |
 | Oblivious RAM | Path ORAM with a recursive position map, so that the store cannot tell which blocks are used |
 | Private information retrieval | fetching a record without the server knowing which, by XOR from two servers or under homomorphic encryption from one |
 | Homomorphic encryption | BFV: adding and multiplying encrypted numbers, 2048 at a time, with relinearization and a noise budget |

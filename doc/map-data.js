@@ -60,6 +60,13 @@ var capstonePackages = [
   "uses": []
  },
  {
+  "name": "bls",
+  "doc": "The signatures of Boneh, Lynn and Shacham (2001), which rest on a pairing: a function of two points of an elliptic curve that is linear in each.",
+  "uses": [
+   "telemetry"
+  ]
+ },
+ {
   "name": "bptree",
   "doc": "A read-only B+ tree in a file, built in one pass from sorted data.",
   "uses": [
@@ -138,6 +145,14 @@ var capstonePackages = [
   "doc": "Computes on encrypted numbers: it encrypts two lists, has a \"server\" that holds no key add and multiply them, and decrypts what comes back, showing how much room for noise is left.",
   "uses": [
    "bfv",
+   "telemetry"
+  ]
+ },
+ {
+  "name": "cmd/bls",
+  "doc": "Shows what a pairing gives: a signature, many signatures added into one, a key that nobody holds and any three of five sign for, and the attack that adding up invites.",
+  "uses": [
+   "bls",
    "telemetry"
   ]
  },
@@ -1754,6 +1769,14 @@ var capstoneChapters = [
   "section": "Trust and proofs",
   "roots": [
    "oram"
+  ]
+ },
+ {
+  "file": "threshold_signatures.md",
+  "title": "Threshold signatures",
+  "section": "Trust and proofs",
+  "roots": [
+   "bls"
   ]
  },
  {

@@ -107,6 +107,7 @@
 - [Verified ledger](ledger.md)
 - [Provable virtual machine](zkvm.md)
   - [A compiler for it](compiler.md)
+- [Computing on shared secrets](secret_sharing.md)
 
 # Verification
 

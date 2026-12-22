@@ -66,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [ledger, proofs, slow, model, long-document, others]
+        group: [ledger, proofs, slow, heavy, model, long-document, others]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +91,7 @@ jobs:
           proofs='/(stark|sigma|zkvm)$'
           model='/minilm$'
           slow='/(gcheap|hnsw|raft|sqldb)$'
+          heavy='/(betree|epaxos|hotstuff|infer|kademlia|paxos|sat|ssa)$'
           all=$(go list ./... | grep -v '/lab$')
           # The language model's tests take two runners: the one that reads a
           # long document takes most of the time, and runs apart from the rest,
@@ -101,9 +102,10 @@ jobs:
             ledger) packages=$(grep -E "$ledger" <<<"$all") ;;
             proofs) packages=$(grep -E "$proofs" <<<"$all") ;;
             slow) packages=$(grep -E "$slow" <<<"$all") ;;
+            heavy) packages=$(grep -E "$heavy" <<<"$all") ;;
             model) packages=$(grep -E "$model" <<<"$all"); select=(-skip "$long") ;;
             long-document) packages=$(grep -E "$model" <<<"$all"); select=(-run "$long") ;;
-            others) packages=$(grep -vE "$ledger|$proofs|$model|$slow" <<<"$all") ;;
+            others) packages=$(grep -vE "$ledger|$proofs|$model|$slow|$heavy" <<<"$all") ;;
           esac
           set -o pipefail # a failing test must fail the step, not tee
           go test -race -cover "${select[@]}" $packages | tee test.out

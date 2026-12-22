@@ -241,6 +241,20 @@ func TestPasses(t *testing.T) {
 	}
 }
 
+// A load that may be outside the memory stops a run, so it stays even when
+// nothing reads what it loads.
+func TestUnusedLoadStillTraps(t *testing.T) {
+	src := "let a: [4]u32\nlet unused = a[secret()]\noutput 1"
+	f := optimized(t, src)
+	if _, err := f.Run(nil, []uint32{1 << 20}, 10); err == nil {
+		t.Errorf("the load is gone\n%s", f)
+	}
+	// One that is surely inside can go.
+	if f := optimized(t, "let a: [4]u32\nlet unused = a[3]\noutput 1"); f.Count() > 1 {
+		t.Errorf("an unused load is kept\n%s", f)
+	}
+}
+
 // More variables than registers: the direct compiler gives up.
 // Variables that trade places round a loop make copies that go in a circle.
 func TestSwapInLoop(t *testing.T) {

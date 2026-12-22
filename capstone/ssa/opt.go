@@ -1,6 +1,10 @@
 package ssa
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/muratcanozdemir/data_structures/capstone/zkvm"
+)
 
 // Optimize improves a function, in place, until no pass finds more to do.
 func Optimize(f *Func) {
@@ -336,8 +340,9 @@ func share(f *Func) (changed bool) {
 
 // ANCHOR_END: dominators
 
-// dead removes values that nothing uses. Stores have their effect, and a
-// secret that is not used must still be taken, or the next would be this one.
+// dead removes values that nothing uses. Stores have their effect, a secret
+// that is not used must still be taken, or the next would be this one, and a
+// load that may be outside the memory must still stop the run.
 func dead(f *Func) (changed bool) {
 	live := map[*Value]bool{}
 	var mark func(*Value)
@@ -357,7 +362,8 @@ func dead(f *Func) (changed bool) {
 			mark(r)
 		}
 		for _, v := range b.Values {
-			if v.Op == Store || v.Op == Secret {
+			inside := v.Op == Load && v.Args[0].Op == Const && v.Args[0].Imm < zkvm.Addresses
+			if v.Op == Store || v.Op == Secret || v.Op == Load && !inside {
 				mark(v)
 			}
 		}

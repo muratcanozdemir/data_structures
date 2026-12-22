@@ -64,7 +64,7 @@ func Simulate(link rudp.Link, control func() rudp.Controller, w Workload, seed u
 		return nil
 	}
 
-	for steps := 0; steps < 10_000_000; steps++ {
+	for range 10_000_000 {
 		// Write the messages that are due.
 		for ; written < w.Messages && time.Duration(written)*w.Every <= now; written++ {
 			s := single

@@ -46,9 +46,7 @@ func TestStackLosesAndRepeatsNothing(t *testing.T) {
 	popped := make([][]int, workers)
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			h := s.Join()
 			defer h.Leave()
 			for i := range each {
@@ -57,7 +55,7 @@ func TestStackLosesAndRepeatsNothing(t *testing.T) {
 					popped[w] = append(popped[w], v)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	h := s.Join()
@@ -201,9 +199,7 @@ func TestStackIsLinearizable(t *testing.T) {
 		var rec recorder
 		var wg sync.WaitGroup
 		for w := range 3 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				h := s.Join()
 				defer h.Leave()
 				for i := range 4 {
@@ -214,7 +210,7 @@ func TestStackIsLinearizable(t *testing.T) {
 						rec.do(w, "", seqOp{}, func() any { v, ok := h.Pop(); return seqOut{v, ok} })
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if bad, ok := lab.Check(seqModel(false), rec.ops); !ok {

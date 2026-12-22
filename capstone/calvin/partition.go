@@ -1,6 +1,7 @@
 package calvin
 
 import (
+	"maps"
 	"slices"
 )
 
@@ -140,9 +141,7 @@ func (p *partition) onRead(m *readMsg) {
 func (p *partition) execute(a *activeTxn) []uint64 {
 	values := map[string]*[]byte{}
 	for _, vs := range a.got {
-		for k, v := range vs {
-			values[k] = v
-		}
+		maps.Copy(values, vs)
 	}
 	t := a.txn
 	res, writes := run(p.r.c.cfg.Procs[t.Proc], &t, values)

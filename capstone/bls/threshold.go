@@ -62,8 +62,8 @@ func NewDeal(threshold, n int) (Deal, error) {
 func at(commitments []PublicKey, id int) point {
 	c := params()
 	var y point
-	for i := len(commitments) - 1; i >= 0; i-- {
-		y = c.add(c.times(big.NewInt(int64(id)), y), commitments[i].p)
+	for _, commitment := range slices.Backward(commitments) {
+		y = c.add(c.times(big.NewInt(int64(id)), y), commitment.p)
 	}
 	return y
 }

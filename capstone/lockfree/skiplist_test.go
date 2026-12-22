@@ -78,9 +78,7 @@ func TestSkipListUnderContention(t *testing.T) {
 	var ins, del [space]atomic.Int64
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			r := rand.New(rand.NewPCG(uint64(w), 7))
 			for range ops {
 				i := r.IntN(space)
@@ -98,7 +96,7 @@ func TestSkipListUnderContention(t *testing.T) {
 					l.Get(k)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	present := 0
@@ -124,15 +122,13 @@ func TestSkipListKeepsEveryInsert(t *testing.T) {
 	const workers, each = 8, 2000
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range each {
 				if !l.Insert(fmt.Sprintf("%05d", i*workers+w), w) {
 					t.Error("insert failed on a new key")
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	got := keys(l)
@@ -159,9 +155,7 @@ func TestSkipListIsLinearizable(t *testing.T) {
 		var rec recorder
 		var wg sync.WaitGroup
 		for w := range 4 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				r := rand.New(rand.NewPCG(uint64(round), uint64(w)))
 				for range 5 {
 					k := fmt.Sprint(r.IntN(3))
@@ -174,7 +168,7 @@ func TestSkipListIsLinearizable(t *testing.T) {
 						rec.do(w, k, "get", func() any { _, ok := l.Get(k); return ok })
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if bad, ok := lab.Check(setModel, rec.ops); !ok {

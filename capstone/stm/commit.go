@@ -1,6 +1,7 @@
 package stm
 
 import (
+	"maps"
 	"runtime"
 	"slices"
 	"time"
@@ -166,9 +167,7 @@ func (v *Var[T]) wake() {
 // several things that may be ready.
 func OrElse[T any](tx *Tx, a, b func(*Tx) T) T {
 	saved := make(map[base]any, len(tx.writes))
-	for k, v := range tx.writes {
-		saved[k] = v
-	}
+	maps.Copy(saved, tx.writes)
 	if res, ok := first(tx, a); ok {
 		return res
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
 )
@@ -37,8 +38,8 @@ func Random() Elem {
 // evaluate is a polynomial, the constant first, at x.
 func evaluate(coefficients []Elem, x Elem) Elem {
 	var y Elem
-	for i := len(coefficients) - 1; i >= 0; i-- {
-		y = y.Mul(x).Add(coefficients[i])
+	for _, coefficient := range slices.Backward(coefficients) {
+		y = y.Mul(x).Add(coefficient)
 	}
 	return y
 }

@@ -19,7 +19,7 @@ func NewWavelet(seq []byte) *Wavelet {
 	w := &Wavelet{n: len(seq)}
 	cur := append([]byte(nil), seq...)
 	next := make([]byte, len(cur))
-	for l := 0; l < 8; l++ {
+	for l := range 8 {
 		shift := 7 - l
 		b := NewBitBuilder(len(cur))
 		z := 0
@@ -64,7 +64,7 @@ func (w *Wavelet) Access(i int) byte {
 		panic("fmindex: position out of range")
 	}
 	var c byte
-	for l := 0; l < 8; l++ {
+	for l := range 8 {
 		if w.levels[l].Access(i) {
 			c |= 1 << (7 - l)
 			i = w.zeros[l] + w.levels[l].Rank1(i)
@@ -81,7 +81,7 @@ func (w *Wavelet) Rank(c byte, i int) int {
 		panic("fmindex: position out of range")
 	}
 	lo, hi := 0, i
-	for l := 0; l < 8; l++ {
+	for l := range 8 {
 		v := w.levels[l]
 		if c>>(7-l)&1 == 1 {
 			lo = w.zeros[l] + v.Rank1(lo)

@@ -2,6 +2,7 @@ package zkc
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"context"
@@ -109,8 +110,8 @@ func (g *gen) newLabel() string {
 }
 
 func (g *gen) lookup(name string) *variable {
-	for i := len(g.scopes) - 1; i >= 0; i-- {
-		if v := g.scopes[i][name]; v != nil {
+	for _, scope := range slices.Backward(g.scopes) {
+		if v := scope[name]; v != nil {
 			return v
 		}
 	}

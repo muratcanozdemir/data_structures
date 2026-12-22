@@ -52,7 +52,7 @@ func sais(s []int32, k int) []int32 {
 	// S-types right to left.
 	induce := func() {
 		buckets(false)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if p := sa[i]; p > 0 && !isS[p-1] {
 				sa[bkt[s[p-1]]] = p - 1
 				bkt[s[p-1]]++

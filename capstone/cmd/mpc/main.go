@@ -30,7 +30,7 @@ func main() {
 func command(values string, threshold int, w io.Writer) error {
 	if values != "" {
 		var numbers []uint32
-		for _, field := range strings.Split(values, ",") {
+		for field := range strings.SplitSeq(values, ",") {
 			n, err := strconv.ParseUint(strings.TrimSpace(field), 10, 32)
 			if err != nil {
 				return fmt.Errorf("%q is not a 32-bit number", field)

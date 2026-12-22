@@ -30,7 +30,7 @@ func TestPMAAgainstAMap(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	for _, space := range []uint64{10, 200, 1 << 40} {
 		p, model := NewPMA(), map[uint64]bool{}
-		for step := 0; step < 6000; step++ {
+		for step := range 6000 {
 			k := r.Uint64N(space)
 			// grow for the first half, and shrink for the second
 			if r.IntN(100) < 70-40*step/3000 {
@@ -57,13 +57,13 @@ func TestPMAAgainstAMap(t *testing.T) {
 
 func TestPMAFillsAndEmpties(t *testing.T) {
 	p, model := NewPMA(), map[uint64]bool{}
-	for i := uint64(0); i < 3000; i++ {
+	for i := range uint64(3000) {
 		p.Insert(i)
 		model[i] = true
 	}
 	grown := p.Cap()
 	check(t, p, model)
-	for i := uint64(0); i < 3000; i++ {
+	for i := range uint64(3000) {
 		if !p.Delete(i) {
 			t.Fatalf("%d not there", i)
 		}
@@ -107,7 +107,7 @@ func TestPMAMovesAreLogSquared(t *testing.T) {
 	logn := math.Log2(n)
 	for name, key := range orders {
 		p := NewPMA()
-		for i := 0; i < n; i++ {
+		for i := range n {
 			p.Insert(key(i))
 		}
 		per := float64(p.Moves()) / float64(n)
@@ -122,7 +122,7 @@ func TestPMAScanReadsFewBlocks(t *testing.T) {
 	p := NewPMA()
 	const n = 1 << 13
 	r := rand.New(rand.NewPCG(1, 1))
-	for i := 0; i < n; i++ {
+	for range n {
 		p.Insert(r.Uint64())
 	}
 	c := NewCache(16, 256)

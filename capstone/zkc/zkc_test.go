@@ -40,7 +40,7 @@ func run(t *testing.T, p zkvm.Program, inputs, secrets []uint32, want ...uint32)
 func TestPrograms(t *testing.T) {
 	fib := file(t, "fib")
 	a, b := uint32(0), uint32(1)
-	for n := uint32(0); n < 60; n++ {
+	for n := range uint32(60) {
 		run(t, fib, []uint32{n}, nil, a)
 		a, b = b, a+b
 	}

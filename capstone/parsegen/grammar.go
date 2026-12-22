@@ -67,7 +67,7 @@ func NewGrammar(src string) (*Grammar, error) {
 	g := &Grammar{numbers: map[string]Symbol{}, prec: map[Symbol]precedence{}}
 	declared := map[string]precedence{}
 	level := 0
-	for _, line := range strings.Split(src, "\n") {
+	for line := range strings.SplitSeq(src, "\n") {
 		fields := strings.Fields(line)
 		switch {
 		case len(fields) == 0 || strings.HasPrefix(fields[0], "#"):

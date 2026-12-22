@@ -3,6 +3,7 @@ package journalfs
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 )
 
@@ -52,9 +53,9 @@ func (d *Device) Read(n int) []byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.Reads++
-	for i := len(d.pending) - 1; i >= 0; i-- {
-		if d.pending[i].n == n {
-			return append([]byte(nil), d.pending[i].data...)
+	for _, w := range slices.Backward(d.pending) {
+		if w.n == n {
+			return append([]byte(nil), w.data...)
 		}
 	}
 	return append([]byte(nil), d.blocks[n]...)

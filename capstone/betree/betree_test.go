@@ -137,7 +137,7 @@ func TestModel(t *testing.T) {
 			tree := open(t, opts)
 			want := map[string]string{}
 			key := func() string { return fmt.Sprintf("k%03d", rng.IntN(400)) }
-			for step := 0; step < 1500; step++ {
+			for step := range 1500 {
 				b := new(Batch)
 				for range 1 + rng.IntN(3) {
 					k := key()
@@ -614,9 +614,7 @@ func TestConcurrent(t *testing.T) {
 	tree := open(t, small(disk.NewMem()))
 	var wg sync.WaitGroup
 	for w := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 300 {
 				k := fmt.Sprintf("w%d-%03d", w, i)
 				if err := tree.Put(k, []byte(k)); err != nil {
@@ -629,7 +627,7 @@ func TestConcurrent(t *testing.T) {
 				}
 				tree.Upsert("count", Int(1))
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if v, _, _ := tree.Get("count"); ToInt(v) != 1200 {

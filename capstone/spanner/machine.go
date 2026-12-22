@@ -74,7 +74,7 @@ type txnRec struct {
 	CommitTs  int64
 	Writes    []Write
 	Coord     string   // the group that decides
-	Parts     []string // the groups that wrote, known where the decision is made
+	Parts     []string // the groups taking part, known where the decision is made
 	Held      []string // keys it holds locks on
 }
 
@@ -104,7 +104,7 @@ type Command struct {
 	Writes []Write
 	Coord  string
 	Floor  int64    // the latest the clock could say: timestamps given are above it
-	Parts  []string // commit: the groups that wrote
+	Parts  []string // commit: the groups taking part
 	MaxTs  int64    // commit: the highest timestamp a participant prepared at
 	Ok     bool     // apply: commit if true, else abort
 	Ts     int64    // apply: the commit timestamp

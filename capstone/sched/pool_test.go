@@ -148,9 +148,7 @@ func TestManyCallersShareOnePool(t *testing.T) {
 	defer p.Close()
 	var wg sync.WaitGroup
 	for c := range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 20 {
 				var got int
 				p.Do(func(w *Worker) { got = fib(w, 10+c%3) })
@@ -158,7 +156,7 @@ func TestManyCallersShareOnePool(t *testing.T) {
 					t.Errorf("caller %d: %d, want %d", c, got, want)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

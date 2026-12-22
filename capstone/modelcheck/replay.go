@@ -115,12 +115,10 @@ func (sys *System[W]) Check() Result {
 			slots := make(chan struct{}, sys.Workers)
 			for i := range actions {
 				slots <- struct{}{}
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					build(i)
 					<-slots
-				}()
+				})
 			}
 			wg.Wait()
 			return steps

@@ -12,8 +12,6 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/lab"
 )
 
-func ptr(v int) *int { return &v }
-
 func stealAll(d *Deque[int]) (got []int) {
 	for {
 		p, res := d.Steal()
@@ -35,7 +33,7 @@ func TestOwnerTakesNewestAndThievesOldest(t *testing.T) {
 		t.Fatal("stole from an empty deque")
 	}
 	for i := range 6 {
-		d.Push(ptr(i))
+		d.Push(new(i))
 	}
 	if d.Len() != 6 {
 		t.Error("length", d.Len())
@@ -59,7 +57,7 @@ func TestOwnerTakesNewestAndThievesOldest(t *testing.T) {
 func TestDequeGrows(t *testing.T) {
 	d := NewDeque[int](1)
 	for i := range 1000 {
-		d.Push(ptr(i))
+		d.Push(new(i))
 	}
 	for i := range 300 {
 		if p, _ := d.Steal(); *p != i {
@@ -78,8 +76,8 @@ func TestDequeGrows(t *testing.T) {
 func TestDequeWrapsWithoutGrowing(t *testing.T) {
 	d := NewDeque[int](2)
 	for i := range 100 {
-		d.Push(ptr(i))
-		d.Push(ptr(-i))
+		d.Push(new(i))
+		d.Push(new(-i))
 		if p, _ := d.Steal(); *p != i {
 			t.Fatalf("stole %d, want %d", *p, i)
 		}
@@ -101,9 +99,7 @@ func TestDequeLosesAndRepeatsNothing(t *testing.T) {
 	var finished atomic.Bool
 	var wg sync.WaitGroup
 	for i := range thieves {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				p, res := d.Steal()
 				if res == Stolen {
@@ -112,10 +108,10 @@ func TestDequeLosesAndRepeatsNothing(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	for i := range items {
-		d.Push(ptr(i))
+		d.Push(new(i))
 		if i%3 == 0 {
 			if p := d.Pop(); p != nil {
 				taken[0] = append(taken[0], *p)
@@ -155,7 +151,7 @@ func TestDequeLosesAndRepeatsNothing(t *testing.T) {
 func lastItemTakenTwice(plain bool) (taken int) {
 	d := NewDeque[int](2)
 	d.plain = plain
-	d.Push(ptr(7))
+	d.Push(new(7))
 	d.pause = func() {
 		d.pause = nil
 		if d.Pop() != nil {
@@ -248,9 +244,7 @@ func TestDequeIsLinearizable(t *testing.T) {
 		var rec recorder
 		var wg sync.WaitGroup
 		for th := 1; th <= 2; th++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for range 3 {
 					rec.do(th, dqOp{kind: 2}, func() any {
 						for {
@@ -265,7 +259,7 @@ func TestDequeIsLinearizable(t *testing.T) {
 						}
 					})
 				}
-			}()
+			})
 		}
 		for i := range 6 {
 			if i%3 == 2 {
@@ -276,7 +270,7 @@ func TestDequeIsLinearizable(t *testing.T) {
 					return dqOut{}
 				})
 			} else {
-				rec.do(0, dqOp{v: i + 1}, func() any { d.Push(ptr(i + 1)); return nil })
+				rec.do(0, dqOp{v: i + 1}, func() any { d.Push(new(i + 1)); return nil })
 			}
 		}
 		wg.Wait()

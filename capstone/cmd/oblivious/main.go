@@ -66,11 +66,11 @@ func search(n int, out io.Writer) error {
 		for _, t := range trees {
 			r := rand.New(rand.NewPCG(1, 1))
 			c := oblivious.NewCache(b, cacheWords)
-			for i := 0; i < lookups/4; i++ {
+			for range lookups / 4 {
 				t.Search(keys[r.IntN(n)], c)
 			}
 			c.Reset()
-			for i := 0; i < lookups; i++ {
+			for range lookups {
 				t.Search(keys[r.IntN(n)], c)
 			}
 			fmt.Fprintf(out, " %8.2f", float64(c.Misses())/lookups)
@@ -122,7 +122,7 @@ func fill(n int, out io.Writer) {
 		p := oblivious.NewPMA()
 		var sorted []uint64
 		slice := 0
-		for i := 0; i < n; i++ {
+		for i := range n {
 			k := o.key(i)
 			p.Insert(k)
 			at, _ := slices.BinarySearch(sorted, k)

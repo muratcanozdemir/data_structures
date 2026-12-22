@@ -467,7 +467,8 @@ func (m *machine) cut(s *stream, size int) (chunk, bool) {
 		return c, true
 	}
 	// No further than the stream's limit, or the connection's.
-	n := min(len(s.pending), size, maxData, int(s.limit-s.offset), int(m.peerMax-m.used))
+	// The limits are the peer's to choose, and may be too large for an int.
+	n := int(min(uint64(min(len(s.pending), size, maxData)), s.limit-s.offset, m.peerMax-m.used))
 	last := s.closed && !s.finSent && n == len(s.pending)
 	if n == 0 && !last {
 		return chunk{}, false

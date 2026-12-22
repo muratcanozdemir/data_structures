@@ -14,7 +14,7 @@ func (h *Heap) Check() error {
 		base := p * PageWords
 		switch pg.kind {
 		case free:
-			for i := 0; i < PageWords; i++ {
+			for i := range PageWords {
 				if h.words[base+i] != 0 {
 					return bad("free page %d has a word written at %d", p, i)
 				}
@@ -87,7 +87,7 @@ func (h *Heap) Check() error {
 			return
 		}
 		n := int(h.words[a] >> lenShift)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if w := h.words[int(a)+1+i]; IsPtr(w) && w != 0 {
 				if _, e := h.object(AsAddr(w)); e != nil {
 					err = bad("object %d slot %d points at %d, which is not an object", a, i, AsAddr(w))

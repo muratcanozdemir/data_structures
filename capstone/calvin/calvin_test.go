@@ -164,7 +164,7 @@ func TestTransferAndAbort(t *testing.T) {
 		t.Fatalf("the transfer did not commit: %v %+v", err, tr.Result())
 	}
 	agree(t, c)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if v, _ := c.Get(i, account(1)); string(v) != "700" {
 			t.Errorf("replica %d: acct1 = %q, want 700", i, v)
 		}
@@ -211,7 +211,7 @@ func TestProcedureFaultsAbort(t *testing.T) {
 // partition and some several, some read-only.
 func randomBank(rng *rand.Rand, n, accounts int) []Txn {
 	var out []Txn
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := fmt.Sprintf("tx%d", i)
 		switch rng.IntN(10) {
 		case 0:
@@ -314,7 +314,7 @@ func TestDroppedRaftMessages(t *testing.T) {
 func TestResubmitRunsOnce(t *testing.T) {
 	c := newCluster(t, Config{Seed: 4})
 	tx := Txn{ID: "once", Proc: "deposit", Writes: []string{"acct"}}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if _, err := c.Submit(i, tx); err != nil {
 			t.Fatal(err)
 		}
@@ -344,7 +344,7 @@ func TestSnapshotOfReadOnlySeesWholeTransfers(t *testing.T) {
 	c.Submit(0, Txn{ID: "seed", Proc: "deposit", Writes: []string{"left"}})
 	agree(t, c)
 	var reads []*Ticket
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		c.Submit(i%3, Txn{ID: fmt.Sprint("mv", i), Proc: "transfer", Args: []byte("7"), Writes: []string{"left", "right"}})
 		tk, _ := c.Submit((i+1)%3, Txn{ID: fmt.Sprint("sum", i), Proc: "total", Reads: []string{"left", "right"}})
 		reads = append(reads, tk)
@@ -365,7 +365,7 @@ func TestIndependentTransactionsRunTogether(t *testing.T) {
 	// Transactions on different keys do not wait for each other: nothing is
 	// in the lock table behind another when they are admitted.
 	c := newCluster(t, Config{Seed: 6, Partitions: 1})
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		c.Submit(0, Txn{ID: fmt.Sprint("d", i), Proc: "deposit", Writes: []string{account(i)}})
 	}
 	agree(t, c)
@@ -380,7 +380,7 @@ func TestIndependentTransactionsRunTogether(t *testing.T) {
 		}
 		return 1
 	}})
-	for i := 0; i < 20; i++ {
+	for i := range 20 {
 		two.Submit(0, Txn{ID: fmt.Sprint("e", i), Proc: "deposit", Writes: []string{"hot", fmt.Sprint("cold", i)}})
 	}
 	agree(t, two)
@@ -579,7 +579,7 @@ func TestBadUse(t *testing.T) {
 
 func TestManyPartitionsPlacement(t *testing.T) {
 	seen := map[int]bool{}
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		seen[owner(account(i), 5)] = true
 	}
 	if len(seen) != 5 {

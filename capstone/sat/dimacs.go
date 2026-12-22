@@ -44,7 +44,7 @@ scan:
 			}
 			continue
 		}
-		for _, w := range strings.Fields(text) {
+		for w := range strings.FieldsSeq(text) {
 			n, err := strconv.Atoi(w)
 			if err != nil {
 				return nil, fmt.Errorf("sat: line %d: %q is not an integer", line, w)

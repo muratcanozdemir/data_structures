@@ -149,8 +149,7 @@ func (c *code) liveness() []map[int]bool {
 	}
 	for changed := true; changed; {
 		changed = false
-		for i := len(c.chunks) - 1; i >= 0; i-- {
-			ch := c.chunks[i]
+		for i, ch := range slices.Backward(c.chunks) {
 			for _, s := range ch.succs {
 				for r := range in[s] {
 					out[i][r] = true
@@ -166,8 +165,7 @@ func (c *code) liveness() []map[int]bool {
 			for _, r := range ch.results {
 				live[r] = true
 			}
-			for j := len(ch.lines) - 1; j >= 0; j-- {
-				l := ch.lines[j]
+			for _, l := range slices.Backward(ch.lines) {
 				delete(live, l.d)
 				for _, a := range l.args {
 					live[a] = true
@@ -309,8 +307,7 @@ func (c *code) graph() []map[int]bool {
 		for _, r := range ch.results {
 			live[r] = true
 		}
-		for j := len(ch.lines) - 1; j >= 0; j-- {
-			l := ch.lines[j]
+		for _, l := range slices.Backward(ch.lines) {
 			if l.d >= 0 {
 				for r := range live {
 					// The two sides of a move hold the same value, and may
@@ -393,8 +390,7 @@ func (c *code) colour() (colours []int, spill []int) {
 			colours[r] = r
 		}
 	}
-	for i := len(stack) - 1; i >= 0; i-- {
-		r := stack[i]
+	for _, r := range slices.Backward(stack) {
 		var taken [k]bool
 		for n := range g[r] {
 			if colours[n] >= 0 {

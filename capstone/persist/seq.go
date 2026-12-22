@@ -1,5 +1,7 @@
 package persist
 
+import "slices"
+
 import "iter"
 
 // Seq is a persistent sequence: a 2-3 finger tree (Hinze and Paterson, 2006)
@@ -320,8 +322,8 @@ func (s Seq[T]) Concat(o Seq[T]) Seq[T] { return Seq[T]{app3(s.root, nil, o.root
 func app3(a *tree, between []any, b *tree) *tree {
 	switch {
 	case a == nil:
-		for i := len(between) - 1; i >= 0; i-- {
-			b = pushFront(b, between[i])
+		for _, x := range slices.Backward(between) {
+			b = pushFront(b, x)
 		}
 		return b
 	case b == nil:

@@ -567,3 +567,54 @@ func TestTornTransactionIsIgnored(t *testing.T) {
 	}
 	clean(t, torn)
 }
+
+// A directory's block is journaled. Freed and given to a file, whose bytes are
+// not, it must not be written over by a replay of the old journal.
+func TestReplayLeavesReusedBlocksAlone(t *testing.T) {
+	want := bytes.Repeat([]byte{'x'}, 2*BlockSize)
+	for _, mode := range []Mode{Writeback, Ordered, Data} {
+		dev := NewDevice(256)
+		if err := Mkfs(dev, 32, 64); err != nil {
+			t.Fatal(err)
+		}
+		f, err := Mount(dev, Options{Mode: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []func() error{
+			func() error { return f.Mkdir("d") }, func() error { return f.Create("d/f") }, f.Sync,
+			func() error { return f.Remove("d/f") }, func() error { return f.Remove("d") }, f.Sync,
+			func() error { return f.WriteFile("x", want) }, f.Sync,
+		} {
+			if err := step(); err != nil {
+				t.Fatal(mode, err)
+			}
+		}
+		// Mounted again without having been closed: the journal is replayed.
+		again, err := Mount(dev, Options{Mode: mode})
+		if err != nil {
+			t.Fatal(mode, err)
+		}
+		if got, err := again.ReadFile("x"); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%v: the file is not what was written: %.20q %v", mode, got, err)
+		}
+	}
+}
+
+// Room that a removal made can be had at once.
+func TestRemovedRoomIsUsedAgain(t *testing.T) {
+	dev := NewDevice(128)
+	must(t, Mkfs(dev, 32, 48))
+	f, err := Mount(dev, Options{Mode: Ordered})
+	must(t, err)
+	big := make([]byte, 40*BlockSize)
+	if err := f.WriteFile("a", big); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Remove("a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WriteFile("b", big); err != nil {
+		t.Fatal(err)
+	}
+}

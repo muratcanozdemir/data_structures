@@ -48,17 +48,17 @@ func run(n int, out io.Writer) error {
 		m = b.Map()
 		st := m.Stats()
 		set := made("map", func() {
-			for i := 0; i < updates; i++ {
+			for i := range updates {
 				_ = m.Set(i*7%size, -1)
 			}
 		})
 		ins := made("map", func() {
-			for i := 0; i < updates; i++ {
+			for i := range updates {
 				_ = m.Set(size+i, -1)
 			}
 		})
 		del := made("map", func() {
-			for i := 0; i < updates; i++ {
+			for i := range updates {
 				_ = m.Delete(i * 7 % size)
 			}
 		})
@@ -69,13 +69,13 @@ func run(n int, out io.Writer) error {
 	size := last.Len()
 	persistent := made("map", func() {
 		m := persist.NewMap[int, int](func(k int) uint64 { return persist.HashUint64(uint64(k)) })
-		for i := 0; i < size; i++ {
+		for i := range size {
 			m = m.Set(i, i)
 		}
 	})
 	builder := made("map", func() {
 		b := persist.NewMap[int, int](func(k int) uint64 { return persist.HashUint64(uint64(k)) }).Builder()
-		for i := 0; i < size; i++ {
+		for i := range size {
 			b.Set(i, i)
 		}
 		b.Map()
@@ -91,12 +91,12 @@ func run(n int, out io.Writer) error {
 		}
 		st := s.Stats()
 		push := made("seq", func() {
-			for i := 0; i < updates; i++ {
+			for i := range updates {
 				_ = s.PushFront(i)
 			}
 		})
 		pop := made("seq", func() {
-			for i := 0; i < updates; i++ {
+			for range updates {
 				_ = s.PopFront()
 			}
 		})

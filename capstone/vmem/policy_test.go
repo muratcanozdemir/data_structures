@@ -116,7 +116,7 @@ func TestOptimalIsOptimal(t *testing.T) {
 func TestCyclingJustPastMemory(t *testing.T) {
 	var refs []int
 	for range 20 {
-		for p := 0; p < 5; p++ {
+		for p := range 5 {
 			refs = append(refs, p)
 		}
 	}

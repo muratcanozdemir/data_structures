@@ -122,7 +122,7 @@ func TestSeqEnds(t *testing.T) {
 		t.Fatal("pop of empty")
 	}
 	var want []int
-	for i := 0; i < 200; i++ {
+	for i := range 200 {
 		if i%3 == 0 {
 			s, want = s.PushFront(i), append([]int{i}, want...)
 		} else {
@@ -157,7 +157,7 @@ func TestSeqAgainstModel(t *testing.T) {
 		}
 		return out
 	}
-	for step := 0; step < 3000; step++ {
+	for step := range 3000 {
 		switch op := r.IntN(11); op {
 		case 0, 1:
 			next++
@@ -237,7 +237,7 @@ func TestSeqAt(t *testing.T) {
 	// built in three ways, so that the elements are at different depths
 	build := map[string]func(n int) Seq[int]{
 		"back": func(n int) (s Seq[int]) {
-			for i := 0; i < n; i++ {
+			for i := range n {
 				s = s.PushBack(i)
 			}
 			return
@@ -266,7 +266,7 @@ func TestSeqAt(t *testing.T) {
 			if err := s.check(); err != nil {
 				t.Fatalf("%s %d: %v", name, n, err)
 			}
-			for i := 0; i < n; i++ {
+			for i := range n {
 				if v, ok := s.At(i); !ok || v != i {
 					t.Fatalf("%s %d: At(%d) = %d %v", name, n, i, v, ok)
 				}
@@ -310,7 +310,7 @@ func TestSeqSplitConcatAll(t *testing.T) {
 
 func TestSeqDepthAndCost(t *testing.T) {
 	var s Seq[int]
-	for i := 0; i < 100000; i++ {
+	for i := range 100000 {
 		s = s.PushBack(i)
 	}
 	if st := s.Stats(); st.Levels > bits.Len(100000)+1 || st.Len != 100000 {

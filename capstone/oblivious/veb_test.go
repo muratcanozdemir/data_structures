@@ -96,11 +96,11 @@ func TestNotIncreasing(t *testing.T) {
 func cost(tree *Tree, keys []uint64, block, words int) float64 {
 	r := rand.New(rand.NewPCG(9, 9))
 	c := NewCache(block, words)
-	for i := 0; i < 2000; i++ {
+	for range 2000 {
 		tree.Search(keys[r.IntN(len(keys))], c)
 	}
 	c.Reset()
-	for i := 0; i < 4000; i++ {
+	for range 4000 {
 		tree.Search(keys[r.IntN(len(keys))], c)
 	}
 	return float64(c.Misses()) / 4000

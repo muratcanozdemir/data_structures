@@ -18,8 +18,8 @@ func TestTransposeIsRight(t *testing.T) {
 		rows, cols := d[0], d[1]
 		a := matrix(rows, cols)
 		want := make([]uint64, len(a))
-		for i := 0; i < rows; i++ {
-			for j := 0; j < cols; j++ {
+		for i := range rows {
+			for j := range cols {
 				want[j*rows+i] = a[i*cols+j]
 			}
 		}

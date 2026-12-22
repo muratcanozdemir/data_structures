@@ -200,7 +200,7 @@ func index(vpn uint64, level int) int {
 // create, a level that has no table means the page has never been touched.
 func (s *Space) walk(vpn uint64, create bool) *pte {
 	t := s.root
-	for l := 0; l < levels-1; l++ {
+	for l := range levels - 1 {
 		i := index(vpn, l)
 		if t.next[i] == nil {
 			if !create {

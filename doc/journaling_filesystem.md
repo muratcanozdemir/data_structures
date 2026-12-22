@@ -177,6 +177,13 @@ mode would write the new bytes over the old file before the record that says the
 old file is gone. A crash would find the old name with the new bytes in it.
 `freeBlock` puts the block in `held`, and `allocBlock` skips what is held.
 
+A second rule is subtler. The journal may still hold an old copy of a block that
+has since been freed, say of a directory, and is now a file's. File data is not
+journaled in `writeback` or `ordered` mode, so a replay would write the old
+directory over the file, with nothing to put the file right afterwards. So before
+file data goes to a block that the journal holds, the journal is emptied. ext3
+keeps the journal and records that the block is revoked.
+
 **Data** is slower by one write of each data block, and it makes an overwrite in place
 atomic as well as the change around it.
 
@@ -257,6 +264,9 @@ to leave out.
   a wrong link count, a name of a free inode, an inode with no name, two files
   in a block, pointers off the disk, a size from nowhere. Each must be named by the
   check and mended by the repair, and the mended disk must mount and take a write.
+- **A block used again**, in `TestReplayLeavesReusedBlocksAlone`: a directory's
+  block given to a file and the disk mounted again. The random workloads had not
+  found that a replay wrote the directory over the file.
 - **A torn transaction**, in `TestTornTransactionIsIgnored`: the second of two is
   missing its record and the first alone is applied.
 - **Small things:** a journal so small that transactions fill and commit by

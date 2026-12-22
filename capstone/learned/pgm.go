@@ -11,6 +11,7 @@ package learned
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -180,8 +181,7 @@ func (p *PGM) lower(key uint64) (pos, cost int) {
 		return 0, 1
 	}
 	idx := 0
-	for lv := len(p.levels) - 1; lv >= 0; lv-- {
-		segs := p.levels[lv]
+	for lv, segs := range slices.Backward(p.levels) {
 		below := len(p.keys)
 		if lv > 0 {
 			below = len(p.levels[lv-1])

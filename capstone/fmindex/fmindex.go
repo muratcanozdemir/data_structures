@@ -66,7 +66,7 @@ func Build(text []byte, sampleRate int) *Index {
 		freq[b]++
 	}
 	x.c[0] = 1
-	for b := 0; b < 256; b++ {
+	for b := range 256 {
 		x.c[b+1] = x.c[b] + freq[b]
 	}
 	mark := NewBitBuilder(n + 1)
@@ -232,7 +232,7 @@ func Unmarshal(data []byte) (*Index, error) {
 		}
 	}
 	x.c[0] = 1
-	for b := 0; b < 256; b++ {
+	for b := range 256 {
 		x.c[b+1] = x.c[b] + freq[b]
 	}
 	return x, nil

@@ -3,6 +3,7 @@ package autograd
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 // Tensor is a matrix, and the gradient of the loss with respect to it.
@@ -39,8 +40,8 @@ func (t *Tape) result(rows, cols int) *Tensor {
 func (t *Tape) Backward(loss *Tensor) {
 	mustBe(len(loss.Data) == 1, "the loss is one number")
 	loss.Grad[0] = 1
-	for i := len(t.made) - 1; i >= 0; i-- {
-		t.made[i].back()
+	for _, v := range slices.Backward(t.made) {
+		v.back()
 	}
 }
 

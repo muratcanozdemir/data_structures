@@ -28,7 +28,7 @@ func main() {
 
 func numbers(list string) ([]uint64, error) {
 	var out []uint64
-	for _, field := range strings.Split(list, ",") {
+	for field := range strings.SplitSeq(list, ",") {
 		n, err := strconv.ParseUint(strings.TrimSpace(field), 10, 16)
 		if err != nil {
 			return nil, fmt.Errorf("%q is not a number up to 65535", field)

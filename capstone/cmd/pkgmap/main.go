@@ -175,7 +175,7 @@ func readChapters(names map[string]bool) []chapter {
 	}
 	var out []chapter
 	section := ""
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if rest, ok := strings.CutPrefix(line, "# "); ok {
 			section = rest
 		} else if m := summaryLine.FindStringSubmatch(line); m != nil && section != "" {
@@ -229,7 +229,7 @@ func readPatterns(chapters []chapter, names map[string]bool) []pattern {
 		}
 	}
 	table := false
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		switch {
 		case strings.HasPrefix(line, "## "):
 			group, current = strings.TrimPrefix(line, "## "), -1

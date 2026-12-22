@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"testing"
 )
@@ -456,9 +457,7 @@ func TestAgainstModel(t *testing.T) {
 	}
 	clone := func(a *model) *model {
 		b := &model{map[uint64]bool{}, map[uint64][]byte{}}
-		for k, v := range a.writable {
-			b.writable[k] = v
-		}
+		maps.Copy(b.writable, a.writable)
 		for k, v := range a.data {
 			b.data[k] = append([]byte(nil), v...)
 		}
@@ -477,7 +476,7 @@ func TestAgainstModel(t *testing.T) {
 				first := &proc{m.NewSpace(), &model{map[uint64]bool{}, map[uint64][]byte{}}}
 				must(t, first.s.Map(0, 8*PageSize, true))
 				must(t, first.s.Map(8*PageSize, 4*PageSize, false))
-				for p := uint64(0); p < pages; p++ {
+				for p := range uint64(pages) {
 					first.m.writable[p] = p < 8
 				}
 				procs := []*proc{first}

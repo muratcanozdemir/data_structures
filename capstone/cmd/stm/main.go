@@ -60,22 +60,18 @@ func bank(accounts, workers, n int, seed uint64, out io.Writer) error {
 	var stop atomic.Bool
 	var audits, wrong atomic.Int64
 	var auditor sync.WaitGroup
-	auditor.Add(1)
-	go func() {
-		defer auditor.Done()
+	auditor.Go(func() {
 		for !stop.Load() {
 			if stm.Atomically(total) != accounts*opening {
 				wrong.Add(1)
 			}
 			audits.Add(1)
 		}
-	}()
+	})
 	var moved, refused atomic.Int64
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			rng := rand.New(rand.NewPCG(seed, uint64(w)))
 			for range n {
 				from, to := rng.IntN(accounts), rng.IntN(accounts)
@@ -98,7 +94,7 @@ func bank(accounts, workers, n int, seed uint64, out io.Writer) error {
 					refused.Add(1)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	stop.Store(true)
@@ -122,19 +118,15 @@ func pipeline(producers, n int, out io.Writer) error {
 	var wg, cw sync.WaitGroup
 	var sum, taken atomic.Int64
 	for p := range producers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range n {
 				item := p*n + i
 				stm.Do(func(tx *stm.Tx) { qs[p%2].Put(tx, item) }) // each producer has one queue, which fills and makes it wait
 			}
-		}()
+		})
 	}
 	for range consumers {
-		cw.Add(1)
-		go func() {
-			defer cw.Done()
+		cw.Go(func() {
 			for {
 				item := stm.Atomically(func(tx *stm.Tx) int { return stm.OrElse(tx, qs[0].Take, qs[1].Take) })
 				if item < 0 {
@@ -143,7 +135,7 @@ func pipeline(producers, n int, out io.Writer) error {
 				sum.Add(int64(item))
 				taken.Add(1)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	for int(taken.Load()) < producers*n {

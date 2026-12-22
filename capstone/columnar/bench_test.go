@@ -9,7 +9,7 @@ import (
 func benchTable(b *testing.B, n int) *Table {
 	rng := rand.New(rand.NewPCG(1, 1))
 	tbl, _ := NewTable("events", schema...)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		tbl.Insert(int64(i), countries[rng.IntN(len(countries))], int64(i/1000), int64(rng.IntN(1000)), fmt.Sprint("k", rng.IntN(4)))
 	}
 	tbl.Flush()

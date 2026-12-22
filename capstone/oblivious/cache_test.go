@@ -4,7 +4,7 @@ import "testing"
 
 func TestCacheCountsBlocks(t *testing.T) {
 	c := NewCache(4, 16) // four blocks of four words
-	for i := 0; i < 40; i++ {
+	for i := range 40 {
 		c.Touch(i)
 	}
 	if c.Misses() != 10 || c.Hits() != 30 {

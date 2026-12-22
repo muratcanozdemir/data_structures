@@ -286,7 +286,7 @@ func (h *Heap) release(p int, a Addr) {
 	pg := &h.pages[p]
 	if pg.kind == largeHead {
 		n := pg.run
-		for i := 0; i < n; i++ {
+		for i := range n {
 			h.pages[p+i] = page{}
 		}
 		clear(h.words[p*PageWords : (p+n)*PageWords])

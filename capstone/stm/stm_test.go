@@ -102,9 +102,7 @@ func TestBankKeepsItsTotal(t *testing.T) {
 	var bad atomic.Int64
 	var audits atomic.Int64
 	var auditor sync.WaitGroup
-	auditor.Add(1)
-	go func() {
-		defer auditor.Done()
+	auditor.Go(func() {
 		for !stop.Load() {
 			if Atomically(total) != accounts*100 {
 				bad.Add(1)
@@ -112,12 +110,10 @@ func TestBankKeepsItsTotal(t *testing.T) {
 			audits.Add(1)
 			runtime.Gosched()
 		}
-	}()
+	})
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range each {
 				// opposite directions between the same pair, to try for deadlock
 				from, to := (w+i)%accounts, (w+2*i+1)%accounts
@@ -125,7 +121,7 @@ func TestBankKeepsItsTotal(t *testing.T) {
 					transfer(acc[from], acc[to], 1+i%30)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	stop.Store(true)
@@ -149,9 +145,7 @@ func watchPair(t *testing.T, readers int, d time.Duration) (violations int64) {
 	var stop atomic.Bool
 	var seen atomic.Int64
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for !stop.Load() {
 			Do(func(tx *Tx) {
 				n := x.Load(tx) + 1
@@ -159,11 +153,9 @@ func watchPair(t *testing.T, readers int, d time.Duration) (violations int64) {
 				y.Store(tx, n)
 			})
 		}
-	}()
+	})
 	for range readers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for !stop.Load() {
 				Do(func(tx *Tx) {
 					a := x.Load(tx)
@@ -174,7 +166,7 @@ func watchPair(t *testing.T, readers int, d time.Duration) (violations int64) {
 					}
 				})
 			}
-		}()
+		})
 	}
 	time.Sleep(d)
 	stop.Store(true)
@@ -206,9 +198,7 @@ func counterRun(workers, each int) int {
 	v := NewVar(0)
 	var wg sync.WaitGroup
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range each {
 				Do(func(tx *Tx) {
 					n := v.Load(tx)
@@ -216,7 +206,7 @@ func counterRun(workers, each int) int {
 					v.Store(tx, n+1)
 				})
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	return v.Peek()
@@ -279,9 +269,7 @@ func TestPingPongLosesNoWakeup(t *testing.T) {
 	const rounds = 3000
 	var wg sync.WaitGroup
 	for side := range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range rounds {
 				Do(func(tx *Tx) {
 					if turn.Load(tx) != side {
@@ -290,7 +278,7 @@ func TestPingPongLosesNoWakeup(t *testing.T) {
 					turn.Store(tx, 1-side)
 				})
 			}
-		}()
+		})
 	}
 	finished := make(chan struct{})
 	go func() { wg.Wait(); close(finished) }()
@@ -444,20 +432,16 @@ func TestQueuesDeliverEverythingOnce(t *testing.T) {
 	var taken atomic.Int64
 	var wg sync.WaitGroup
 	for p := range producers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range each {
 				item := p*each + i
 				Do(func(tx *Tx) { qs[item%2].Put(tx, item) })
 			}
-		}()
+		})
 	}
 	var cw sync.WaitGroup
 	for range 3 {
-		cw.Add(1)
-		go func() {
-			defer cw.Done()
+		cw.Go(func() {
 			for {
 				item := Atomically(func(tx *Tx) int {
 					return OrElse(tx, qs[0].Take, qs[1].Take)
@@ -470,7 +454,7 @@ func TestQueuesDeliverEverythingOnce(t *testing.T) {
 				}
 				taken.Add(1)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	for taken.Load() < producers*each {
@@ -523,9 +507,7 @@ func TestTransactionsAreLinearizable(t *testing.T) {
 		var rec recorder
 		var wg sync.WaitGroup
 		for w := range 3 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				for i := range 4 {
 					switch (w + i) % 3 {
 					case 0:
@@ -544,7 +526,7 @@ func TestTransactionsAreLinearizable(t *testing.T) {
 						})
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if bad, ok := lab.Check(pairModel, rec.ops); !ok {

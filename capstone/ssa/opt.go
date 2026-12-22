@@ -225,8 +225,8 @@ func order(f *Func) []*Block {
 		}
 		seen[b] = true
 		// The first successor last, so that it comes first after this block.
-		for i := len(b.Succs) - 1; i >= 0; i-- {
-			visit(b.Succs[i])
+		for _, v := range slices.Backward(b.Succs) {
+			visit(v)
 		}
 		out = append(out, b)
 	}

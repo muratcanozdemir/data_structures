@@ -43,22 +43,18 @@ func TestQueueKeepsEachProducersOrder(t *testing.T) {
 	const producers, consumers, each = 4, 4, 3000
 	var pw, cw sync.WaitGroup
 	for p := range producers {
-		pw.Add(1)
-		go func() {
-			defer pw.Done()
+		pw.Go(func() {
 			h := q.Join()
 			defer h.Leave()
 			for i := range each {
 				h.Enqueue([2]int{p, i})
 			}
-		}()
+		})
 	}
 	seen := make([][][2]int, consumers)
 	done := make(chan struct{})
 	for c := range consumers {
-		cw.Add(1)
-		go func() {
-			defer cw.Done()
+		cw.Go(func() {
 			h := q.Join()
 			defer h.Leave()
 			for {
@@ -77,7 +73,7 @@ func TestQueueKeepsEachProducersOrder(t *testing.T) {
 				default:
 				}
 			}
-		}()
+		})
 	}
 	pw.Wait()
 	close(done)
@@ -112,9 +108,7 @@ func TestQueueIsLinearizable(t *testing.T) {
 		var rec recorder
 		var wg sync.WaitGroup
 		for w := range 3 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				h := q.Join()
 				defer h.Leave()
 				for i := range 4 {
@@ -125,7 +119,7 @@ func TestQueueIsLinearizable(t *testing.T) {
 						rec.do(w, "", seqOp{}, func() any { v, ok := h.Dequeue(); return seqOut{v, ok} })
 					}
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		if bad, ok := lab.Check(seqModel(true), rec.ops); !ok {

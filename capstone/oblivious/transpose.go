@@ -6,8 +6,8 @@ package oblivious
 
 // TransposeNaive copies a into b a row at a time, so that it writes b down a column.
 func TransposeNaive(a, b []uint64, rows, cols int, c *Cache) {
-	for i := 0; i < rows; i++ {
-		for j := 0; j < cols; j++ {
+	for i := range rows {
+		for j := range cols {
 			move(a, b, rows, cols, i, j, c)
 		}
 	}

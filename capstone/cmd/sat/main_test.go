@@ -41,7 +41,7 @@ func TestLongModelWraps(t *testing.T) {
 	if err := run(nil, true, 0, strings.NewReader(in.String()), &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range strings.Split(out.String(), "\n") {
+	for line := range strings.SplitSeq(out.String(), "\n") {
 		if len(line) > 80 {
 			t.Errorf("line of %d characters", len(line))
 		}

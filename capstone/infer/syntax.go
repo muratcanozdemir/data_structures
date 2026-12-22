@@ -2,6 +2,7 @@ package infer
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -254,8 +255,8 @@ func (p *parser) parameters(end string) ([]string, error) {
 }
 
 func lambdas(at pos, params []string, body expr) expr {
-	for i := len(params) - 1; i >= 0; i-- {
-		body = &function{at, params[i], body}
+	for _, param := range slices.Backward(params) {
+		body = &function{at, param, body}
 	}
 	return body
 }
@@ -405,8 +406,8 @@ func (p *parser) atom() (expr, error) {
 			items = append(items, item)
 		}
 		var list expr = &empty{t.pos}
-		for i := len(items) - 1; i >= 0; i-- {
-			list = &binary{t.pos, "::", items[i], list}
+		for _, item := range slices.Backward(items) {
+			list = &binary{t.pos, "::", item, list}
 		}
 		return list, nil
 	case t.text != "" && unicode.IsDigit(rune(t.text[0])):

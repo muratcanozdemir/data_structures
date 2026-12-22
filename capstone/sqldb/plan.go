@@ -260,21 +260,22 @@ func describeAccess(tbl *table, way access, where []condition, lookup int) strin
 
 // explain lists the plan, each step above the ones that feed it.
 func (q *query) explain(p *plan, depth int, out []string) []string {
-	line := strings.Repeat("  ", depth)
+	var line strings.Builder
+	line.WriteString(strings.Repeat("  ", depth))
 	switch p.kind {
 	case scanNode:
-		line += describeAccess(q.tables[p.table], p.access, q.where[p.table], -1)
+		line.WriteString(describeAccess(q.tables[p.table], p.access, q.where[p.table], -1))
 	case lookupJoin:
-		line += "nested loop join"
+		line.WriteString("nested loop join")
 	case hashJoin:
-		line += "hash join"
+		line.WriteString("hash join")
 	case mergeJoin:
-		line += "merge join"
+		line.WriteString("merge join")
 	}
 	for i, e := range p.on {
-		line += []string{" on ", " and "}[min(i, 1)] + q.name(e.left) + " = " + q.name(e.right)
+		line.WriteString([]string{" on ", " and "}[min(i, 1)] + q.name(e.left) + " = " + q.name(e.right))
 	}
-	out = append(out, fmt.Sprintf("%s (rows=%.0f cost=%.0f)", line, p.rows, p.cost))
+	out = append(out, fmt.Sprintf("%s (rows=%.0f cost=%.0f)", line.String(), p.rows, p.cost))
 	if p.left != nil {
 		out = q.explain(p.left, depth+1, out)
 	}

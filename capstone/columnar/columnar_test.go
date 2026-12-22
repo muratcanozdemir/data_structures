@@ -34,7 +34,7 @@ func events(t testing.TB, n int, seed uint64) (*Table, *sqldb.DB, [][]sqldb.Valu
 	exec(t, db, "CREATE TABLE events (id INT PRIMARY KEY, country TEXT, day INT, ms INT, kind TEXT)")
 	var all [][]sqldb.Value
 	tx := db.Begin(false)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		row := []sqldb.Value{int64(i), countries[rng.IntN(len(countries))], int64(i / 30), int64(rng.IntN(1000) - 200), fmt.Sprint("k", rng.IntN(4))}
 		if err := tbl.Insert(row...); err != nil {
 			t.Fatal(err)
@@ -137,7 +137,7 @@ func TestRandomQueriesAgree(t *testing.T) {
 		tbl, db, _ := events(t, 2*256+123, seed)
 		rng := rand.New(rand.NewPCG(seed, 99))
 		ops := []string{"=", "<", ">", "<=", ">="}
-		for i := 0; i < 60; i++ {
+		for range 60 {
 			var where []string
 			for range rng.IntN(3) {
 				switch rng.IntN(4) {

@@ -14,7 +14,8 @@ import (
 	"github.com/muratcanozdemir/data_structures/capstone/zkvm"
 )
 
-func ptr(n uint32) *uint32 { return &n }
+//go:fix inline
+func ptr(n uint32) *uint32 { return new(n) }
 
 func parse(t *testing.T, src string) zkvm.Program {
 	t.Helper()
@@ -209,19 +210,19 @@ func TestAgainstRunning(t *testing.T) {
 func TestFactor(t *testing.T) {
 	source := file(t, "../zkvm/programs/factor.asm")
 	p := parse(t, source)
-	example, complete, err := Find(p, []*uint32{ptr(3127)}, []*uint32{ptr(1)}, Limits{})
+	example, complete, err := Find(p, []*uint32{new(uint32(3127))}, []*uint32{new(uint32(1))}, Limits{})
 	if err != nil || !complete || example == nil || example.Secrets[0]*example.Secrets[1] != 3127 || min(example.Secrets[0], example.Secrets[1]) != 53 {
 		t.Fatalf("%+v %v %v", example, complete, err)
 	}
 	// A prime has none: no secrets whatever make the program say yes.
-	example, complete, err = Find(p, []*uint32{ptr(251)}, []*uint32{ptr(1)}, Limits{})
+	example, complete, err = Find(p, []*uint32{new(uint32(251))}, []*uint32{new(uint32(1))}, Limits{})
 	if err != nil || !complete || example != nil {
 		t.Fatalf("251: %+v %v %v", example, complete, err)
 	}
 	// Forget to rule out 1, and the solver finds the hole: a "proof" of
 	// factors that anyone can give.
 	hole := parse(t, strings.NewReplacer("lt r5, r3, r1", "li r5, 1", "lt r5, r3, r2", "li r5, 1").Replace(source))
-	example, _, err = Find(hole, []*uint32{ptr(251)}, []*uint32{ptr(1)}, Limits{})
+	example, _, err = Find(hole, []*uint32{new(uint32(251))}, []*uint32{new(uint32(1))}, Limits{})
 	if err != nil || example == nil || !slices.Contains(example.Secrets, 1) {
 		t.Fatalf("%+v %v", example, err)
 	}
@@ -234,8 +235,8 @@ func TestCompilersAgree(t *testing.T) {
 		inputs []*uint32
 	}{
 		{"factor", []*uint32{nil}},
-		{"fib", []*uint32{ptr(30)}},
-		{"median", []*uint32{ptr(3)}},
+		{"fib", []*uint32{new(uint32(30))}},
+		{"median", []*uint32{new(uint32(3))}},
 	} {
 		source := file(t, "../zkc/programs/"+c.name+".zk")
 		direct, err := zkc.Compile(source)

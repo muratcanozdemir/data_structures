@@ -51,7 +51,7 @@ func (h *Heap) mark(st *CollectStats) error {
 		a := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		n := int(h.words[a] >> lenShift)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if w := h.words[int(a)+1+i]; IsPtr(w) && w != 0 {
 				if err := visit(fmt.Sprintf("object %d slot %d", a, i), AsAddr(w)); err != nil {
 					return err
@@ -100,7 +100,7 @@ func (h *Heap) sweep(st *CollectStats) {
 			st.Freed++
 			st.FreedWords += 1 + int(h.words[a]>>lenShift)
 			n := pg.run
-			for i := 0; i < n; i++ {
+			for i := range n {
 				h.pages[p+i] = page{}
 			}
 			clear(h.words[p*PageWords : (p+n)*PageWords])

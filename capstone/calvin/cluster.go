@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -432,7 +433,7 @@ func (c *Cluster) Quiet() bool {
 
 // Settle steps the cluster until it is quiet, or fails after max steps.
 func (c *Cluster) Settle(max int) error {
-	for i := 0; i < max; i++ {
+	for range max {
 		if c.Quiet() {
 			return nil
 		}
@@ -470,9 +471,7 @@ func (c *Cluster) Log(replica int) []Txn { return slices.Clone(c.reps[replica].l
 func (c *Cluster) Data(replica int) map[string][]byte {
 	out := map[string][]byte{}
 	for _, p := range c.reps[replica].parts {
-		for k, v := range p.data {
-			out[k] = v
-		}
+		maps.Copy(out, p.data)
 	}
 	return out
 }
@@ -504,7 +503,6 @@ func Digest(data map[string][]byte) [32]byte {
 func Serial(procs map[string]Proc, order []Txn) map[string][]byte {
 	data := map[string][]byte{}
 	for _, t := range order {
-		t := t
 		values := map[string]*[]byte{}
 		for _, k := range append(slices.Clone(t.Reads), t.Writes...) {
 			if v, ok := data[k]; ok {

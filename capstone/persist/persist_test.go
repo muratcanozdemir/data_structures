@@ -2,6 +2,7 @@ package persist
 
 import (
 	"fmt"
+	maps0 "maps"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -63,7 +64,7 @@ func (m Map[K, V]) check() error {
 			}
 			// the slot of the i-th child
 			slot, seen := uint32(0), 0
-			for b := uint32(0); b < branch; b++ {
+			for b := range uint32(branch) {
 				if n.nodeMap&(1<<b) != 0 {
 					if seen == i {
 						slot = b
@@ -136,7 +137,7 @@ func TestMapAgainstModel(t *testing.T) {
 				want map[int]int
 			}
 			var snaps []snap
-			for i := 0; i < 6000; i++ {
+			for i := range 6000 {
 				k := r.IntN(600)
 				if r.IntN(3) == 0 {
 					m = m.Delete(k)
@@ -164,9 +165,7 @@ func TestMapAgainstModel(t *testing.T) {
 
 func maps(m map[int]int) map[int]int {
 	c := make(map[int]int, len(m))
-	for k, v := range m {
-		c[k] = v
-	}
+	maps0.Copy(c, m)
 	return c
 }
 
@@ -251,12 +250,12 @@ func TestMapDiff(t *testing.T) {
 	for name, h := range hashes {
 		a := NewMap[int, int](h)
 		wa := map[int]int{}
-		for i := 0; i < 500; i++ {
+		for i := range 500 {
 			k := r.IntN(800)
 			a, wa[k] = a.Set(k, i), i
 		}
 		b, wb := a, maps(wa)
-		for i := 0; i < 60; i++ {
+		for i := range 60 {
 			k := r.IntN(900)
 			switch r.IntN(3) {
 			case 0:
@@ -278,7 +277,7 @@ func TestMapDiff(t *testing.T) {
 			got[k] = x
 		})
 		want := map[int][4]int{}
-		for k := 0; k < 900; k++ {
+		for k := range 900 {
 			av, aHas := wa[k]
 			bv, bHas := wb[k]
 			if aHas != bHas || av != bv {
@@ -306,7 +305,7 @@ func TestMapDiff(t *testing.T) {
 // An update makes about as many nodes as the map is deep, and shares the rest.
 func TestMapSharing(t *testing.T) {
 	m := NewMap[int, int](hashes["good"])
-	for i := 0; i < 50000; i++ {
+	for i := range 50000 {
 		m = m.Set(i, i)
 	}
 	st := m.Stats()
@@ -332,16 +331,16 @@ func TestBuilder(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := rand.New(rand.NewPCG(7, 8))
 			base := NewMap[int, int](h)
-			for i := 0; i < 300; i++ {
+			for i := range 300 {
 				base = base.Set(i, i)
 			}
 			baseWant := map[int]int{}
-			for i := 0; i < 300; i++ {
+			for i := range 300 {
 				baseWant[i] = i
 			}
 			b, want := base.Builder(), maps(baseWant)
 			reused := steals.Value()
-			for i := 0; i < 4000; i++ {
+			for i := range 4000 {
 				k := r.IntN(500)
 				if r.IntN(3) == 0 {
 					b.Delete(k)
@@ -400,7 +399,7 @@ func TestHashes(t *testing.T) {
 	}
 	// the low bits, which the trie reads first, are spread
 	seen := map[uint64]bool{}
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		seen[HashString(fmt.Sprint("key", i))&0x1f] = true
 		seen[HashUint64(uint64(i))&0x1f+100] = true
 	}

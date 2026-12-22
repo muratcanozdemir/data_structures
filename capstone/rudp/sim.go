@@ -128,7 +128,7 @@ func Simulate(link Link, control func() Controller, data []byte, seed uint64) ([
 
 	transmit := func(from int, p packet) { wire.Send(from, now, p.encode()) }
 
-	for steps := 0; steps < 50_000_000; steps++ {
+	for range 50_000_000 {
 		written += ends[0].write(data[written:])
 		if written == len(data) {
 			ends[0].close()

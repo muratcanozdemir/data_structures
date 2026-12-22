@@ -86,7 +86,7 @@ func NewRMI(keys []uint64, leaves int) (*RMI, error) {
 			end++
 		}
 		if end == start { // no keys: guess where the next ones begin
-			r.leaves[l] = rmiLeaf{model: model{y0: float64(start)}}
+			r.leaves[l] = rmiLeaf{y0: float64(start)}
 			continue
 		}
 		m := fitModel(xs[start:end], ys[start:end])

@@ -2,6 +2,7 @@ package hotstuff
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 )
@@ -118,9 +119,7 @@ func TestForgedCheckpoint(t *testing.T) {
 	forge := func(change func(*Checkpoint)) {
 		forged := *good
 		forged.Signatures = map[string][]byte{}
-		for id, s := range good.Signatures {
-			forged.Signatures[id] = s
-		}
+		maps.Copy(forged.Signatures, good.Signatures)
 		change(&forged)
 		behind.Step(Message{Type: Snapshot, From: "n1", To: "n2", Checkpoint: &forged})
 		if _, ok := behind.Restored(); ok {

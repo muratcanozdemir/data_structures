@@ -51,6 +51,7 @@
 - [SAT solver](sat_solver.md)
 - [Parsers from grammars](parser_generator.md)
 - [Type inference](type_inference.md)
+- [A bytecode virtual machine](bytecode_vm.md)
 - [An optimizing back end](optimizing_compiler.md)
 
 # Partitioning and rate limiting

@@ -200,13 +200,10 @@ func (p *parser) expression() (expr, error) {
 		return p.let()
 	case "fun":
 		p.next()
-		var params []string
-		for !p.accept("->") {
-			name, err := p.name()
-			if err != nil {
-				return nil, err
-			}
-			params = append(params, name)
+		defer func(depth int) { p.depth = depth }(p.depth)
+		params, err := p.parameters("->")
+		if err != nil {
+			return nil, err
 		}
 		if len(params) == 0 {
 			return nil, t.errorf("a function needs a parameter")
@@ -238,6 +235,24 @@ func (p *parser) expression() (expr, error) {
 	return p.operators(0)
 }
 
+// parameters reads names up to the word that ends them. Each makes a function
+// around the body, so each counts as a level of nesting, which the caller takes
+// back when it has read the body.
+func (p *parser) parameters(end string) ([]string, error) {
+	var params []string
+	for !p.accept(end) {
+		if p.depth++; p.depth > maxDepth {
+			return nil, p.peek().errorf("nested too deeply")
+		}
+		name, err := p.name()
+		if err != nil {
+			return nil, err
+		}
+		params = append(params, name)
+	}
+	return params, nil
+}
+
 func lambdas(at pos, params []string, body expr) expr {
 	for i := len(params) - 1; i >= 0; i-- {
 		body = &function{at, params[i], body}
@@ -252,17 +267,15 @@ func (p *parser) let() (expr, error) {
 	if d.name, err = p.name(); err != nil {
 		return nil, err
 	}
-	var params []string
-	for !p.accept("=") {
-		name, err := p.name()
-		if err != nil {
-			return nil, err
-		}
-		params = append(params, name)
+	depth := p.depth
+	params, err := p.parameters("=")
+	if err != nil {
+		return nil, err
 	}
 	if d.value, err = p.expression(); err != nil {
 		return nil, err
 	}
+	p.depth = depth // what follows "in" is not inside the parameters
 	d.value = lambdas(t.pos, params, d.value)
 	if _, ok := d.value.(*function); d.rec && !ok {
 		return nil, t.errorf("let rec can only define a function")

@@ -329,3 +329,36 @@ func TestHeadersAndTimeToLiveAreBounded(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestPurgeRemovesOldMessagesAndKeepsNumbering(t *testing.T) {
+	p := newPartition(10)
+	apply := func(index uint64, c produce) any {
+		t.Helper()
+		data, _ := gobs.Encode(c)
+		result, err := p.Apply(index, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	for i := range 5 {
+		apply(uint64(i+1), produce{Value: fmt.Sprint(i)})
+	}
+	before := uint64(2)
+	if got := apply(6, produce{Purge: &purge{&before}}).(Purged); got != (Purged{2, 2}) {
+		t.Fatal(got)
+	}
+	// Again, or further back, does nothing; past the end stops at the end.
+	if got := apply(7, produce{Purge: &purge{&before}}).(Purged); got != (Purged{0, 2}) {
+		t.Fatal(got)
+	}
+	if got := apply(8, produce{Purge: &purge{}}).(Purged); got != (Purged{3, 5}) {
+		t.Fatal(got)
+	}
+	if got := apply(9, produce{Value: "next"}).(Receipt); got.Offset != 5 {
+		t.Fatal(got)
+	}
+	if got := p.read(0, 10, nil); len(got) != 1 || got[0].Value != "next" {
+		t.Fatal(got)
+	}
+}

@@ -187,3 +187,12 @@ func (s *Sender) Send(ctx context.Context, topic string, p Publication) (broker.
 	})
 	return receipt, err
 }
+
+// Purge removes the messages of a partition before an offset, or all of them if
+// before is nil.
+func (c *Client) Purge(ctx context.Context, topic string, partition int, before *uint64) (broker.Purged, error) {
+	var purged broker.Purged
+	path := fmt.Sprintf("/topics/%s/partitions/%d/messages", url.PathEscape(topic), partition)
+	err := c.call(ctx, http.MethodDelete, path, map[string]*uint64{"before": before}, &purged)
+	return purged, err
+}

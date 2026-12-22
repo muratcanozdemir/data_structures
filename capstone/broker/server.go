@@ -175,6 +175,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /transactions", s.transaction)
 	mux.HandleFunc("POST /topics/{topic}/messages", s.produce)
 	mux.HandleFunc("GET /topics/{topic}/partitions/{partition}", s.fetch)
+	mux.HandleFunc("DELETE /topics/{topic}/partitions/{partition}/messages", s.purge)
 	mux.HandleFunc("POST /groups/{name}/topics/{topic}/{op}", s.consumer)
 	mux.HandleFunc("GET /groups/{name}/topics/{topic}/offsets", s.offsets)
 	return mux

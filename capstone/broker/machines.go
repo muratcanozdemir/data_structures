@@ -75,6 +75,8 @@ type produce struct {
 	At int64
 	// Sweep, if set, makes this not a message but a step in moving expired ones.
 	Sweep *sweep
+	// Purge, if set, makes this not a message but the removal of old ones.
+	Purge *purge
 }
 
 // sum identifies what a producer sent, so that a retry can be told from a
@@ -137,6 +139,9 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 	if err := gobs.Decode(command, &c); err != nil {
 		return nil, err
 	}
+	if c.Purge != nil {
+		return p.purge(*c.Purge), nil
+	}
 	if c.Sweep != nil {
 		p.sweep(*c.Sweep, c.At)
 		return nil, nil
@@ -158,12 +163,7 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 	}
 	p.state.Messages = append(p.state.Messages, message)
 	if drop := len(p.state.Messages) - p.retention; drop > 0 {
-		for _, m := range p.state.Messages[:drop] {
-			delete(p.state.Buried, m.Offset)
-		}
-		// The next reallocation by append frees what is cut off here.
-		p.state.Messages = p.state.Messages[drop:]
-		p.state.Base += uint64(drop)
+		p.drop(drop)
 	}
 	if c.Producer != "" {
 		p.state.Producers[c.Producer] = lastWrite{c.Seq, offset, sum}
@@ -177,6 +177,16 @@ func (p *partition) Apply(index uint64, command []byte) (any, error) {
 }
 
 // ANCHOR_END: apply
+
+// drop removes the oldest n messages.
+func (p *partition) drop(n int) {
+	for _, m := range p.state.Messages[:n] {
+		delete(p.state.Buried, m.Offset)
+	}
+	// The next reallocation by append frees what is cut off here.
+	p.state.Messages = p.state.Messages[n:]
+	p.state.Base += uint64(n)
+}
 
 // read returns up to limit messages from offset, or from the oldest retained,
 // leaving out those keep refuses. It looks past them for more, so that a run of

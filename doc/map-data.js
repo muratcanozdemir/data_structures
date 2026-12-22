@@ -861,6 +861,17 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "mqops",
+  "doc": "Watches and steers a live topic of the message broker, without changing the programs that use it.",
+  "uses": [
+   "backoff",
+   "broker",
+   "mq",
+   "record",
+   "telemetry"
+  ]
+ },
+ {
   "name": "objstore",
   "doc": "An object store that survives lost disks without keeping whole copies.",
   "uses": [
@@ -1665,6 +1676,14 @@ var capstoneChapters = [
   ]
  },
  {
+  "file": "channel_operations.md",
+  "title": "Watching and steering a topic",
+  "section": "Replicated systems",
+  "roots": [
+   "mqops"
+  ]
+ },
+ {
   "file": "stream_processor.md",
   "title": "Stream processor",
   "section": "Replicated systems",
@@ -1967,6 +1986,7 @@ var capstonePatterns = [
    "dynamo.md",
    "sql_database.md",
    "broker.md",
+   "channel_operations.md",
    "workflow.md",
    "lock_service.md",
    "distributed_sql.md",
@@ -2083,7 +2103,8 @@ var capstonePatterns = [
   "anchor": "share-work-among-consumers",
   "chapters": [
    "broker.md",
-   "messaging_client.md"
+   "messaging_client.md",
+   "channel_operations.md"
   ],
   "packages": []
  },
@@ -2093,7 +2114,8 @@ var capstonePatterns = [
   "anchor": "write-each-result-exactly-once",
   "chapters": [
    "stream_processor.md",
-   "messaging_client.md"
+   "messaging_client.md",
+   "channel_operations.md"
   ],
   "packages": []
  },

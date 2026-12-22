@@ -189,3 +189,17 @@ func TestErrors(t *testing.T) {
 		t.Error("misnumbered vertices were accepted")
 	}
 }
+
+func TestTheGraphGivenIsNotChanged(t *testing.T) {
+	g := []Vertex[int]{{ID: 0, Edges: []Edge{{To: 0, Weight: 1}}}}
+	out, _, err := Run(g, func(ctx *Context[int], v *Vertex[int], _ []int) {
+		v.Edges[0].Weight = 2
+		ctx.VoteToHalt()
+	}, Config[int]{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g[0].Edges[0].Weight != 1 || out[0].Edges[0].Weight != 2 {
+		t.Fatalf("given %v, got back %v", g[0].Edges, out[0].Edges)
+	}
+}

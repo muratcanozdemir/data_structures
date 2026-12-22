@@ -3,6 +3,7 @@ package parsegen
 import (
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -311,4 +312,16 @@ func TestLongInput(t *testing.T) {
 	if _, err := g.Parse(append(tokens, "x")); err == nil {
 		t.Error("too long an input was accepted")
 	}
+}
+
+// A rule has the precedence of its last terminal, so one whose last terminal
+// has none does not borrow that of an earlier one.
+func TestRulePrecedenceIsTheLastTerminals(t *testing.T) {
+	_, table := build(t, "%left +\nE -> E + E x E | E + E | n ;")
+	for _, c := range table.Conflicts {
+		if slices.Contains(c.Reducts, "E -> E + E x E") {
+			return
+		}
+	}
+	t.Fatalf("precedence settled it: conflicts %v", table.Conflicts)
 }

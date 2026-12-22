@@ -56,8 +56,8 @@ type Ctx struct {
 	err    error
 }
 
-// Args returns the transaction's arguments.
-func (c *Ctx) Args() []byte { return c.txn.Args }
+// Args returns the transaction's arguments, the procedure's to change.
+func (c *Ctx) Args() []byte { return slices.Clone(c.txn.Args) }
 
 // Reads returns the keys the transaction declared it reads.
 func (c *Ctx) Reads() []string { return c.txn.Reads }
@@ -66,10 +66,11 @@ func (c *Ctx) Reads() []string { return c.txn.Reads }
 func (c *Ctx) Writes() []string { return c.txn.Writes }
 
 // Get reads a key, which the transaction must have declared. It sees what the
-// transaction wrote earlier.
+// transaction wrote earlier. The value is the procedure's to change: only Put
+// changes the database.
 func (c *Ctx) Get(key string) ([]byte, bool) {
 	if w, ok := c.writes[key]; ok {
-		return w.val, !w.del
+		return slices.Clone(w.val), !w.del
 	}
 	v, ok := c.values[key]
 	if !ok {
@@ -79,7 +80,7 @@ func (c *Ctx) Get(key string) ([]byte, bool) {
 	if v == nil {
 		return nil, false
 	}
-	return *v, true
+	return slices.Clone(*v), true
 }
 
 // Put writes a key, which the transaction must have declared as written.

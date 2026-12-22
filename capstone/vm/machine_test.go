@@ -48,3 +48,37 @@ func TestBadCode(t *testing.T) {
 		}
 	}
 }
+
+// Each instruction that takes values off the stack and puts one back.
+func TestInstructions(t *testing.T) {
+	num := func(a, b int, op Op) []Instr { return []Instr{{Const, a}, {Const, b}, {op, 0}, {Return, 0}} }
+	for _, c := range []struct {
+		name string
+		code []Instr
+		want int
+	}{
+		{"add", num(7, 2, Add), 9},
+		{"sub", num(7, 2, Sub), 5},
+		{"div", num(7, 2, Div), 3},
+		{"eq", num(7, 7, Eq), 1},
+		{"not eq", num(7, 2, Eq), 0},
+		{"lt", num(2, 7, Lt), 1},
+		{"not lt", num(7, 2, Lt), 0},
+		{"first", append(num(7, 2, Pair)[:3], Instr{First, 0}, Instr{Return, 0}), 7},
+		{"second", append(num(7, 2, Pair)[:3], Instr{Second, 0}, Instr{Return, 0}), 2},
+		{"slide", []Instr{{Const, 1}, {Const, 2}, {Const, 3}, {Slide, 2}, {Return, 0}}, 3},
+		{"jump", []Instr{{Jump, 2}, {Const, 1}, {Const, 2}, {Return, 0}}, 2},
+		{"jump if zero", []Instr{{Const, 0}, {JumpFalse, 3}, {Const, 1}, {Const, 2}, {Return, 0}}, 2},
+		{"match nothing", []Instr{{Nil, 0}, {Match, 3}, {Return, 0}, {Const, 4}, {Return, 0}}, 4},
+		// The tail, then the head of a list of one, added.
+		{"match a cell", []Instr{{Const, 5}, {Nil, 0}, {Cons, 0}, {Match, 0}, {Add, 0}, {Return, 0}}, 5},
+	} {
+		v, err := run(c.code, Limits{})
+		if err != nil || v.O != nil || v.N != c.want {
+			t.Errorf("%s: %v %v, want %d", c.name, v, err, c.want)
+		}
+	}
+	if _, err := run(num(1, 0, Div), Limits{}); !errors.Is(err, ErrZero) {
+		t.Error("divided by zero:", err)
+	}
+}

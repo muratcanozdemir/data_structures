@@ -56,6 +56,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/pkgmap` | Writes the table of capstone packages: what each is for, what it builds on, and what builds on it. | - | - |
 | `cmd/pregel` | Runs three graph algorithms written for one vertex and prints what each cost: how many supersteps it took, what combining messages saves, how the traffic between workers grows with their number, and what a lost worker costs at different distances between checkpoints. | `pregel`, `telemetry` | - |
 | `cmd/proximity` | Serves the map page and its API. | `proximity`, `serve`, `telemetry` | - |
+| `cmd/quicmux` | Shows why a transport carries many streams. | `quicmux`, `rudp`, `telemetry` | - |
 | `cmd/sat` | Reads a formula in DIMACS CNF format, from the file named or from standard input, and prints what a solver competition expects: a line "s SATISFIABLE" and the model as "v" lines, or "s UNSATISFIABLE". | `sat`, `telemetry` | - |
 | `cmd/sched` | Runs two jobs on work-stealing pools of different sizes and prints how the work was shared: for a loop whose items cost more as the index grows, how uneven the load is against cutting the loop into equal parts in advance, and for a tree of uneven shape, how many tasks ran where they were forked and how many were stolen. | `sched`, `telemetry` | - |
 | `cmd/search` | Crawls a set of sites, indexes them and serves a search page. | `lsm`, `minilm`, `search`, `serve`, `telemetry` | - |
@@ -87,7 +88,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `gobs` | Encodes values to bytes and back with encoding/gob. | - | 17 packages, among them `betree`, `broker`, `calvin` |
 | `gossip` | Detects failed nodes by spreading heartbeat counters between random pairs of peers. | - | 6 packages, among them `dynamo`, `editor`, `gateway` |
 | `group` | Runs Raft groups over HTTP. | `disk`, `outbox`, `raft`, `telemetry` | 6 packages, among them `broker`, `cmd/distsql`, `distsql` |
-| `heap` | A binary min-heap. | - | 9 packages, among them `hnsw`, `kademlia`, `proximity` |
+| `heap` | A binary min-heap. | - | 10 packages, among them `hnsw`, `kademlia`, `proximity` |
 | `hnsw` | Finds the vectors nearest to a query without comparing it with all of them, using a hierarchical navigable small world graph (Malkov and Yashunin, 2016). | `heap`, `telemetry` | `cmd/hnsw`, `search` |
 | `hotstuff` | Implements chained HotStuff, a consensus algorithm that stays correct while fewer than a third of the replicas lie. | `disk`, `gobs`, `record`, `telemetry` | `bftkv`, `bftnode`, `cmd/bftkv` |
 | `infer` | Finds the types of programs in a small functional language without being told any, by the method of Hindley (1969) and Milner (1978), and runs them. | `telemetry`, `vm` | `cmd/infer`, `cmd/vm` |
@@ -120,12 +121,13 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `pregel` | Runs graph algorithms in the manner of Pregel (Malewicz and others, 2010). | `disk`, `gobs`, `record`, `telemetry` | `cmd/pregel` |
 | `proximity` | Answers "what is near me", "what starts with this" and "how do I get there" over a city map. | `geohash`, `heap`, `jsonhttp`, `quadtree`, `telemetry`, `trie`, `unionfind` | `cmd/proximity` |
 | `quadtree` | Indexes points in a plane. | `heap` | `proximity` |
+| `quicmux` | Carries many independent streams over one connection on UDP, by the transport ideas of QUIC (RFC 9000 and 9002). | `heap`, `rudp`, `telemetry` | `cmd/quicmux` |
 | `raft` | Implements the Raft consensus algorithm as a state machine with no goroutines, clocks or network of its own. | `disk`, `gobs`, `record` | 5 packages, among them `calvin`, `distsql`, `group` |
 | `reconcile` | Finds what differs between two sets of (key, digest) pairs by range-based set reconciliation (Meyer, 2022). | - | `dynamo` |
 | `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 15 packages, among them `betree`, `bptree`, `cmd/fmindex` |
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 7 packages, among them `broker`, `distsql`, `dynamo` |
-| `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare` |
+| `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare`, `cmd/quicmux`, `quicmux` |
 | `sat` | Decides whether a boolean formula can be made true. | `heap`, `telemetry` | `cmd/sat`, `symex` |
 | `sched` | A work-stealing scheduler: a pool of workers, each with a deque of tasks that it runs from one end while idle workers steal from the other (Blumofe and Leiserson, 1999; the deque is Chase and Lev's, 2005). | `telemetry` | `cmd/sched` |
 | `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `breaker`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `telemetry`, `trie` | `cmd/search` |
@@ -140,7 +142,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `jsonhttp`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 113 packages, among them `art`, `autograd`, `backoff` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 115 packages, among them `art`, `autograd`, `backoff` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |

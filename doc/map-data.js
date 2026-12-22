@@ -415,6 +415,15 @@ var capstonePackages = [
   ]
  },
  {
+  "name": "cmd/quicmux",
+  "doc": "Shows why a transport carries many streams.",
+  "uses": [
+   "quicmux",
+   "rudp",
+   "telemetry"
+  ]
+ },
+ {
   "name": "cmd/sat",
   "doc": "Reads a formula in DIMACS CNF format, from the file named or from standard input, and prints what a solver competition expects: a line \"s SATISFIABLE\" and the model as \"v\" lines, or \"s UNSATISFIABLE\".",
   "uses": [
@@ -944,6 +953,15 @@ var capstonePackages = [
   "doc": "Indexes points in a plane.",
   "uses": [
    "heap"
+  ]
+ },
+ {
+  "name": "quicmux",
+  "doc": "Carries many independent streams over one connection on UDP, by the transport ideas of QUIC (RFC 9000 and 9002).",
+  "uses": [
+   "heap",
+   "rudp",
+   "telemetry"
   ]
  },
  {
@@ -1688,6 +1706,14 @@ var capstoneChapters = [
   "section": "Network services",
   "roots": [
    "search"
+  ]
+ },
+ {
+  "file": "multiplexed_transport.md",
+  "title": "Many streams on one connection",
+  "section": "Network services",
+  "roots": [
+   "quicmux"
   ]
  },
  {

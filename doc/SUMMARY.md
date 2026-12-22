@@ -96,6 +96,7 @@
 - [API gateway](gateway.md)
 - [Proximity and routing](proximity.md)
 - [Search engine](search.md)
+- [Many streams on one connection](multiplexed_transport.md)
 - [Build and workflow engine](workflow.md)
 
 # Trust and proofs

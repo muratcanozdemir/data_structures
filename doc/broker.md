@@ -132,6 +132,9 @@ committed. It is **not isolated**: the messages reach their partitions one after
 another, so a reader may see one before the rest. The
 [client library](messaging_client.md) builds on this.
 
+Producer names beginning `broker/` are the broker's own, for the messages it
+passes on, and are refused from a client.
+
 ## Consumer groups
 
 Members of a group share the partitions of a topic. Calling `join` is also the

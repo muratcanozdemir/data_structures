@@ -220,6 +220,17 @@ func TestClusterKeepsOrderThroughLossAndRestart(t *testing.T) {
 		t.Fatal(fresh, all)
 	}
 
+	// The names the broker sends its own messages under are not for clients.
+	response, err := http.Post("http://"+c.config.Nodes["b1"]+"/topics/jobs/messages", "application/json",
+		strings.NewReader(`{"producer":"broker/tx","seq":99,"value":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatal(response.Status)
+	}
+
 	var a Assignment
 	c.call("POST", "/groups/workers/topics/jobs/join", map[string]any{"member": "w1"}, &a)
 	if len(a.Partitions) != 3 {

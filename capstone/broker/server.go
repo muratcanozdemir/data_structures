@@ -299,6 +299,10 @@ func (s *Server) produce(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if strings.HasPrefix(in.Producer, reserved) {
+		http.Error(w, "producer names beginning "+reserved+" are the broker's own", http.StatusBadRequest)
+		return
+	}
 	// The same key always lands in the same partition, so it stays in order.
 	p, _ := strconv.Atoi(keys.Shard(in.Key))
 	if in.Partition != nil {

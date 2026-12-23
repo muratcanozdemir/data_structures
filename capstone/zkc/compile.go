@@ -425,7 +425,8 @@ func (g *gen) statement(s stmt) {
 		g.emit("jmp %s", top)
 		g.label(end)
 	case output:
-		panic("unreachable")
+		// The one at the end of the top is not passed here, so this one is in a block.
+		g.fail(s.at(), "output must be the last statement, and the only one at the top")
 	}
 }
 

@@ -96,7 +96,11 @@ func (t *Table) plan(s sqldb.Select) (*plan, error) {
 			if it.function != by.Function {
 				return false
 			}
-			return by.Column == "" || (it.col >= 0 && t.Columns[it.col].Name == by.Column)
+			if by.Column == "" {
+				return true
+			}
+			i, err := t.column(by.Column)
+			return err == nil && it.col == i
 		})
 		if p.order < 0 {
 			return nil, fmt.Errorf("columnar: ORDER BY %s must name something selected", by)

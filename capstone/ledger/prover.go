@@ -11,8 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 	"github.com/muratcanozdemir/data_structures/capstone/stark"
 )
@@ -38,6 +40,11 @@ func NewProver(dir string, config Config, url string) (*Prover, error) {
 		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	// A directory is one prover's, so nothing is writing here yet.
+	proof := func(name string) bool { return strings.HasSuffix(name, ".proof") }
+	if err := record.RemoveTemporariesIn(disk.OS, dir, proof); err != nil {
 		return nil, err
 	}
 	return &Prover{config: config, log: url, dir: dir, client: newClient(), state: state}, nil

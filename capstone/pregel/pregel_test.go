@@ -153,9 +153,20 @@ func TestRecovery(t *testing.T) {
 			}
 			return 0, false
 		}
+		// A checkpoint that a crash cut short left part of itself.
+		if err := cfg.Disk.MkdirAll(cfg.Dir); err != nil {
+			t.Fatal(err)
+		}
+		half, err := cfg.Disk.CreateTemp(cfg.Dir, "worker-0.tmp-*")
+		if err != nil {
+			t.Fatal(err)
+		}
 		got, stats, err := Run(g, program, cfg)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if _, err := cfg.Disk.ReadFile(half.Name()); err == nil {
+			t.Errorf("every %d: a half written checkpoint was left", every)
 		}
 		if !slices.Equal(values(got), values(want)) || stats.Recoveries != 3 {
 			t.Fatalf("every %d: %d recoveries, answers differ: %v", every, stats.Recoveries, !slices.Equal(values(got), values(want)))

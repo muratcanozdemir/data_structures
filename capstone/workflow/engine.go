@@ -86,6 +86,12 @@ func Run(ctx context.Context, tasks []Task, targets []string, options Options) (
 		return nil, err
 	}
 
+	release, err := holdCache(options.Cache)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	steps, err := openJournal(options.Cache)
 	if err != nil {
 		return nil, err

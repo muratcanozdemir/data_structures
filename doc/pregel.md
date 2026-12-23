@@ -71,7 +71,8 @@ can do that before sending, and fewer cross the network.
 Every few steps each worker writes a checkpoint: its vertices, which are asleep,
 and the messages waiting for them. When one worker is lost, **all** go back to
 the last checkpoint, because the others have moved past it. The run is
-deterministic, so it arrives at the same answer, to the last bit.
+deterministic, so it arrives at the same answer, to the last bit. A crash of the
+whole run can leave part of a checkpoint behind, which the next run removes.
 
 ```go
 {{#include ../capstone/pregel/pregel.go:checkpoint}}

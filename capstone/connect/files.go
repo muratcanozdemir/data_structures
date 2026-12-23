@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/mq"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 )
@@ -38,6 +39,12 @@ type line struct {
 // covers, and appears whole or not at all, so the names alone say where to go
 // on after a stop.
 func Export(ctx context.Context, client *mq.Client, topic string, partitions int, dir string) (n int, err error) {
+	// What an export cut short by a crash was writing is written again. One
+	// export at a time works in a directory.
+	transfer := func(name string) bool { return strings.HasSuffix(name, ending) }
+	if err := record.RemoveTemporariesIn(disk.OS, dir, transfer); err != nil {
+		return 0, err
+	}
 	next, err := exported(dir)
 	if err != nil {
 		return 0, err

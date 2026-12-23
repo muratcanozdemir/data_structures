@@ -47,8 +47,10 @@ type last struct {
 // nothing half done behind.
 type cache struct{ dir string }
 
+var cacheDirs = []string{"objects", "actions", "effects", "last"}
+
 func newCache(dir string) (cache, error) {
-	for _, sub := range []string{"objects", "actions", "effects", "last"} {
+	for _, sub := range cacheDirs {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 			return cache{}, err
 		}
@@ -110,7 +112,9 @@ func (c cache) restore(root string, a action) bool {
 		}
 		// Replacing the file, not writing into it, works on read-only outputs
 		// and running programs.
-		if os.MkdirAll(filepath.Dir(full), 0o755) != nil || record.WriteFile(full, data) != nil ||
+		// A restore cut short by a crash is done again here.
+		if os.MkdirAll(filepath.Dir(full), 0o755) != nil || record.RemoveTemporaries(disk.OS, full) != nil ||
+			record.WriteFile(full, data) != nil ||
 			os.Chmod(full, want.Mode) != nil {
 			return false
 		}

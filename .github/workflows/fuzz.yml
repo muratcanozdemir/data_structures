@@ -31,7 +31,7 @@ jobs:
         run: |
           targets=$(grep -rHoP '^func \KFuzz\w+' --include='*_test.go' . |
             jq -Rsc 'split("\n") | map(select(. != "") | split(":") |
-              {package: (.[0] | sub("/[^/]*$"; "")), name: .[1]})')
+              {package: (.[0] | sub("^\\./"; "") | sub("/[^/]*$"; "")), name: .[1]})')
           test "$targets" != "[]"
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
 

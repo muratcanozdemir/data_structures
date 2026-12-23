@@ -86,6 +86,9 @@ func OpenFileStorageOn(d disk.FS, dir string) (*FileStorage, error) {
 	if err := d.MkdirAll(dir); err != nil {
 		return nil, err
 	}
+	if err := record.RemoveTemporaries(d, filepath.Join(dir, "snapshot")); err != nil {
+		return nil, err
+	}
 	log, _, err := record.OpenOn(d, filepath.Join(dir, "log"))
 	if err != nil {
 		return nil, err

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -102,12 +103,20 @@ func OpenOn(d disk.FS, dir string) (_ *DB, err error) {
 		}
 	}()
 	db := &DB{lock: lock, disk: d, dir: dir, recent: skiplist.New[[]version]()}
+	if err := record.RemoveTemporaries(d, filepath.Join(dir, "CURRENT")); err != nil {
+		return nil, err
+	}
 	name, err := record.ReadSealedOn(d, filepath.Join(dir, "CURRENT"))
 	if err == nil {
 		if db.tree, err = bptree.OpenOn(d, filepath.Join(dir, filepath.Base(string(name)))); err != nil {
 			return nil, err
 		}
 		db.last = db.tree.Meta()
+		// Only CURRENT says which trees are not wanted.
+		if err := removeOtherTrees(d, dir, filepath.Base(string(name))); err != nil {
+			db.tree.Close()
+			return nil, err
+		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -126,6 +135,23 @@ func OpenOn(d disk.FS, dir string) (_ *DB, err error) {
 		}
 	}
 	return db, nil
+}
+
+// removeOtherTrees removes what a checkpoint cut short by a crash left behind:
+// trees that are not current, and ones half written.
+func removeOtherTrees(d disk.FS, dir, current string) error {
+	names, err := d.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if strings.HasPrefix(name, "tree-") && name != current {
+			if err := d.Remove(filepath.Join(dir, name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Close closes the files.

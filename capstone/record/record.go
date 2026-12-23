@@ -10,6 +10,7 @@ import (
 	"hash/crc32"
 	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
 )
@@ -42,6 +43,9 @@ func Open(path string) (*Log, [][]byte, error) { return OpenOn(disk.OS, path) }
 
 // OpenOn is Open on a given disk.
 func OpenOn(d disk.FS, path string) (*Log, [][]byte, error) {
+	if err := RemoveTemporaries(d, path); err != nil {
+		return nil, nil, err
+	}
 	data, err := d.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
@@ -180,19 +184,43 @@ func (l *Log) Close() error { return l.file.Close() }
 // or all of the new. Concurrent calls for one path are safe.
 func WriteFile(path string, data []byte) error { return WriteFileOn(disk.OS, path, data) }
 
-// WriteFileOn is WriteFile on a given disk.
-func WriteFileOn(d disk.FS, path string, data []byte) error {
-	file, err := d.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+// RemoveTemporaries removes what calls of WriteFile for path left behind when a
+// crash cut them short. None may be running.
+func RemoveTemporaries(d disk.FS, path string) error {
+	dir := filepath.Dir(path)
+	names, err := d.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	temporary := file.Name()
-	defer d.Remove(temporary) // finds nothing once the rename has happened
+	for _, name := range names {
+		if strings.HasPrefix(name, filepath.Base(path)+temporary) {
+			if err := d.Remove(filepath.Join(dir, name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// temporary follows a file's name in the names of those it is written under.
+const temporary = ".tmp-"
+
+// WriteFileOn is WriteFile on a given disk.
+func WriteFileOn(d disk.FS, path string, data []byte) error {
+	file, err := d.CreateTemp(filepath.Dir(path), filepath.Base(path)+temporary+"*")
+	if err != nil {
+		return err
+	}
+	written := file.Name()
+	defer d.Remove(written) // finds nothing once the rename has happened
 	_, writeErr := file.Write(data)
 	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	if err := d.Rename(temporary, path); err != nil {
+	if err := d.Rename(written, path); err != nil {
 		return err
 	}
 	return d.SyncDir(filepath.Dir(path))

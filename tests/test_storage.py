@@ -133,6 +133,20 @@ class LsmTest(unittest.TestCase):
                 with open(path, "wb") as file:
                     file.write(good)
 
+    def test_opening_removes_tables_the_manifest_does_not_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tree = LSMTree(directory, memtable_limit=1)
+            tree.put("a", "1")
+            tree.close()
+            want = sorted(os.listdir(directory))
+            for name in ("999.sst", "7.sst.tmp"):
+                with open(os.path.join(directory, name), "wb") as file:
+                    file.write(b"half")
+            tree = LSMTree(directory)
+            self.assertEqual(tree.get("a"), "1")
+            tree.close()
+            self.assertEqual(sorted(os.listdir(directory)), want)
+
     def test_matches_a_dict_across_restarts(self):
         rng = random.Random(1)
         with tempfile.TemporaryDirectory() as directory:

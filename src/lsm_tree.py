@@ -62,6 +62,12 @@ class LSMTree:
                 names = json.loads(unseal(file.read()))
         except FileNotFoundError:
             names = []
+        else:
+            # What a flush or compaction cut short by a crash left behind.
+            # Without a manifest nothing says which tables are not wanted.
+            for name in os.listdir(directory):
+                if name.endswith((".sst", ".sst.tmp")) and name not in names:
+                    os.remove(os.path.join(directory, name))
         self.tables = [SSTable(os.path.join(directory, n)) for n in names]  # oldest first
         self._next_id = 1 + max((int(n.split(".")[0]) for n in names), default=0)
         self.memtable = {}

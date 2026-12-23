@@ -68,6 +68,9 @@ type book struct {
 // book is thrown away: it holds nothing that cannot be heard again.
 func (s *Server) openBook() error {
 	var b book
+	if err := record.RemoveTemporaries(fsys.Or(s.options.Disk), s.bookPath); err != nil {
+		return err
+	}
 	data, err := record.ReadSealedOn(fsys.Or(s.options.Disk), s.bookPath)
 	switch {
 	case err == nil:

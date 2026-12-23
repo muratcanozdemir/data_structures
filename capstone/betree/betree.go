@@ -100,6 +100,9 @@ func Open(dir string, opts Options) (*Tree, error) {
 	if err := t.fs.MkdirAll(dir); err != nil {
 		return nil, err
 	}
+	if err := record.RemoveTemporaries(t.fs, t.path("head")); err != nil {
+		return nil, err
+	}
 	h, found, err := sealedHead(t.fs, t.path("head"))
 	if err != nil {
 		return nil, err

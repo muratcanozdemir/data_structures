@@ -28,6 +28,11 @@ type Forwarded struct {
 // in being read from JSON.
 const maxForward = 8 * maxBody
 
+// reserved begins the producer names that the broker numbers its own messages
+// under. A client that used one could make the broker's next message look like
+// an old one, and be lost.
+const reserved = "broker/"
+
 // errRefused means that the message will be refused however often it is sent.
 var errRefused = errors.New("broker: refused")
 

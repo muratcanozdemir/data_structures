@@ -23,7 +23,7 @@ const (
 	maxOutbox   = 10_000 // messages waiting to be passed on
 	maxOutgoing = 500    // messages in one transaction
 	relayBatch  = 100
-	relayed     = "tx" // the producer the messages passed on come from
+	relayed     = reserved + "tx" // the producer the messages passed on come from
 )
 
 // Outgoing is a message sent as part of a transaction.

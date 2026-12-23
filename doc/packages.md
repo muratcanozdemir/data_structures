@@ -17,7 +17,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `bls` | The signatures of Boneh, Lynn and Shacham (2001), which rest on a pairing: a function of two points of an elliptic curve that is linear in each. | `telemetry` | `cmd/bls` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
 | `breaker` | A circuit breaker: it stops calls to something that keeps failing. | `telemetry` | `gateway`, `search` |
-| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | 5 packages, among them `cmd/broker`, `mq`, `mqops` |
+| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | 6 packages, among them `cmd/broker`, `connect`, `mq` |
 | `calvin` | A database in the manner of Calvin (Thomson, Diamond, Weng, Ren, Shao and Abadi, 2012): it agrees on the order of its transactions before it runs any of them, and then runs them in that order everywhere. | `gobs`, `raft`, `telemetry` | `cmd/calvin` |
 | `cmd` | - | - | - |
 | `cmd/art` | Builds an adaptive radix tree from four kinds of key and prints its shape: how many nodes of each size it needed, how deep a key lies, and what the nodes would take in the paper's layout, next to what a plain 256-way trie would take for the same keys. | `art`, `telemetry` | - |
@@ -73,6 +73,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/zkvm` | Runs a program, proves a run, or checks a proof. | `stark`, `telemetry`, `zkc`, `zkvm` | - |
 | `columnar` | An analytics engine that stores each column apart. | `sqldb`, `telemetry` | `compare` |
 | `compare` | Holds two experiments: the same network partition run against the Raft store (kv) and the leaderless store (dynamo), recording what clients experience, and the same queries timed on the row store (sqldb) and the column store (columnar). | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
+| `connect` | Links what is outside the message broker to it, and applications to one another. | `broker`, `jsonhttp`, `mq`, `record`, `sqldb`, `telemetry`, `transform` | - |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
 | `dataflow` | Keeps the answers to queries up to date as their input changes, doing work for what changed and not for all there is. | `telemetry` | `cmd/dataflow` |
 | `disk` | The little of a filesystem that the durable parts of these systems use. | - | 21 packages, among them `betree`, `bftkv`, `bftnode` |
@@ -93,7 +94,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `hotstuff` | Implements chained HotStuff, a consensus algorithm that stays correct while fewer than a third of the replicas lie. | `disk`, `gobs`, `record`, `telemetry` | `bftkv`, `bftnode`, `cmd/bftkv` |
 | `infer` | Finds the types of programs in a small functional language without being told any, by the method of Hindley (1969) and Milner (1978), and runs them. | `telemetry`, `vm` | `cmd/infer`, `cmd/vm` |
 | `journalfs` | A small filesystem with a journal, on a block device that can lose power: files and directories made of inodes, bitmaps and data blocks, and a log in which every change is written, and made safe, before it goes where it belongs. | `telemetry` | `cmd/journalfs` |
-| `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | `telemetry` | 7 packages, among them `editor`, `ledger`, `mq` |
+| `jsonhttp` | Makes and answers HTTP requests whose bodies are JSON. | `telemetry` | 8 packages, among them `connect`, `editor`, `ledger` |
 | `kademlia` | A distributed hash table (Maymounkov and Mazières, 2002). | `heap`, `telemetry` | `cmd/kademlia` |
 | `kv` | A sharded, replicated key-value store served over HTTP. | `disk`, `gobs`, `group`, `lsm`, `raft`, `ring` | `cmd/kvnode`, `compare` |
 | `lab` | Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time. | `telemetry` | - |
@@ -109,7 +110,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `mlog` | An append-only Merkle tree, with the hashing and proofs of Certificate Transparency (RFC 6962 and RFC 9162). | - | `stark`, `translog` |
 | `modelcheck` | An explicit-state model checker. | `telemetry` | - |
 | `mpc` | Shares secrets among parties and computes with them while they stay shared. | `stark`, `telemetry` | `cmd/mpc` |
-| `mq` | What a program uses to talk to the message broker, so that the rest of it need not know how: it works with its own types, and this package turns them into messages and back. | `backoff`, `broker`, `jsonhttp`, `telemetry` | `mqops`, `stream`, `transform` |
+| `mq` | What a program uses to talk to the message broker, so that the rest of it need not know how: it works with its own types, and this package turns them into messages and back. | `backoff`, `broker`, `jsonhttp`, `telemetry` | `connect`, `mqops`, `stream`, `transform` |
 | `mqops` | Watches and steers a live topic of the message broker, without changing the programs that use it. | `backoff`, `broker`, `mq`, `record`, `telemetry` | - |
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
@@ -126,7 +127,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `quicmux` | Carries many independent streams over one connection on UDP, by the transport ideas of QUIC (RFC 9000 and 9002). | `heap`, `rudp`, `telemetry` | `cmd/quicmux` |
 | `raft` | Implements the Raft consensus algorithm as a state machine with no goroutines, clocks or network of its own. | `disk`, `gobs`, `record` | 5 packages, among them `calvin`, `distsql`, `group` |
 | `reconcile` | Finds what differs between two sets of (key, digest) pairs by range-based set reconciliation (Meyer, 2022). | - | `dynamo` |
-| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 16 packages, among them `betree`, `bptree`, `cmd/fmindex` |
+| `record` | Provides the two durable file operations the store needs: appending checksummed records, and replacing a file atomically. | `disk`, `telemetry` | 17 packages, among them `betree`, `bptree`, `cmd/fmindex` |
 | `record/damage` | Checks, for tests, that a store notices when its files do not hold what it wrote. | - | - |
 | `ring` | Maps keys to shards by consistent hashing. | - | 7 packages, among them `broker`, `distsql`, `dynamo` |
 | `rudp` | A reliable byte stream over UDP: what TCP does, built on datagrams that may be lost, repeated or reordered. | `heap`, `telemetry` | `cmd/netcompare`, `cmd/quicmux`, `quicmux` |
@@ -138,15 +139,15 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sketch` | Holds fixed-memory estimates of a stream: how often each item appeared (count-min) and how many distinct items there were (HyperLogLog). | - | `gateway`, `search`, `sqldb` |
 | `skiplist` | A sorted map with string keys. | - | `sqldb` |
 | `spanner` | Runs transactions across Raft groups in the way of Google's Spanner: with no central clock. | `gobs`, `group`, `ring`, `telemetry` | - |
-| `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | `cmd/sqldb`, `columnar`, `compare`, `distsql` |
+| `sqldb` | A small SQL database with multi-version concurrency control. | `bptree`, `disk`, `gobs`, `record`, `sketch`, `skiplist`, `telemetry` | 5 packages, among them `cmd/sqldb`, `columnar`, `compare` |
 | `ssa` | The middle and back of a compiler. | `telemetry`, `zkvm` | `cmd/ssa`, `zkc` |
 | `stark` | Proves that a computation was run correctly, to someone who does not run it, and without showing its intermediate values. | `mlog`, `telemetry`, `transcript` | 7 packages, among them `bfv`, `cmd/zk`, `cmd/zkvm` |
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `mq`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 119 packages, among them `art`, `autograd`, `backoff` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 120 packages, among them `art`, `autograd`, `backoff` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
-| `transform` | Changes messages on their way from one topic to another. | `broker`, `mq`, `telemetry` | - |
+| `transform` | Changes messages on their way from one topic to another. | `broker`, `mq`, `telemetry` | `connect` |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |
 | `unionfind` | Tracks disjoint sets of the integers 0..n-1. | - | `proximity`, `workflow` |

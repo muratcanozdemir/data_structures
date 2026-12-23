@@ -146,7 +146,7 @@ func (s *Server) sweepPartition(ctx context.Context, topic string, p int) error 
 	if len(dying) == 0 {
 		return nil
 	}
-	source := "dead/" + topic + "/" + strconv.Itoa(p)
+	source := reserved + "dead/" + topic + "/" + strconv.Itoa(p)
 	stored := uint64(0)
 	var failure error
 	for _, d := range dying {

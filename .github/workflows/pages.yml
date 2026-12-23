@@ -88,6 +88,21 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # The one check the ruleset for main requires, so that it need not name the
+  # jobs of a matrix. It runs even when they fail, since a skipped check passes.
+  gate:
+    if: always()
+    needs: [build, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          BUILD: ${{ needs.build.result }}
+          CI: ${{ needs.ci.result }}
+        run: |
+          echo "build: $BUILD, ci: $CI"
+          test "$BUILD" = success && test "$CI" = success
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build, ci]

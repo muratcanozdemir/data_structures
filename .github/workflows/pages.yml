@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run for the last one. Every other
+# run has a group of its own, so none on main is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # Says which parts of the repository a pull request touches, so that the jobs
   # for the others are skipped. A push to main and a manual run do everything.

@@ -1,0 +1,10 @@
+# The actions are pinned to commits, which nothing else moves forward.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

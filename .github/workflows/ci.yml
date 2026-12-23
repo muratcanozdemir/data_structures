@@ -15,6 +15,7 @@ jobs:
   # capstone tests all of it.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       go: ${{ steps.diff.outputs.go }}
     steps:
@@ -38,6 +39,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,6 +65,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -127,18 +130,26 @@ jobs:
 
   # Apart from the other tests, so that its constant disk syncs do not make them
   # time out. The replay test runs every system twice, so it has its own runner.
+  # The slowest of the systems have another: "systems" is whatever the other two
+  # do not name, so that a new system is tested without being listed here.
   lab:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: systems
             select: -skip
+            tests: ^Test(SameSeedSameRun|DistributedSQL|DistributedSQLBadClocks|ObjectStore|SplittingShards|StreamProcessor)$
+          - name: data
+            select: -run
+            tests: ^Test(DistributedSQL|DistributedSQLBadClocks|ObjectStore|SplittingShards|StreamProcessor)$
           - name: replay
             select: -run
+            tests: ^TestSameSeedSameRun$
     name: lab (${{ matrix.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,7 +163,8 @@ jobs:
         working-directory: capstone
         env:
           SELECT: ${{ matrix.select }}
-        run: go test -race ./lab "$SELECT" '^TestSameSeedSameRun$'
+          TESTS: ${{ matrix.tests }}
+        run: go test -race ./lab "$SELECT" "$TESTS"
 
   # Prints how rudp and the kernel's TCP fare on the same impaired link, which
   # takes root to make. It fails only if a transfer does: speeds on a shared
@@ -161,6 +173,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,6 +196,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

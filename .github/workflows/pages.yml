@@ -9,12 +9,19 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run for the last one. Every other
+# run has a group of its own, so none on main is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # Says which parts of the repository a pull request touches, so that the jobs
   # for the others are skipped. A push to main and a manual run do everything.
   # The Go side makes the same choice in ci.yml.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       python: ${{ steps.diff.outputs.python }}
       book: ${{ steps.diff.outputs.book }}
@@ -44,6 +51,7 @@ jobs:
   build:
     needs: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       MDBOOK_VERSION: v0.5.4
       # Digest published on the GitHub release asset.
@@ -80,10 +88,26 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # The one check the ruleset for main requires, so that it need not name the
+  # jobs of a matrix. It runs even when they fail, since a skipped check passes.
+  gate:
+    if: always()
+    needs: [build, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          BUILD: ${{ needs.build.result }}
+          CI: ${{ needs.ci.result }}
+        run: |
+          echo "build: $BUILD, ci: $CI"
+          test "$BUILD" = success && test "$CI" = success
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build, ci]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write

@@ -34,7 +34,21 @@ func (n *Node) onFetch(m Message) {
 	slices.Reverse(chain)
 	// The oldest first, so that they connect. The asker can come back for more.
 	n.outbox = append(n.outbox, Message{Type: Chain, Epoch: m.Epoch, From: n.config.ID, To: m.From, Hash: m.Hash,
-		Blocks: chain[:min(len(chain), maxChain)]})
+		Blocks: firstBlocks(chain)})
+}
+
+// firstBlocks is the start of chain that goes in one message.
+func firstBlocks(chain []Block) []Block {
+	size := 0
+	for i, b := range chain {
+		for _, c := range b.Commands {
+			size += len(c)
+		}
+		if i == maxChain || (i > 0 && size > maxBytes) {
+			return chain[:i]
+		}
+	}
+	return chain
 }
 
 // onChain needs no signature from the sender: each block is checked against its

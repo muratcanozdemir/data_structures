@@ -25,6 +25,9 @@ const (
 	maxBatch = 64     // commands per block
 	maxPool  = 10_000 // commands waiting to be proposed
 	maxChain = 128    // blocks per Chain message
+	// maxBytes is what the commands of one block, or the blocks of one Chain
+	// message, come to at most, though there is always room for one.
+	maxBytes = 4 << 20
 )
 
 // Config describes one replica. Zero tick counts select the defaults.
@@ -294,10 +297,15 @@ func (n *Node) propose() {
 		}
 	}
 	var commands [][]byte
+	size := 0
 	for _, c := range n.pool {
-		if !inFlight[c] && len(commands) < maxBatch {
-			commands = append(commands, []byte(c))
+		if inFlight[c] {
+			continue
 		}
+		if len(commands) == maxBatch || (len(commands) > 0 && size+len(c) > maxBytes) {
+			break
+		}
+		commands, size = append(commands, []byte(c)), size+len(c)
 	}
 	var change *Change
 	if !changing {

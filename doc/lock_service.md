@@ -91,7 +91,8 @@ chosen is therefore kept:
 Every so often a node replaces the slots it has applied with a snapshot of the
 lock table. A node that has been away longer than that is sent the snapshot. So
 is a would-be leader, which must not mistake discarded slots for empty ones and
-fill them again.
+fill them again. A snapshot of any size gets there, in parts, and the slots
+after it follow a few MiB at a time.
 
 ## When to try
 

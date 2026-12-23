@@ -197,3 +197,37 @@ func TestCompactionKeepsThePromise(t *testing.T) {
 		t.Fatalf("a ballot below the promise was accepted: %+v", reply)
 	}
 }
+
+// A node far behind learns large values a few at a time.
+func TestLearnIsBoundedBySize(t *testing.T) {
+	c := newCluster(t, 3, 1)
+	c.side["n2"] = 1
+	c.nodes["n0"].Campaign()
+	c.run(5)
+	value := []byte(strings.Repeat("x", fetchBytes/4))
+	for range 10 {
+		if _, ok := c.nodes["n0"].Propose(value); !ok {
+			t.Fatal("not leader")
+		}
+		c.run(1)
+	}
+	c.nodes["n0"].Step(Message{Type: Fetch, From: "n2", To: "n0"})
+	var learnt []Entry
+	for _, m := range c.nodes["n0"].Messages() {
+		if m.Type == Learn {
+			learnt = m.Entries
+		}
+	}
+	size := 0
+	for _, e := range learnt {
+		size += len(e.Value)
+	}
+	if len(learnt) == 0 || size > fetchBytes {
+		t.Fatalf("one Learn carries %d slots of %d bytes", len(learnt), size)
+	}
+	c.side["n2"] = 0
+	c.run(100)
+	if c.seen["n2"] != c.seen["n0"] {
+		t.Fatalf("n2 is at slot %d, n0 at %d", c.seen["n2"], c.seen["n0"])
+	}
+}

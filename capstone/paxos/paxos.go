@@ -286,7 +286,11 @@ func (n *Node) Step(m Message) {
 		if from < n.snapshot.Slot {
 			reply.Snapshot, from = n.copySnapshot(), n.snapshot.Slot
 		}
+		size := 0
 		for slot := from + 1; slot <= n.chosen && len(reply.Entries) < fetchBatch; slot++ {
+			if size += len(n.slots[slot].Value); size > fetchBytes && len(reply.Entries) > 0 {
+				break
+			}
 			reply.Entries = append(reply.Entries, n.slots[slot])
 		}
 		n.send(m.From, reply)

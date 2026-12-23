@@ -111,7 +111,7 @@ func (n *Node) farewell(id string, index, next uint64) {
 	}
 	prevTerm, _ := n.termAt(next - 1)
 	entries := n.entries[next-1-n.snapshot.Index : index-n.snapshot.Index]
-	if len(entries) <= maxBatch {
+	if len(batch(entries)) == len(entries) {
 		n.send(Message{Type: AppendRequest, To: id, Index: next - 1, LogTerm: prevTerm,
 			Entries: slices.Clone(entries), Commit: n.commit})
 	}
@@ -153,6 +153,7 @@ func (n *Node) reconfigure() {
 		if !n.members.Contains(id) {
 			delete(n.next, id)
 			delete(n.match, id)
+			delete(n.inFlight, id)
 		}
 	}
 }

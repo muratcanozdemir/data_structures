@@ -362,3 +362,29 @@ func TestPurgeRemovesOldMessagesAndKeepsNumbering(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestATopicWithAFormatTakesOnlyThat(t *testing.T) {
+	s := &Server{config: Config{Topics: map[string]int{"typed": 1, "any": 1}, Formats: map[string]string{"typed": "order/1"}}}
+	of := func(format string) map[string]string { return map[string]string{FormatHeader: format} }
+	if s.checkFormat("typed", of("order/1")) != nil || s.checkFormat("any", nil) != nil {
+		t.Error("refused what fits")
+	}
+	if s.checkFormat("typed", nil) == nil || s.checkFormat("typed", of("order/2")) == nil {
+		t.Error("took another format")
+	}
+	for _, send := range []Transaction{{Producer: "p", Seq: 1, Messages: []Outgoing{{Topic: "typed", Headers: of("x/1")}}}} {
+		if s.checkTransaction(send) == nil {
+			t.Error("a transaction put another format in")
+		}
+	}
+	for name, config := range map[string]Config{
+		"no such topic": {Formats: map[string]string{"nowhere": "a/1"}},
+		"dead letters":  {Topics: map[string]int{"dead": 1}, DeadLetter: "dead", Formats: map[string]string{"dead": "a/1"}},
+		"no format":     {Topics: map[string]int{"t": 1}, Formats: map[string]string{"t": ""}},
+	} {
+		config.Nodes = map[string]string{"b1": "127.0.0.1:0"}
+		if _, err := Open("b1", t.TempDir(), config, Options{}); err == nil {
+			t.Error(name, "accepted")
+		}
+	}
+}

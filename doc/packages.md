@@ -17,7 +17,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `bls` | The signatures of Boneh, Lynn and Shacham (2001), which rest on a pairing: a function of two points of an elliptic curve that is linear in each. | `telemetry` | `cmd/bls` |
 | `bptree` | A read-only B+ tree in a file, built in one pass from sorted data. | `disk`, `lru`, `record` | `distsql`, `sqldb` |
 | `breaker` | A circuit breaker: it stops calls to something that keeps failing. | `telemetry` | `gateway`, `search` |
-| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | `cmd/broker`, `mq`, `mqops`, `stream` |
+| `broker` | A small replicated message broker in the style of Kafka. | `gobs`, `group`, `limiter`, `lru`, `ring`, `telemetry` | 5 packages, among them `cmd/broker`, `mq`, `mqops` |
 | `calvin` | A database in the manner of Calvin (Thomson, Diamond, Weng, Ren, Shao and Abadi, 2012): it agrees on the order of its transactions before it runs any of them, and then runs them in that order everywhere. | `gobs`, `raft`, `telemetry` | `cmd/calvin` |
 | `cmd` | - | - | - |
 | `cmd/art` | Builds an adaptive radix tree from four kinds of key and prints its shape: how many nodes of each size it needed, how deep a key lies, and what the nodes would take in the paper's layout, next to what a plain 256-way trie would take for the same keys. | `art`, `telemetry` | - |
@@ -109,7 +109,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `mlog` | An append-only Merkle tree, with the hashing and proofs of Certificate Transparency (RFC 6962 and RFC 9162). | - | `stark`, `translog` |
 | `modelcheck` | An explicit-state model checker. | `telemetry` | - |
 | `mpc` | Shares secrets among parties and computes with them while they stay shared. | `stark`, `telemetry` | `cmd/mpc` |
-| `mq` | What a program uses to talk to the message broker, so that the rest of it need not know how: it works with its own types, and this package turns them into messages and back. | `backoff`, `broker`, `jsonhttp`, `telemetry` | `mqops`, `stream` |
+| `mq` | What a program uses to talk to the message broker, so that the rest of it need not know how: it works with its own types, and this package turns them into messages and back. | `backoff`, `broker`, `jsonhttp`, `telemetry` | `mqops`, `stream`, `transform` |
 | `mqops` | Watches and steers a live topic of the message broker, without changing the programs that use it. | `backoff`, `broker`, `mq`, `record`, `telemetry` | - |
 | `objstore` | An object store that survives lost disks without keeping whole copies. | `disk`, `erasure`, `gobs`, `gossip`, `group`, `jsonhttp`, `raft`, `record`, `ring`, `telemetry` | `cmd/objstore` |
 | `oblivious` | Has structures laid out to need few transfers between a small fast memory and a large slow one, without being told the size of either. | `lru`, `telemetry` | `cmd/oblivious` |
@@ -144,8 +144,9 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `stm` | Software transactional memory, in the style of TL2 (Dice, Shalev and Shavit, 2006): code reads and writes shared variables inside a transaction, and the transaction either takes effect all at once or not at all. | `backoff`, `telemetry` | `cmd/stm` |
 | `stream` | A small stream processor: it counts and sums the events on a broker topic in windows of event time, keeps a checkpoint in the object store, and writes each result to another topic exactly once. | `backoff`, `broker`, `heap`, `mq`, `telemetry` | `cmd/stream` |
 | `symex` | Runs zkvm programs on values that are not yet known. | `sat`, `telemetry`, `zkvm` | `cmd/symex` |
-| `telemetry` | Counts what the programs do and traces requests through them. | - | 118 packages, among them `art`, `autograd`, `backoff` |
+| `telemetry` | Counts what the programs do and traces requests through them. | - | 119 packages, among them `art`, `autograd`, `backoff` |
 | `transcript` | Makes interactive proofs non-interactive, by the Fiat-Shamir transform: the verifier's random challenges are replaced by a hash of everything said before them. | - | `sigma`, `stark` |
+| `transform` | Changes messages on their way from one topic to another. | `broker`, `mq`, `telemetry` | - |
 | `translog` | A transparency log: an append-only Merkle log whose signed heads are checked by witnesses, so that the operator cannot rewrite history or show different histories to different people unnoticed. | `disk`, `gossip`, `jsonhttp`, `mlog`, `record`, `telemetry` | `cmd/ledger`, `cmd/translog`, `ledger` |
 | `trie` | Finds the entries whose names start with a prefix. | - | `proximity`, `search` |
 | `unionfind` | Tracks disjoint sets of the integers 0..n-1. | - | `proximity`, `workflow` |

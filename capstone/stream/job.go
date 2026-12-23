@@ -232,7 +232,8 @@ func (j *Job) watch(ctx context.Context, partition, read int) error {
 		return err
 	}
 	// No producer number: a marker written twice does what one does.
-	marking := mq.Publication{Partition: &partition, Value: string(value)}
+	marking := mq.Publication{Partition: &partition, Value: string(value),
+		Headers: map[string]string{broker.FormatHeader: eventFormat}}
 	if _, err := j.broker.Produce(ctx, j.config.Input, marking); err != nil {
 		return err
 	}

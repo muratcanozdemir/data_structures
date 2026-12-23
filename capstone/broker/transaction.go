@@ -167,7 +167,7 @@ func (s *Server) checkTransaction(t Transaction) error {
 		if s.config.Topics[m.Topic] == 0 {
 			return fmt.Errorf("no such topic %q", m.Topic)
 		}
-		if err := checkExtras(m.Headers, 0); err != nil {
+		if err := errors.Join(checkExtras(m.Headers, 0), s.checkFormat(m.Topic, m.Headers)); err != nil {
 			return err
 		}
 	}

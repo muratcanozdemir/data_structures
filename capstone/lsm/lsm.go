@@ -11,6 +11,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
@@ -73,6 +74,15 @@ func Open(dir string, options Options) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := record.RemoveTemporaries(options.Disk, db.path("MANIFEST")); err != nil {
+		return nil, err
+	}
+	// Without a manifest nothing says which tables are not wanted.
+	if data != nil {
+		if err := db.removeUnlisted(m.Tables); err != nil {
+			return nil, err
+		}
+	}
 	for _, name := range m.Tables {
 		t, err := openTable(options.Disk, db.path(name), name)
 		if err != nil {
@@ -93,6 +103,24 @@ func Open(dir string, options Options) (*DB, error) {
 		db.remember(batch)
 	}
 	return db, nil
+}
+
+// removeUnlisted removes the tables that the manifest does not name, and those
+// half written: what a flush or compaction cut short by a crash left behind.
+func (db *DB) removeUnlisted(listed []string) error {
+	names, err := db.options.Disk.ReadDir(db.dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		table := strings.HasSuffix(name, ".sst") || strings.Contains(name, ".sst.tmp-")
+		if table && !slices.Contains(listed, name) {
+			if err := db.options.Disk.Remove(db.path(name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Write applies a batch atomically: after a crash all of it is there or none.

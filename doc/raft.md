@@ -74,3 +74,8 @@ like this simulation, but it writes to disk, takes snapshots, changes its
 members one at a time and votes before it campaigns.
 [`capstone/group`](https://github.com/muratcanozdemir/data_structures/tree/main/capstone/group) runs it over HTTP, for the key-value store, the
 broker, distributed SQL and the object store.
+
+A follower far behind cannot be sent everything at once. One message carries at
+most 256 entries and 4 MiB of commands, and a snapshot, which has no such bound,
+travels in parts of 8 MiB beside the other messages, so that heartbeats are not
+held up behind it. The leader waits for an answer before it sends either again.

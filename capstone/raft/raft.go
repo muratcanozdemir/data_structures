@@ -32,7 +32,13 @@ type Config struct {
 	Fatal func(error)
 }
 
-const maxBatch = 256 // entries per AppendRequest
+// What one AppendRequest holds at most, though always at least one entry: a
+// follower far behind is brought up to date a piece at a time, and no message is
+// too large to be received.
+const (
+	maxBatch      = 256     // entries
+	maxBatchBytes = 4 << 20 // of commands
+)
 
 // Node is one member of a Raft group.
 type Node struct {
@@ -54,8 +60,12 @@ type Node struct {
 	active      map[string]bool // peers heard from since the leader last checked
 	unchecked   int             // ticks since then
 	next, match map[string]uint64
-	elapsed     int
-	timeout     int
+	// inFlight counts the ticks left before a snapshot, or a batch with more to
+	// follow, is sent to a peer again. Until it has been answered for, sending
+	// it with every heartbeat and proposal would only add to the queue.
+	inFlight map[string]int
+	elapsed  int
+	timeout  int
 
 	outbox   []Message
 	incoming *Snapshot // a snapshot the state machine has yet to restore
@@ -149,6 +159,11 @@ func (n *Node) Tick() {
 			}
 			clear(n.active)
 			n.unchecked = 0
+		}
+		for peer := range n.inFlight {
+			if n.inFlight[peer]--; n.inFlight[peer] <= 0 {
+				delete(n.inFlight, peer) // lost, or so it seems
+			}
 		}
 		if n.elapsed >= n.config.HeartbeatTicks {
 			n.broadcast()
@@ -342,6 +357,7 @@ func (n *Node) onAppendResponse(m Message) {
 		if m.Index <= n.match[m.From] {
 			return // an old reply
 		}
+		delete(n.inFlight, m.From)
 		n.next[m.From] = max(n.match[m.From]+1, min(m.Index, m.Hint+1))
 		n.replicate(m.From)
 		return
@@ -349,6 +365,7 @@ func (n *Node) onAppendResponse(m Message) {
 	if m.Index <= n.match[m.From] {
 		return
 	}
+	delete(n.inFlight, m.From)
 	n.match[m.From] = m.Index
 	n.next[m.From] = max(n.next[m.From], m.Index+1)
 	if n.advanceCommit() {
@@ -426,7 +443,7 @@ func (n *Node) requestVotes(kind MessageType, term uint64) {
 
 func (n *Node) lead() {
 	n.role, n.leader = Leader, n.config.ID
-	n.next, n.match = map[string]uint64{}, map[string]uint64{}
+	n.next, n.match, n.inFlight = map[string]uint64{}, map[string]uint64{}, map[string]int{}
 	n.active, n.unchecked = map[string]bool{}, 0
 	for _, peer := range n.peers() {
 		n.next[peer] = n.LastIndex() + 1
@@ -464,16 +481,49 @@ func (n *Node) broadcast() {
 
 // replicate sends peer what it is missing, or a bare heartbeat.
 func (n *Node) replicate(peer string) {
+	if n.inFlight[peer] > 0 {
+		n.probe(peer)
+		return
+	}
 	if n.next[peer] <= n.snapshot.Index { // those entries are gone
 		s := n.snapshot
+		n.inFlight[peer] = n.config.ElectionTicks
 		n.send(Message{Type: SnapshotRequest, To: peer, Snapshot: &s})
 		return
 	}
 	prev := n.next[peer] - 1
 	prevTerm, _ := n.termAt(prev)
 	rest := n.entries[prev-n.snapshot.Index:]
+	entries := batch(rest)
+	if len(entries) < len(rest) {
+		n.inFlight[peer] = n.config.ElectionTicks
+	}
 	n.send(Message{Type: AppendRequest, To: peer, Index: prev, LogTerm: prevTerm,
-		Entries: slices.Clone(rest[:min(len(rest), maxBatch)]), Commit: n.commit})
+		Entries: slices.Clone(entries), Commit: n.commit})
+}
+
+// probe is a heartbeat that the peer accepts however far behind it is: it
+// names an entry the peer is known to hold, or else the start of the log. A
+// refusal would have the leader send again what is still on its way.
+func (n *Node) probe(peer string) {
+	prev := n.match[peer]
+	prevTerm, ok := n.termAt(prev)
+	if !ok {
+		prev, prevTerm = 0, 0
+	}
+	n.send(Message{Type: AppendRequest, To: peer, Index: prev, LogTerm: prevTerm, Commit: n.commit})
+}
+
+// batch is the start of entries that goes in one message.
+func batch(entries []Entry) []Entry {
+	size := 0
+	for i, e := range entries {
+		size += len(e.Command)
+		if i == maxBatch || (i > 0 && size > maxBatchBytes) {
+			return entries[:i]
+		}
+	}
+	return entries
 }
 
 func (n *Node) advanceCommit() bool {

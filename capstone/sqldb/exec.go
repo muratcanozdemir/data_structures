@@ -355,8 +355,13 @@ func (t executor) change(tbl *table, s statement) (Result, error) {
 			return Result{}, fmt.Errorf("the primary key cannot be updated")
 		}
 	}
-	for _, c := range s.where {
-		if err := tbl.check(c.column, c.value); err != nil {
+	for i, c := range s.where {
+		at, err := resolve([]*table{tbl}, c.column) // which may name the table too
+		if err != nil {
+			return Result{}, err
+		}
+		s.where[i].column = tbl.Columns[at.column].Name
+		if err := tbl.check(s.where[i].column, c.value); err != nil {
 			return Result{}, err
 		}
 	}

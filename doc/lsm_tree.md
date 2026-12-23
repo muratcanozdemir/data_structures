@@ -14,7 +14,9 @@ Cassandra. It makes writes cheap by never updating data in place.
 5. **Compaction** merges SSTables and drops overwritten values and tombstones.
 
 A manifest lists the live SSTables and is replaced atomically, so a crash during
-a flush or compaction leaves either the old set or the new one.
+a flush or compaction leaves either the old set or the new one. Opening the
+store removes the tables the manifest does not list, which such a crash leaves
+behind.
 
 SSTables and the manifest carry a checksum, so a damaged one stops the store
 from opening instead of answering with wrong data.

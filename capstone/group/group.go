@@ -4,7 +4,6 @@ package group
 
 import (
 	"context"
-	"encoding/gob"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/raft"
 	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
@@ -24,7 +24,9 @@ import (
 // ErrNotLeader means the command was certainly not applied here.
 var ErrNotLeader = errors.New("not the leader")
 
-const maxMessage = 256 << 20 // snapshots travel in one message
+// maxMessage is a bound on what a peer can make this node hold. A message of any
+// size arrives in parts, so it need only be larger than any snapshot.
+const maxMessage = 4 << 30
 
 // Machine is a replicated state machine. A Machine that survives restarts
 // reports how far it got in Applied; one held in memory reports zero and is
@@ -100,6 +102,7 @@ type Host struct {
 	options  Options
 	replicas map[string]*replica
 	client   *http.Client
+	parts    outbox.Assembler
 	stop     context.CancelFunc
 	done     context.Context
 	workers  sync.WaitGroup
@@ -425,8 +428,15 @@ func (h *Host) address(id string) string {
 func (h *Host) ServeRaft(w http.ResponseWriter, request *http.Request) {
 	name := request.PathValue("group")
 	var m raft.Message
-	body := http.MaxBytesReader(w, request.Body, maxMessage)
-	if err := gob.NewDecoder(body).Decode(&m); err != nil {
+	data, whole, err := h.parts.Read(w, request, maxMessage)
+	if err == nil && !whole {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err == nil {
+		err = gobs.Decode(data, &m)
+	}
+	if err != nil {
 		http.Error(w, "bad message", http.StatusBadRequest)
 		return
 	}

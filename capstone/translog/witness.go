@@ -63,6 +63,9 @@ func OpenWitnessOn(d disk.FS, dir, name string, trust Trust, key ed25519.Private
 		client:   newClient(),
 	}
 	w.memory.Latest.Head = Head{Origin: trust.Origin, Root: mlog.EmptyRoot()}
+	if err := record.RemoveTemporaries(d, w.path); err != nil {
+		return nil, err
+	}
 	data, err := record.ReadSealedOn(d, w.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return w, nil

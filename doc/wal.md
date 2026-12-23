@@ -71,3 +71,6 @@ the disk for a second copy.
 whole files atomically, refuses to append after a failed write, and takes the
 disk as a parameter, so that the [correctness lab](correctness_lab.md#disks-that-fail)
 can fail it. Every capstone that keeps data goes through it.
+A crash while a file is being replaced leaves a temporary one beside it.
+Opening a log, or a store's manifest, snapshot or head, clears those with
+`RemoveTemporaries`.

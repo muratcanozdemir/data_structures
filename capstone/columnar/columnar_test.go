@@ -251,6 +251,29 @@ func TestErrors(t *testing.T) {
 	}
 }
 
+// A query may name the table with its columns, as it may of the row store.
+func TestQualifiedNames(t *testing.T) {
+	tbl, err := NewTable("t", Column{Name: "k", Text: true}, Column{Name: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tbl.Insert("a", int64(1)); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{
+		"SELECT t.k FROM t WHERE t.x = 1 ORDER BY t.k",
+		"SELECT k, sum(t.x) FROM t GROUP BY t.k ORDER BY sum(x)",
+		"SELECT t.k, count(*) FROM t GROUP BY k ORDER BY t.k",
+	} {
+		if r, err := tbl.Query(query); err != nil || len(r.Rows) != 1 {
+			t.Errorf("%s: %v, %v", query, r.Rows, err)
+		}
+	}
+	if _, err := tbl.Query("SELECT u.k FROM t"); err == nil {
+		t.Error("accepted another table's column")
+	}
+}
+
 func TestSumOverflow(t *testing.T) {
 	tbl, _ := NewTable("t", Column{"x", false})
 	for _, v := range []int64{1 << 62, 1 << 62, 1 << 62} {

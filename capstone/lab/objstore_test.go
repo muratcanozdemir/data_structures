@@ -139,8 +139,10 @@ func (o *objects) collect(s *sim) {
 func (o *objects) damage(s *sim) {
 	// Now and then the node itself goes: at most two, and only one that votes
 	// on the metadata until it has been replaced, so that it can still be
-	// written.
-	if s.rng.IntN(3) == 0 && o.kill(s) {
+	// written. In every other run the first fault is such a death, since a
+	// repair takes long enough to leave few runs to chance.
+	early := o.deaths == 0 && s.seed%2 == 0
+	if (early || s.rng.IntN(3) == 0) && o.kill(s) {
 		return
 	}
 	id := s.ids[s.rng.IntN(len(s.ids))]
@@ -190,8 +192,12 @@ func (o *objects) damage(s *sim) {
 }
 
 func (o *objects) kill(s *sim) bool {
-	i := s.rng.IntN(len(s.ids))
-	id := s.ids[i]
+	// The first to die votes on the metadata, so that there is one to replace.
+	among := s.ids
+	if o.deaths == 0 {
+		among = o.voters
+	}
+	id := among[s.rng.IntN(len(among))]
 	if o.deaths == 2 || o.dead[id] || s.nodes[id] == nil {
 		return false
 	}

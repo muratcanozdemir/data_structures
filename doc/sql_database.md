@@ -124,6 +124,10 @@ anyone else has since changed something inside them:
 {{#include ../capstone/sqldb/store.go:commit}}
 ```
 
+A checkpoint writes a new tree, then replaces the file that names the current
+one. A crash in between leaves a tree nothing points to, which opening the
+database removes.
+
 Changing a table's definition is stricter at either level. Creating an index
 conflicts with any concurrent write to that table, so no row can be left out of
 it.

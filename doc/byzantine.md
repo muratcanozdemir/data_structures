@@ -281,8 +281,9 @@ either of them lies.
 
 - **Passing is not proof.** The lab tries the lies written into it. A cleverer
   liar might find something it does not.
-- All data is kept in memory, and each checkpoint writes all of it, and sends it
-  whole to a replica that is behind.
+- All data is kept in memory, and each checkpoint writes all of it, and sends
+  all of it to a replica that is behind: in parts, but from the start again if
+  one is lost.
 - An idle cluster still appends empty blocks, a few a second, until the next
   checkpoint discards them.
 - The ledger keeps every block, and a restarted replica of it replays them all.

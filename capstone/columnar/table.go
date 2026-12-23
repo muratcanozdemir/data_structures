@@ -9,6 +9,7 @@ package columnar
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/muratcanozdemir/data_structures/capstone/sqldb"
 )
@@ -141,7 +142,8 @@ func (t *Table) Size() (encoded, plain int) {
 }
 
 func (t *Table) column(name string) (int, error) {
-	i := slices.IndexFunc(t.Columns, func(c Column) bool { return c.Name == name })
+	bare := strings.TrimPrefix(name, t.Name+".") // a query may name the table too
+	i := slices.IndexFunc(t.Columns, func(c Column) bool { return c.Name == bare })
 	if i < 0 {
 		return 0, fmt.Errorf("columnar: no column %q in %s", name, t.Name)
 	}

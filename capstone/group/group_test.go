@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/raft"
 )
 
@@ -53,12 +55,19 @@ type cluster struct {
 	mu   sync.Mutex
 	cut  map[string]bool // nodes no message reaches
 	snap uint64          // entries between snapshots
+	tick time.Duration
 }
 
 func newCluster(t *testing.T, snapshotEvery uint64, members []string, others ...string) *cluster {
+	return newClusterAt(t, 20*time.Millisecond, snapshotEvery, members, others...)
+}
+
+// newClusterAt is newCluster with time passing more slowly, for machines whose
+// state takes a while to encode.
+func newClusterAt(t *testing.T, tick time.Duration, snapshotEvery uint64, members []string, others ...string) *cluster {
 	c := &cluster{t: t, nodes: map[string]string{}, handlers: map[string]*atomic.Pointer[http.ServeMux]{},
 		dirs: map[string]string{}, hosts: map[string]*Host{}, machines: map[string]*list{},
-		members: members, cut: map[string]bool{}, snap: snapshotEvery}
+		members: members, cut: map[string]bool{}, snap: snapshotEvery, tick: tick}
 	all := append(slices.Clone(members), others...)
 	for _, id := range all {
 		handler := &atomic.Pointer[http.ServeMux]{}
@@ -86,7 +95,7 @@ func newCluster(t *testing.T, snapshotEvery uint64, members []string, others ...
 
 func (c *cluster) start(id string) {
 	c.t.Helper()
-	host, err := New(id, c.nodes, Options{Tick: 20 * time.Millisecond, SnapshotEvery: c.snap,
+	host, err := New(id, c.nodes, Options{Tick: c.tick, SnapshotEvery: c.snap,
 		Blocked: func(from, to string) bool {
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -303,4 +312,23 @@ func TestChangeMembers(t *testing.T) {
 	c.stop("a")
 	c.execute("new")
 	c.wantEverywhere("old", "new")
+}
+
+// A snapshot larger than one request can carry still reaches a member that has
+// been away, over several.
+func TestLargeSnapshot(t *testing.T) {
+	c := newClusterAt(t, 200*time.Millisecond, 5, three)
+	c.isolate("c", true)
+	filler := strings.Repeat("x", outbox.PartSize/8)
+	var want []string
+	for i := range 10 {
+		want = append(want, strconv.Itoa(i)+filler)
+		c.execute(want[i])
+	}
+	c.isolate("c", false)
+	c.waitFor("c to catch up", func() bool {
+		var restored bool
+		c.hosts["c"].Read("g", func(m Machine) { restored = m.(*list).restored })
+		return restored && slices.Equal(c.commands("c"), want)
+	})
 }

@@ -63,5 +63,8 @@ const (
 
 const (
 	heartbeatTicks = 2
-	fetchBatch     = 256
+	// What one Learn holds at most, though always at least one slot. The rest
+	// is asked for again.
+	fetchBatch = 256     // slots
+	fetchBytes = 4 << 20 // of values
 )

@@ -92,7 +92,7 @@ func TestSQL(t *testing.T) {
 	db = open(t, dir)
 	defer db.Close()
 	check()
-	run(t, db, "UPDATE users SET age = 18 WHERE name = 'bob'", "DELETE FROM users WHERE id = 2")
+	run(t, db, "UPDATE users SET age = 18 WHERE users.name = 'bob'", "DELETE FROM users WHERE users.id = 2")
 	want(t, db, "SELECT name FROM users WHERE age >= 18 AND age < 40", "[[bob]]")
 	want(t, db, "SELECT COUNT(*) FROM users WHERE age = 17", "[[0]]")
 }

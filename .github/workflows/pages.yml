@@ -15,6 +15,7 @@ jobs:
   # The Go side makes the same choice in ci.yml.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       python: ${{ steps.diff.outputs.python }}
       book: ${{ steps.diff.outputs.book }}
@@ -44,6 +45,7 @@ jobs:
   build:
     needs: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       MDBOOK_VERSION: v0.5.4
       # Digest published on the GitHub release asset.
@@ -84,6 +86,7 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build, ci]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write

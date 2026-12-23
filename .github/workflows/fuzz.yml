@@ -20,6 +20,7 @@ jobs:
   # Found rather than listed, so that a new target is not left out.
   targets:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       targets: ${{ steps.find.outputs.targets }}
     steps:
@@ -38,6 +39,7 @@ jobs:
   fuzz:
     needs: targets
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

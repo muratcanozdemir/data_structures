@@ -31,7 +31,7 @@ jobs:
         run: |
           targets=$(grep -rHoP '^func \KFuzz\w+' --include='*_test.go' . |
             jq -Rsc 'split("\n") | map(select(. != "") | split(":") |
-              {package: (.[0] | sub("/[^/]*$"; "")), name: .[1]})')
+              {package: (.[0] | sub("^\\./"; "") | sub("/[^/]*$"; "")), name: .[1]})')
           test "$targets" != "[]"
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
@@ -54,10 +54,10 @@ jobs:
       - id: cache
         run: echo "dir=$(go env GOCACHE)/fuzz" >> "$GITHUB_OUTPUT"
       # The inputs found so far, so that each run goes on where the last ended.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.cache.outputs.dir }}
-          key: fuzz-${{ matrix.target.name }}-${{ github.run_id }}
+          key: fuzz-${{ matrix.target.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fuzz-${{ matrix.target.name }}-
       - name: Fuzz
         working-directory: capstone
@@ -66,6 +66,12 @@ jobs:
           NAME: ${{ matrix.target.name }}
           TIME: ${{ github.event_name == 'pull_request' && '30s' || inputs.time || '10m' }}
         run: go test "./$PACKAGE" -run '^$' -fuzz "^$NAME\$" -fuzztime "$TIME"
+      # Saved even when the target fails: that is the run not to lose.
+      - if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.cache.outputs.dir }}
+          key: fuzz-${{ matrix.target.name }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Go writes an input that fails beside the test. Commit it with the fix,
       # and every test run after will try it.
       - if: failure()

@@ -35,7 +35,7 @@ page is about:
 |---|---|
 | `serve` | reads a JSON config, keeps signing keys, runs HTTP servers until interrupted |
 | `jsonhttp` | makes and answers HTTP requests whose bodies are JSON |
-| `outbox` | sends the messages queued for one peer, in order, as gob over HTTP |
+| `outbox` | sends the messages queued for one peer, in order, as gob over HTTP, and a large one in parts |
 | `gobs` | turns values into bytes and back with `encoding/gob` |
 
 The package `compare` holds two experiments, both run by `cmd/compare`: [Raft

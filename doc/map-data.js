@@ -48,6 +48,7 @@ var capstonePackages = [
   "doc": "Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine.",
   "uses": [
    "disk",
+   "gobs",
    "hotstuff",
    "outbox",
    "telemetry"
@@ -696,6 +697,7 @@ var capstonePackages = [
   "doc": "Runs Raft groups over HTTP.",
   "uses": [
    "disk",
+   "gobs",
    "outbox",
    "raft",
    "telemetry"

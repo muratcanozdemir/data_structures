@@ -108,7 +108,8 @@ the reader can tell, so it is the reader that passes it on: the
 [stream processor](stream_processor.md#messages-that-are-not-events) does.
 
 Between servers of one cluster, `outbox` sends what a consensus protocol will
-say again if it has to, so it retries nothing. It counts what it could not send
+say again if it has to, so it retries nothing. A message too large for one
+request goes in parts, beside the small ones. It counts what it could not send
 in `outbox_dead_letters_total`, and hands it to a caller that asks.
 
 ## Transactions

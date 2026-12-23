@@ -6,19 +6,19 @@ package bftnode
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/gob"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
+	"github.com/muratcanozdemir/data_structures/capstone/gobs"
 	"github.com/muratcanozdemir/data_structures/capstone/hotstuff"
 	"github.com/muratcanozdemir/data_structures/capstone/outbox"
 	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
 
-const maxMessage = 256 << 20
+const maxMessage = 4 << 30 // a checkpoint's state, which arrives in parts
 
 // Config describes one replica.
 type Config struct {
@@ -67,6 +67,8 @@ type Node struct {
 	peers   map[string]peer
 	dialled int // how many changes' members have been
 	closed  bool
+
+	parts outbox.Assembler
 }
 
 // Open recovers the replica's state from its directory and starts it.
@@ -198,8 +200,15 @@ func (n *Node) Submit(command []byte) { n.node.Submit(command) }
 // ServeHTTP takes a message from another replica.
 func (n *Node) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	var m hotstuff.Message
-	body := http.MaxBytesReader(w, request.Body, maxMessage)
-	if err := gob.NewDecoder(body).Decode(&m); err != nil {
+	data, whole, err := n.parts.Read(w, request, maxMessage)
+	if err == nil && !whole {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err == nil {
+		err = gobs.Decode(data, &m)
+	}
+	if err != nil {
 		http.Error(w, "bad message", http.StatusBadRequest)
 		return
 	}

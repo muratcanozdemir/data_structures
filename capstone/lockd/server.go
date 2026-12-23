@@ -3,7 +3,6 @@ package lockd
 import (
 	"context"
 	"crypto/rand"
-	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +27,7 @@ const (
 	// leaderSilence is how many ticks without a word from the leader, which
 	// speaks every other tick, before it no longer counts.
 	leaderSilence = 10
-	maxMessage    = 64 << 20
+	maxMessage    = 4 << 30 // a snapshot of the locks, which arrives in parts
 	waitTimeout   = 3 * time.Second
 )
 
@@ -80,6 +79,7 @@ type Server struct {
 	detector *gossip.Detector
 	queues   map[string]chan envelope
 	client   *http.Client
+	parts    outbox.Assembler
 
 	mu      sync.Mutex
 	node    *paxos.Node
@@ -313,7 +313,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /locks/{name}", s.serve)
 	mux.HandleFunc("POST /paxos", func(w http.ResponseWriter, r *http.Request) {
 		var e envelope
-		if err := gob.NewDecoder(http.MaxBytesReader(w, r.Body, maxMessage)).Decode(&e); err != nil {
+		data, whole, err := s.parts.Read(w, r, maxMessage)
+		if err == nil && !whole {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if err == nil {
+			err = gobs.Decode(data, &e)
+		}
+		if err != nil {
 			http.Error(w, "bad message", http.StatusBadRequest)
 			return
 		}

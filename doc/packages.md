@@ -11,7 +11,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `backoff` | Spaces out retries: each wait is about twice the last, up to a limit, and random within a factor of two, so that callers who failed together do not all come back together. | `telemetry` | 6 packages, among them `bftkv`, `mq`, `mqops` |
 | `betree` | A sorted key-value tree in files that batches its writes: every internal node has a buffer of messages (put, delete, upsert) that have not reached the leaves, and they move down together, a node's worth at a time, toward the child they are mostly for (Brodal and Fagerberg, 2003; Bender and others, 2015). | `disk`, `gobs`, `lru`, `record`, `telemetry` | `cmd/betree` |
 | `bftkv` | A key-value store replicated with HotStuff, correct while fewer than a third of its replicas lie. | `backoff`, `bftnode`, `disk`, `hotstuff`, `telemetry` | `cmd/bftkv` |
-| `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
+| `bftnode` | Runs a HotStuff replica over HTTP: it keeps the clock, carries messages between replicas and hands committed blocks to a state machine. | `disk`, `gobs`, `hotstuff`, `outbox`, `telemetry` | `bftkv`, `ledger` |
 | `bfv` | The homomorphic encryption of Brakerski and of Fan and Vercauteren (2012): numbers are encrypted so that whoever holds only the ciphertexts can add and multiply them, and get the encryption of the sum or the product. | `stark`, `telemetry` | `cmd/bfv`, `pir` |
 | `bloom` | A set that may report an item it never saw, but never forgets one it did. | - | `lsm`, `search` |
 | `bls` | The signatures of Boneh, Lynn and Shacham (2001), which rest on a pairing: a function of two points of an elliptic curve that is linear in each. | `telemetry` | `cmd/bls` |
@@ -86,9 +86,9 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `gateway` | A reverse proxy with rate limits that hold across several instances. | `breaker`, `crdt`, `gossip`, `limiter`, `lru`, `ring`, `sketch`, `telemetry` | `cmd/gateway` |
 | `gcheap` | A toy memory manager: a slab allocator over a flat array of words, and a mark-sweep collector that finds live objects precisely. | `telemetry` | - |
 | `geohash` | Encodes coordinates as short strings with shared prefixes. | - | `proximity` |
-| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 17 packages, among them `betree`, `broker`, `calvin` |
+| `gobs` | Encodes values to bytes and back with encoding/gob. | - | 19 packages, among them `betree`, `bftnode`, `broker` |
 | `gossip` | Detects failed nodes by spreading heartbeat counters between random pairs of peers. | - | 6 packages, among them `dynamo`, `editor`, `gateway` |
-| `group` | Runs Raft groups over HTTP. | `disk`, `outbox`, `raft`, `telemetry` | 6 packages, among them `broker`, `cmd/distsql`, `distsql` |
+| `group` | Runs Raft groups over HTTP. | `disk`, `gobs`, `outbox`, `raft`, `telemetry` | 6 packages, among them `broker`, `cmd/distsql`, `distsql` |
 | `heap` | A binary min-heap. | - | 10 packages, among them `hnsw`, `kademlia`, `proximity` |
 | `hnsw` | Finds the vectors nearest to a query without comparing it with all of them, using a hierarchical navigable small world graph (Malkov and Yashunin, 2016). | `heap`, `telemetry` | `cmd/hnsw`, `search` |
 | `hotstuff` | Implements chained HotStuff, a consensus algorithm that stays correct while fewer than a third of the replicas lie. | `disk`, `gobs`, `record`, `telemetry` | `bftkv`, `bftnode`, `cmd/bftkv` |

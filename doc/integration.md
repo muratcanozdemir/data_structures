@@ -23,7 +23,9 @@ broker at all.
 ## Files
 
 A file appears whole, by being renamed into place, and its name says which part
-of which partition it holds, so an export that was stopped knows where to go on:
+of which partition it holds, so an export that was stopped knows where to go on.
+It removes what was half written, so only one export at a time works in a
+directory:
 
 ```go
 {{#include ../capstone/connect/files.go:export}}

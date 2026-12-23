@@ -55,6 +55,15 @@ func TestKeyIsMadeOnce(t *testing.T) {
 	if left, _ := os.ReadDir(dir); len(left) != 2 {
 		t.Errorf("%d files for two keys", len(left))
 	}
+	// One left by a process that stopped while making a key is cleared away.
+	left := filepath.Join(dir, "node.key.tmp-1")
+	os.WriteFile(left, []byte("half"), 0o600)
+	if _, err := Key(dir, "node"); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(left); err == nil {
+		t.Error("a half written key was left")
+	}
 	os.WriteFile(filepath.Join(dir, "bad.key"), []byte("short"), 0o600)
 	if _, err := Key(dir, "bad"); err == nil {
 		t.Error("accepted a short key")

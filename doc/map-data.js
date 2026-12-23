@@ -571,6 +571,7 @@ var capstonePackages = [
   "doc": "Links what is outside the message broker to it, and applications to one another.",
   "uses": [
    "broker",
+   "disk",
    "jsonhttp",
    "mq",
    "record",
@@ -787,6 +788,7 @@ var capstonePackages = [
   "doc": "A ledger that nobody has to take on trust.",
   "uses": [
    "bftnode",
+   "disk",
    "jsonhttp",
    "poseidon",
    "record",
@@ -1078,6 +1080,7 @@ var capstonePackages = [
   "name": "serve",
   "doc": "Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns.",
   "uses": [
+   "disk",
    "record",
    "telemetry"
   ]

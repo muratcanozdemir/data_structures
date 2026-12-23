@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/muratcanozdemir/data_structures/capstone/disk"
@@ -196,6 +197,13 @@ func Run[V, M any](vertices []Vertex[V], program Program[V, M], cfg Config[M]) (
 	for i := range cfg.Workers {
 		n := (len(vertices) - i + cfg.Workers - 1) / cfg.Workers
 		e.workers = append(e.workers, &worker[M]{halted: make([]bool, n), inbox: make([][]M, n), combine: cfg.Combine, reduce: cfg.Aggregators})
+	}
+	if cfg.CheckpointEvery > 0 {
+		// A crash in the middle of a checkpoint leaves part of one behind.
+		checkpoint := func(name string) bool { return strings.HasPrefix(name, "worker-") }
+		if err := record.RemoveTemporariesIn(cfg.Disk, cfg.Dir, checkpoint); err != nil {
+			return nil, Stats{}, err
+		}
 	}
 	err := e.run()
 	messages.Add(float64(e.stats.Sent))

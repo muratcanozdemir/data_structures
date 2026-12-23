@@ -133,7 +133,9 @@ is undone.
   no sandbox.
 - A file a task reads without declaring it is invisible to the cache, and so are
   environment variables and tool versions.
-- Outputs must be files. The cache is never cleaned up, and deleting it forgets what was still to be undone.
+- Outputs must be files. The cache is never cleaned up of old results, only of
+  files a crash left half written, and deleting it forgets what was still to be
+  undone.
 - Asking for only some targets finishes the saga for those, if they succeed.
 - One run at a time per directory, on Unix-like systems.
 

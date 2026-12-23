@@ -96,11 +96,18 @@ func TestMessagesGoOutToFilesAndBack(t *testing.T) {
 	send(t, ctx, c, "out", "a")
 	send(t, ctx, c, "out", "b")
 	values(t, ctx, c, "out", 2)
+	half := filepath.Join(dir, "0-00000000000000000000-00000000000000000002.jsonl.tmp-1")
+	if err := os.WriteFile(half, []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := Export(ctx, c, "out", 1, dir); n != 2 || err != nil {
 		t.Fatal(n, err)
 	}
 	send(t, ctx, c, "out", "c")
 	values(t, ctx, c, "out", 3)
+	if _, err := os.Stat(half); err == nil {
+		t.Error("the export left a half written file")
+	}
 	if n, err := Export(ctx, c, "out", 1, dir); n != 1 || err != nil {
 		t.Fatal("did not go on where it stopped:", n, err)
 	}

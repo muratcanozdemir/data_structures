@@ -187,7 +187,13 @@ func WriteFile(path string, data []byte) error { return WriteFileOn(disk.OS, pat
 // RemoveTemporaries removes what calls of WriteFile for path left behind when a
 // crash cut them short. None may be running.
 func RemoveTemporaries(d disk.FS, path string) error {
-	dir := filepath.Dir(path)
+	base := filepath.Base(path)
+	return RemoveTemporariesIn(d, filepath.Dir(path), func(name string) bool { return name == base })
+}
+
+// RemoveTemporariesIn is RemoveTemporaries for every file of dir, there or not,
+// whose name wanted accepts.
+func RemoveTemporariesIn(d disk.FS, dir string, wanted func(name string) bool) error {
 	names, err := d.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -196,14 +202,20 @@ func RemoveTemporaries(d disk.FS, path string) error {
 		return err
 	}
 	for _, name := range names {
-		if strings.HasPrefix(name, filepath.Base(path)+temporary) {
-			if err := d.Remove(filepath.Join(dir, name)); err != nil {
-				return err
-			}
+		// Only what CreateTemp can have made: a number after the mark.
+		i := strings.LastIndex(name, temporary)
+		if i < 0 || !number(name[i+len(temporary):]) || !wanted(name[:i]) {
+			continue
+		}
+		// Gone already is as good: another may be doing the same.
+		if err := d.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 	}
 	return nil
 }
+
+func number(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
 
 // temporary follows a file's name in the names of those it is written under.
 const temporary = ".tmp-"

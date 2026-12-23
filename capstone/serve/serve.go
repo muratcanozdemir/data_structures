@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/muratcanozdemir/data_structures/capstone/disk"
 	"github.com/muratcanozdemir/data_structures/capstone/record"
 	"github.com/muratcanozdemir/data_structures/capstone/telemetry"
 )
@@ -43,7 +44,7 @@ func Key(dir, name string) (ed25519.PrivateKey, error) {
 		rand.Read(seed)
 		// Linking a finished file lets processes starting together agree on one.
 		var temporary *os.File
-		if temporary, err = os.CreateTemp(dir, "key-*"); err != nil {
+		if temporary, err = os.CreateTemp(dir, name+".key.tmp-*"); err != nil {
 			return nil, err
 		}
 		defer os.Remove(temporary.Name())
@@ -51,10 +52,15 @@ func Key(dir, name string) (ed25519.PrivateKey, error) {
 		if err = errors.Join(writeErr, temporary.Sync(), temporary.Close()); err != nil {
 			return nil, err
 		}
-		if err = os.Link(temporary.Name(), path); err != nil && !errors.Is(err, fs.ErrExist) {
+		// Another process may have made the key, and cleared this one away.
+		if err = os.Link(temporary.Name(), path); err != nil && !errors.Is(err, fs.ErrExist) && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 		seed, err = os.ReadFile(path)
+	}
+	if err == nil {
+		// With the key in place, no unfinished one is wanted any more.
+		err = record.RemoveTemporaries(disk.OS, path)
 	}
 	if err == nil {
 		seed, err = record.Unseal(seed)

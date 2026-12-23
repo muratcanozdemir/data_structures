@@ -73,10 +73,10 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `cmd/zkvm` | Runs a program, proves a run, or checks a proof. | `stark`, `telemetry`, `zkc`, `zkvm` | - |
 | `columnar` | An analytics engine that stores each column apart. | `sqldb`, `telemetry` | `compare` |
 | `compare` | Holds two experiments: the same network partition run against the Raft store (kv) and the leaderless store (dynamo), recording what clients experience, and the same queries timed on the row store (sqldb) and the column store (columnar). | `columnar`, `dynamo`, `kv`, `sqldb`, `telemetry` | `cmd/compare` |
-| `connect` | Links what is outside the message broker to it, and applications to one another. | `broker`, `jsonhttp`, `mq`, `record`, `sqldb`, `telemetry`, `transform` | - |
+| `connect` | Links what is outside the message broker to it, and applications to one another. | `broker`, `disk`, `jsonhttp`, `mq`, `record`, `sqldb`, `telemetry`, `transform` | - |
 | `crdt` | Implements state-based conflict-free counters. | - | `dynamo`, `gateway` |
 | `dataflow` | Keeps the answers to queries up to date as their input changes, doing work for what changed and not for all there is. | `telemetry` | `cmd/dataflow` |
-| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 21 packages, among them `betree`, `bftkv`, `bftnode` |
+| `disk` | The little of a filesystem that the durable parts of these systems use. | - | 24 packages, among them `betree`, `bftkv`, `bftnode` |
 | `distsql` | A SQL database spread over Raft groups. | `bptree`, `gobs`, `group`, `raft`, `ring`, `sqldb`, `telemetry` | `cmd/distsql` |
 | `dynamo` | A leaderless key-value store in the style of Amazon's Dynamo. | `crdt`, `disk`, `gobs`, `gossip`, `lsm`, `reconcile`, `ring`, `telemetry`, `vclock` | `cmd/dynamonode`, `compare` |
 | `editor` | The server side of the collaborative text editor. | `disk`, `gossip`, `jsonhttp`, `record`, `telemetry`, `vclock` | `cmd/editor` |
@@ -99,7 +99,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `kv` | A sharded, replicated key-value store served over HTTP. | `disk`, `gobs`, `group`, `lsm`, `raft`, `ring` | `cmd/kvnode`, `compare` |
 | `lab` | Tests the replicated systems for linearizability: it runs real servers on a simulated network and clock, breaks them, and checks that what clients saw could have come from one correct copy handling one request at a time. | `telemetry` | - |
 | `learned` | Has indexes that find a key in a sorted array by predicting where it is. | `telemetry` | `cmd/learned` |
-| `ledger` | A ledger that nobody has to take on trust. | `bftnode`, `jsonhttp`, `poseidon`, `record`, `stark`, `telemetry`, `translog` | `cmd/ledger` |
+| `ledger` | A ledger that nobody has to take on trust. | `bftnode`, `disk`, `jsonhttp`, `poseidon`, `record`, `stark`, `telemetry`, `translog` | `cmd/ledger` |
 | `limiter` | Implements token bucket and leaky bucket rate limiting. | - | `broker`, `gateway`, `search` |
 | `lockd` | A lock service in the style of Chubby: a Multi-Paxos group that grants leases. | `disk`, `gobs`, `gossip`, `outbox`, `paxos`, `telemetry` | `cmd/lockd` |
 | `lockfree` | Holds data structures that many goroutines use at once with no lock: a stack, a queue and a sorted map. | `telemetry` | - |
@@ -134,7 +134,7 @@ Every package in the capstone, what it is for, and how it connects to the others
 | `sat` | Decides whether a boolean formula can be made true. | `heap`, `telemetry` | `cmd/sat`, `symex` |
 | `sched` | A work-stealing scheduler: a pool of workers, each with a deque of tasks that it runs from one end while idle workers steal from the other (Blumofe and Leiserson, 1999; the deque is Chase and Lev's, 2005). | `telemetry` | `cmd/sched` |
 | `search` | A small web search engine: a polite crawler, an inverted index in an LSM tree, PageRank and a query page. | `bloom`, `breaker`, `gobs`, `heap`, `hnsw`, `jsonhttp`, `limiter`, `lsm`, `sketch`, `telemetry`, `trie` | `cmd/search` |
-| `serve` | Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns. | `record`, `telemetry` | 14 packages, among them `cmd/bftkv`, `cmd/broker`, `cmd/distsql` |
+| `serve` | Has what the commands share: reading a JSON config, keeping signing keys, and running HTTP servers until the process is interrupted, or for a demo, until its function returns. | `disk`, `record`, `telemetry` | 14 packages, among them `cmd/bftkv`, `cmd/broker`, `cmd/distsql` |
 | `sigma` | Proves statements about secret numbers without revealing them: Schnorr proofs of knowledge, Pedersen commitments, proofs that a committed number is in a range, and a transfer of hidden amounts built from them. | `telemetry`, `transcript` | `cmd/zk` |
 | `sketch` | Holds fixed-memory estimates of a stream: how often each item appeared (count-min) and how many distinct items there were (HyperLogLog). | - | `gateway`, `search`, `sqldb` |
 | `skiplist` | A sorted map with string keys. | - | `sqldb` |

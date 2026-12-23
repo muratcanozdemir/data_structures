@@ -58,6 +58,9 @@ func run(args []string, rate, context, show int, save, load string, out io.Write
 		if err != nil {
 			return err
 		}
+		if err := record.RemoveTemporaries(disk.OS, save); err != nil {
+			return err
+		}
 		if err := record.WriteSealedOn(disk.OS, save, data); err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/muratcanozdemir/data_structures/capstone/lab"
 )
@@ -140,5 +141,44 @@ func TestCheckerTellsAQueueFromAStack(t *testing.T) {
 	}
 	if _, ok := lab.Check(seqModel(true), history); ok {
 		t.Error("a queue should not")
+	}
+}
+
+// An enqueuer can stop for good after linking its node and before moving the
+// tail. Whoever comes next must move it for them: nothing else will.
+func TestQueueHelpsAStalledEnqueuer(t *testing.T) {
+	for name, use := range map[string]func(h *QueueHandle[int]) []int{
+		"enqueue": func(h *QueueHandle[int]) []int {
+			h.Enqueue(2)
+			a, _ := h.Dequeue()
+			b, _ := h.Dequeue()
+			return []int{a, b}
+		},
+		"dequeue": func(h *QueueHandle[int]) []int {
+			a, _ := h.Dequeue()
+			return []int{a}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := NewQueue[int]()
+			// The first half of an enqueue, and no more.
+			q.tail.Load().next.Store(&queueNode[int]{value: 1})
+
+			got := make(chan []int, 1)
+			go func() {
+				h := q.Join()
+				defer h.Leave()
+				got <- use(h)
+			}()
+			select {
+			case v := <-got:
+				want := []int{1, 2}[:len(v)]
+				if !slices.Equal(v, want) {
+					t.Errorf("got %v, want %v", v, want)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("blocked behind a stalled enqueuer")
+			}
+		})
 	}
 }
